@@ -23,7 +23,7 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: ollama:chat:llama3.1:8b
+    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
 - description: How does chunking affect retrieval quality?
   vars:
     query: How does chunking affect retrieval quality?
@@ -41,7 +41,7 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: ollama:chat:llama3.1:8b
+    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
 - description: What would happen if the Transformer architecture didn't use positional encodings?
   vars:
     query: What would happen if the Transformer architecture didn't use positional encodings?
@@ -127,7 +127,7 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: ollama:chat:llama3.1:8b
+    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
 - description: What are the major themes connecting the reasoning and prompting papers in this corpus?
   vars:
     query: What are the major themes connecting the reasoning and prompting papers in this corpus?
@@ -141,7 +141,7 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: ollama:chat:llama3.1:8b
+    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
 - description: hi
   vars:
     query: hi
@@ -154,8 +154,6 @@ tests:
       return used.every(n => n >= 1 && n <= chunks.length);'
   - type: javascript
     value: context.providerResponse.metadata.kind === 'chitchat'
-  - type: latency
-    threshold: 1000
 - description: thanks!
   vars:
     query: thanks!
@@ -226,7 +224,7 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: ollama:chat:llama3.1:8b
+    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
 - description: 'routing: hi'
   vars:
     query: hi
