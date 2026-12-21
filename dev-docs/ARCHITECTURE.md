@@ -32,6 +32,7 @@ flowchart TD
         ANALYZE -- "call failed" --> RESOLVED
         ANALYZE -- chitchat --> CHITCHAT
         ANALYZE -- meta --> METAREPLY["Meta reply<br/>indexed sources, deterministic"]
+        ANALYZE -- off_topic --> OFFTOPIC["Fixed refusal<br/>no retrieval"]
         RESOLVED --> CLASSIFY{"graph_enabled?<br/>classify local/global, LLM"}
         CLASSIFY -- "global" --> GLOBAL[Global search:<br/>map-score community summaries]
         GLOBAL -- found --> CTX
@@ -182,11 +183,11 @@ judge record no tokens. Neither does a structured answer that fails to parse.
   any other chunk scores 0 on that side.
 - **Intent routing.** A free rules check catches bare greetings, thanks, and
   goodbyes before anything else runs. Everything else goes through one LLM
-  call that classifies the query as doc, chitchat, or meta. For doc, the call
+  call that classifies the query as doc, chitchat, meta, or off_topic. For doc, the call
   also rewrites the query into a standalone search query using conversation
   history. Routing decides what *kind* of input the query is, not whether the
   documents can answer it. An off-topic question is still routed as doc. The
-  call returns four fields: intent, standalone query, search query, and reply.
+  call returns three fields: intent, standalone query, and search query.
   Only hybrid retrieval uses the search query. The generator gets the user's
   original wording next to the resolved question. If the source listing fails
   for a meta question, the reply falls back to the resolved queries.
