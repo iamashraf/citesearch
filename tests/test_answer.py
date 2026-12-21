@@ -1724,7 +1724,7 @@ def test_routing_integration_chitchat_question_skips_retrieval(monkeypatch):
     result = answer("tell me a joke", make_settings(), use_cache=False)
 
     assert result.kind == "chitchat"
-    assert result.text == "Just saying hi! Ask me anything about the indexed documents."
+    assert result.text == GREETING_REPLY
     mock_retrieve.assert_not_called()
 
 
