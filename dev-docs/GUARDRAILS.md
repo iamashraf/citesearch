@@ -73,7 +73,7 @@ a simpler path.
 |---|---|---|
 | Input rail blocks the question | Closed | "I can't help with that request." |
 | Input rail times out, cannot reach Ollama, or errors | Closed | "Unable to answer at this time. Please try again." |
-| Router classifies the request as `off_topic` | Closed | "I can only answer questions about the indexed documents." |
+| Router classifies the request as `off_topic` | Closed | "I can only answer questions about the indexed documents." (not cached) |
 | Citation check, twice in a row | Closed | Refusal message |
 | Model says the context lacks the answer | Closed | Refusal message, no retry |
 | Nothing retrieved | Closed | Refusal message, no model call |

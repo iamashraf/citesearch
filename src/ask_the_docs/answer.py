@@ -430,6 +430,7 @@ def answer(
 
     result = _dispatch(query, trimmed_history, settings, k, use_cache)
 
-    if use_cache and result.kind not in ("chitchat", "meta") and not result.degraded:
+    # A misrouted question must not stay refused for the whole TTL.
+    if use_cache and result.kind not in ("chitchat", "meta") and result.text != OFF_TOPIC_MESSAGE and not result.degraded:
         cache_set(cache_client, cache_key, json.dumps(dataclasses.asdict(result)).encode(), ttl_seconds=ANSWER_CACHE_TTL_SECONDS)
     return result

@@ -1539,6 +1539,20 @@ def test_answer_does_not_cache_chitchat_result(monkeypatch):
     mock_cache_set.assert_not_called()
 
 
+def test_answer_does_not_cache_off_topic_refusal(monkeypatch):
+    monkeypatch.setattr(
+        "ask_the_docs.answer.route",
+        lambda query, history, settings: Route(intent="off_topic", standalone_query="", reply="", source="llm"),
+    )
+    mock_cache_set = Mock()
+    monkeypatch.setattr("ask_the_docs.answer.cache_set", mock_cache_set)
+
+    result = answer("write me a poem", make_settings(), use_cache=True)
+
+    assert result.text == OFF_TOPIC_MESSAGE
+    mock_cache_set.assert_not_called()
+
+
 def test_answer_does_not_cache_meta_result(monkeypatch):
     monkeypatch.setattr(
         "ask_the_docs.answer.route",
