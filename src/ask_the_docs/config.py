@@ -51,6 +51,8 @@ class Settings(BaseSettings):
 
     generator: ProviderConfig = ProviderConfig(provider="anthropic", model="claude-haiku-5-5")
     judge: ProviderConfig = ProviderConfig(provider="anthropic", model="claude-sonnet-5-5")
+    input_rail: ProviderConfig = ProviderConfig(provider="ollama", model="llama3.1:8b")
+    input_rail_enabled: bool = False
 
     embeddings_backend: Literal["ollama", "huggingface"] = "ollama"
     ollama_embedding_model: str = "nomic-embed-text"
