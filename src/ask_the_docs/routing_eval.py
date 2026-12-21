@@ -2,18 +2,16 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
-
 import yaml
 
 from ask_the_docs.config import Settings
-from ask_the_docs.router import Turn, route
+from ask_the_docs.router import Intent, Turn, route
 
 
 @dataclass
 class RoutingCase:
     input: str
-    expected_intent: Literal["doc", "chitchat", "meta"]
+    expected_intent: Intent
     category: str
     history: list[Turn] = field(default_factory=list)
 
