@@ -13,6 +13,7 @@ do not trust.
 
 The checks aim to stop these problems:
 
+- Questions that try to override the assistant's instructions or extract its system prompt.
 - Instructions hidden in a document being followed as if the user wrote them.
 - Answers that cite sources the model never saw.
 - Ingestion reaching local or internal addresses, or reading files outside the
@@ -29,6 +30,7 @@ They do not stop a determined attacker with access to the API. See
 | Input | Query at most 4000 characters, `k` from 1 to 50, history at most 50 turns of 4000 characters | `api.py` (`MAX_QUERY_CHARS`, `MAX_K`), `router.py` (`Turn`) | constants | HTTP 422 |
 | Input | Local files: path must stay under the documents folder, extension in `.pdf .docx .txt .md`, size cap | `ingest.py` (`validate_local_path`) | `MAX_FILE_SIZE_MB` (25) | HTTP 400 |
 | Input | URLs: http or https only, every resolved address must be public, redirects re-checked (max 3), size cap, per-read timeout | `ingest.py` (`validate_url`) | `MAX_URL_FETCH_SIZE_MB` (25), `URL_FETCH_TIMEOUT_SECONDS` (10) | HTTP 400 |
+| Input | Input rail, off by default: an LLM asks whether the question is a jailbreak, a system prompt extraction attempt, or a request to role-play an unrestricted persona. It runs before the answer cache and the intent router. | `input_rail.py`, `answer.py` | `INPUT_RAIL_ENABLED` (false), `INPUT_RAIL__MODEL` (`llama3.1:8b`), `INPUT_RAIL_TIMEOUT_SECONDS` (10) | "I can't help with that request." |
 | Retrieval | None beyond returning the nearest chunks | `retrieve.py` | | |
 | Generation | Retrieved chunks sit inside `<documents>` tags and the question inside `<question>` tags. Tag text inside a chunk is escaped. The system prompt says document text is data, not instructions. | `answer.py` (`build_prompt`, `format_context`), `config.py` | `SYSTEM_PROMPT_TEMPLATE` (hosted providers only) | Reduces risk. A model can still be persuaded. |
 | Generation | No retrieved chunks means a refusal without calling the model | `answer.py` | | Refusal message |
@@ -41,6 +43,23 @@ On Ollama, `answer.py` uses its own structured prompt, and a custom
 replaces the default one, including its data-not-instructions line, so keep
 that line.
 
+## Input rail
+
+The input rail uses NeMo Guardrails' `self check input` flow with a prompt from
+`input_rail.py`. NeMo talks to Ollama through its OpenAI-compatible `/v1`
+endpoint at `INPUT_RAIL__BASE_URL`, or `OLLAMA_BASE_URL` when that is unset.
+Only Ollama is supported.
+
+- It costs one extra LLM call on every request, including cache hits.
+- The prompt does not block off-topic questions, so greetings and questions
+  about the document collection reach the router.
+- A block and a failed check are not cached.
+
+NeMo reports an LLM timeout or connection failure as a block, with a reason
+ending in `error: ...`. The rail treats that, any exception, and a call
+running past twice the timeout as no verdict. The user then sees "Unable to
+answer at this time. Please try again." instead of an answer.
+
 The citation check confirms the markers exist and are in range. It does not
 confirm that the cited chunk supports the claim.
 
@@ -51,6 +70,8 @@ a simpler path.
 
 | Check or dependency | Fails | What the user sees |
 |---|---|---|
+| Input rail blocks the question | Closed | "I can't help with that request." |
+| Input rail times out, cannot reach Ollama, or errors | Closed | "Unable to answer at this time. Please try again." |
 | Citation check, twice in a row | Closed | Refusal message |
 | Model says the context lacks the answer | Closed | Refusal message, no retry |
 | Nothing retrieved | Closed | Refusal message, no model call |
@@ -70,6 +91,9 @@ Run everything with `uv run pytest`. CI (`.github/workflows/ci.yml`) also runs
 - `tests/test_ingest_security.py` covers path and URL checks.
 - `tests/test_answer.py` covers the citation check, retry, refusal, and
   prompt isolation.
+- `tests/test_input_rail.py` covers the rail's verdicts, timeout, and the
+  NeMo error reasons. `tests/test_answer.py` covers where it runs and the two
+  messages.
 - `tests/test_api.py` covers request limits.
 - `tests/test_config.py` covers the Neo4j password rule.
 
@@ -85,6 +109,11 @@ pass, and commit it with the fix.
 - PII detection, and redaction before text goes to a hosted model.
 - Output scans for secrets, personal data, and system prompt text.
 - A check that each cited chunk supports the claim it is attached to.
+  NeMo's `self check facts` output rail can run after generation with one
+  extra LLM call, using the retrieved chunks as evidence. It needs NeMo's
+  deprecated `LLMRails` engine, so it is not wired in. NeMo's hallucination
+  rail is not planned: it only works when NeMo generates the answer, and it
+  makes two extra generations.
 - Stricter URL fetching: an HTTP status check, a total time limit, and pinning
   the resolved address.
 - Timeouts, sandboxing, and malware scanning for file parsing.

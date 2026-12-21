@@ -13,8 +13,14 @@ from opentelemetry import trace
 
 from ask_the_docs import metrics
 from ask_the_docs.cache import cache_get, cache_set, get_cache_client, make_cache_key
-from ask_the_docs.config import REFUSAL_MESSAGE, Settings
+from ask_the_docs.config import (
+    INPUT_RAIL_BLOCKED_MESSAGE,
+    INPUT_RAIL_UNAVAILABLE_MESSAGE,
+    REFUSAL_MESSAGE,
+    Settings,
+)
 from ask_the_docs.index import get_index_generation, list_sources
+from ask_the_docs.input_rail import input_rail_blocks
 from ask_the_docs.llm import (
     StructuredOutputError,
     get_llm_client,
@@ -370,6 +376,16 @@ def answer(
     on the resolved standalone_query, catches repeats that only match after
     routing. use_cache=False bypasses both tiers' reads and writes."""
     trimmed_history = trim_history(history, settings.history_max_turns)
+
+    # Before the cache lookup, so a cached answer never bypasses the rail.
+    if settings.input_rail_enabled:
+        try:
+            blocked = input_rail_blocks(query, settings)
+        except Exception:
+            logger.warning("Input rail reached no verdict; not answering.", exc_info=True)
+            return AnswerResult(text=INPUT_RAIL_UNAVAILABLE_MESSAGE, citations=[], kind="refusal", degraded=True)
+        if blocked:
+            return AnswerResult(text=INPUT_RAIL_BLOCKED_MESSAGE, citations=[], kind="refusal")
 
     if use_cache:
         cache_client = get_cache_client(settings)

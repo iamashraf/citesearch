@@ -4,7 +4,7 @@
 # /app` holds the virtualenv twice during the build, which needs well over
 # 25 GB of free disk. The uv binary is mounted only for the install steps, so
 # no build tool ends up in the image.
-FROM python:3.14-slim-bookworm
+FROM python:3.13-slim-bookworm
 
 RUN useradd --create-home --uid 1000 appuser \
     && mkdir /app \

@@ -16,6 +16,8 @@ PROVIDERS_REQUIRING_API_KEY = {"openai"}
 WELL_KNOWN_NEO4J_PASSWORDS = {"", "neo4j", "ask-the-docs-graph"}
 
 REFUSAL_MESSAGE = "I don't have enough information in the available documents to answer that."
+INPUT_RAIL_BLOCKED_MESSAGE = "I can't help with that request."
+INPUT_RAIL_UNAVAILABLE_MESSAGE = "Unable to answer at this time. Please try again."
 
 DEFAULT_SYSTEM_PROMPT_TEMPLATE = (
     "Answer the user's question using only the context they provide. "
@@ -51,6 +53,9 @@ class Settings(BaseSettings):
 
     generator: ProviderConfig = ProviderConfig(provider="anthropic", model="claude-haiku-5-5")
     judge: ProviderConfig = ProviderConfig(provider="anthropic", model="claude-sonnet-5-5")
+    input_rail: ProviderConfig = ProviderConfig(provider="ollama", model="llama3.1:8b")
+    input_rail_enabled: bool = False
+    input_rail_timeout_seconds: float = Field(default=10, gt=0)
 
     embeddings_backend: Literal["ollama", "huggingface"] = "ollama"
     ollama_embedding_model: str = "nomic-embed-text"

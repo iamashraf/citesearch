@@ -34,10 +34,13 @@ export function ChatMessage({ message }: { message: Message }) {
       ) : isRefusal ? (
         <>
           <p>{message.text}</p>
-          <p className="message__refusal-hint">
-            Nothing in the indexed documents matched.{" "}
-            <Link href="/ingest">Add documents</Link> to expand what AskTheDocs can answer.
-          </p>
+          {/* Input-rail refusals are not about missing documents. */}
+          {message.text === REFUSAL_MESSAGE && (
+            <p className="message__refusal-hint">
+              Nothing in the indexed documents matched.{" "}
+              <Link href="/ingest">Add documents</Link> to expand what AskTheDocs can answer.
+            </p>
+          )}
         </>
       ) : isAssistant ? (
         <>
