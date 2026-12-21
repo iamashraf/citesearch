@@ -96,8 +96,12 @@ describe("ChatMessage", () => {
     expect(screen.getByRole("link", { name: /add documents/i })).toHaveAttribute("href", "/ingest");
   });
 
-  test.each(["I can't help with that request.", "Unable to answer at this time. Please try again."])(
-    "renders an input-rail refusal without the add-documents hint: %s",
+  test.each([
+    "I can't help with that request.",
+    "Unable to answer at this time. Please try again.",
+    "I can only answer questions about the indexed documents.",
+  ])(
+    "renders an input-rail or off-topic refusal without the add-documents hint: %s",
     (text) => {
       const { container } = render(<ChatMessage message={{ role: "assistant", text, kind: "refusal" }} />);
       expect(container.querySelector(".message--refusal")).not.toBeNull();
