@@ -16,6 +16,7 @@ from ask_the_docs.cache import cache_get, cache_set, get_cache_client, make_cach
 from ask_the_docs.config import (
     INPUT_RAIL_BLOCKED_MESSAGE,
     INPUT_RAIL_UNAVAILABLE_MESSAGE,
+    OFF_TOPIC_MESSAGE,
     REFUSAL_MESSAGE,
     Settings,
 )
@@ -307,7 +308,7 @@ def _doc_cache_key(standalone_query: str, k: int, settings: Settings, raw_query:
 
 
 def _dispatch(query: str, trimmed_history: list[Turn], settings: Settings, k: int, use_cache: bool) -> AnswerResult:
-    """Chitchat/meta skip retrieval; a routing or source-listing failure falls back to the doc path with the raw query."""
+    """Chitchat/meta/off_topic skip retrieval; a routing or source-listing failure falls back to the doc path with the raw query."""
     try:
         result = route(query, trimmed_history, settings)
     except Exception:
@@ -316,6 +317,9 @@ def _dispatch(query: str, trimmed_history: list[Turn], settings: Settings, k: in
 
     if result.intent == "chitchat":
         return AnswerResult(text=result.reply, citations=[], kind="chitchat")
+
+    if result.intent == "off_topic":
+        return AnswerResult(text=OFF_TOPIC_MESSAGE, citations=[], kind="refusal")
 
     if result.intent == "meta":
         try:

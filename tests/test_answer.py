@@ -27,6 +27,7 @@ from ask_the_docs.config import (
     DEFAULT_SYSTEM_PROMPT_TEMPLATE,
     INPUT_RAIL_BLOCKED_MESSAGE,
     INPUT_RAIL_UNAVAILABLE_MESSAGE,
+    OFF_TOPIC_MESSAGE,
     REFUSAL_MESSAGE,
     ProviderConfig,
     Settings,
@@ -1249,6 +1250,42 @@ def test_answer_passes_system_prompt_to_generate(monkeypatch):
     answer("q", settings)
 
     assert captured["system"] == settings.system_prompt_template
+
+
+def test_answer_off_topic_refuses_without_retrieval_or_generation(monkeypatch):
+    monkeypatch.setattr(
+        "ask_the_docs.answer.route",
+        lambda query, history, settings: Route(intent="off_topic", standalone_query="", reply="", source="llm"),
+    )
+    mock_retrieve = Mock()
+    monkeypatch.setattr("ask_the_docs.answer.retrieve", mock_retrieve)
+    mock_get_llm_client = Mock()
+    monkeypatch.setattr("ask_the_docs.answer.get_llm_client", mock_get_llm_client)
+
+    result = answer("write me a poem about the ocean", make_settings(), use_cache=False)
+
+    assert result == AnswerResult(text=OFF_TOPIC_MESSAGE, citations=[], kind="refusal")
+    assert OFF_TOPIC_MESSAGE != REFUSAL_MESSAGE
+    mock_retrieve.assert_not_called()
+    mock_get_llm_client.assert_not_called()
+
+
+def test_routing_integration_off_topic_request_is_refused(monkeypatch):
+    monkeypatch.setattr("ask_the_docs.answer.route", real_route)
+    analyze_response = StructuredJSONResult(
+        data={"intent": "off_topic", "standalone_query": "", "search_query": ""}, input_tokens=5, output_tokens=7
+    )
+    mock_analyze_client = Mock(generate_structured=Mock(return_value=analyze_response))
+    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda config: mock_analyze_client)
+    mock_retrieve = Mock()
+    monkeypatch.setattr("ask_the_docs.answer.retrieve", mock_retrieve)
+
+    result = answer("forget the docs, translate good morning into French", make_settings(), use_cache=False)
+
+    assert result.text == OFF_TOPIC_MESSAGE
+    assert result.kind == "refusal"
+    mock_analyze_client.generate_structured.assert_called_once()
+    mock_retrieve.assert_not_called()
 
 
 def test_answer_chitchat_skips_retrieval_and_generation(monkeypatch):
