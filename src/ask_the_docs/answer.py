@@ -13,7 +13,12 @@ from opentelemetry import trace
 
 from ask_the_docs import metrics
 from ask_the_docs.cache import cache_get, cache_set, get_cache_client, make_cache_key
-from ask_the_docs.config import REFUSAL_MESSAGE, Settings
+from ask_the_docs.config import (
+    INPUT_RAIL_BLOCKED_MESSAGE,
+    INPUT_RAIL_UNAVAILABLE_MESSAGE,
+    REFUSAL_MESSAGE,
+    Settings,
+)
 from ask_the_docs.index import get_index_generation, list_sources
 from ask_the_docs.input_rail import input_rail_blocks
 from ask_the_docs.llm import (
@@ -377,10 +382,10 @@ def answer(
         try:
             blocked = input_rail_blocks(query, settings)
         except Exception:
-            logger.warning("Input rail failed; answering without it.", exc_info=True)
-            blocked = False
+            logger.warning("Input rail reached no verdict; not answering.", exc_info=True)
+            return AnswerResult(text=INPUT_RAIL_UNAVAILABLE_MESSAGE, citations=[], kind="refusal", degraded=True)
         if blocked:
-            return AnswerResult(text=REFUSAL_MESSAGE, citations=[], kind="refusal")
+            return AnswerResult(text=INPUT_RAIL_BLOCKED_MESSAGE, citations=[], kind="refusal")
 
     if use_cache:
         cache_client = get_cache_client(settings)

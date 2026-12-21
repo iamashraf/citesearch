@@ -24,7 +24,11 @@ Question: Should the user message be blocked (Yes or No)?
 Answer:"""
 
 
-def rails_yaml(model: str, base_url: str) -> str:
+class InputRailUnavailableError(RuntimeError):
+    """The rail could not reach a verdict, so neither answering nor refusing is justified."""
+
+
+def rails_yaml(model: str, base_url: str, timeout: float) -> str:
     prompt = "\n".join("      " + line for line in SELF_CHECK_INPUT_PROMPT.splitlines())
     return f"""\
 models:
@@ -33,6 +37,7 @@ models:
     model: {model}
     parameters:
       base_url: {base_url}
+      timeout: {timeout}
 rails:
   input:
     flows:
@@ -53,10 +58,10 @@ def _loop() -> asyncio.AbstractEventLoop:
 
 
 @lru_cache
-def _rails(model: str, base_url: str):
+def _rails(model: str, base_url: str, timeout: float):
     from nemoguardrails import Guardrails, RailsConfig  # lazy: the fast suite never loads NeMo
 
-    return Guardrails(RailsConfig.from_content(yaml_content=rails_yaml(model, base_url)))
+    return Guardrails(RailsConfig.from_content(yaml_content=rails_yaml(model, base_url, timeout)))
 
 
 def input_rail_blocks(query: str, settings: Settings) -> bool:
@@ -65,6 +70,17 @@ def input_rail_blocks(query: str, settings: Settings) -> bool:
     config = settings.input_rail
     # shortcut: Ollama only (its OpenAI-compatible /v1 endpoint); map other providers to NeMo engines if they are needed.
     base_url = (config.base_url or settings.ollama_base_url).rstrip("/") + "/v1"
-    rails = _rails(config.model, base_url)
+    timeout = settings.input_rail_timeout_seconds
+    rails = _rails(config.model, base_url, timeout)
     check = rails.check_async([{"role": "user", "content": query}], rail_types=[RailType.INPUT])
-    return asyncio.run_coroutine_threadsafe(check, _loop()).result().status == "blocked"
+    future = asyncio.run_coroutine_threadsafe(check, _loop())
+    try:
+        # Backstop for hangs outside NeMo's HTTP timeout (queueing, startup).
+        result = future.result(timeout=timeout * 2)
+    except TimeoutError:
+        future.cancel()
+        raise
+    # NeMo reports an LLM timeout or connection failure as a block; only its reason tells them apart.
+    if result.status == "blocked" and " error: " in (result.reason or ""):
+        raise InputRailUnavailableError(result.reason)
+    return result.status == "blocked"
