@@ -1,0 +1,53 @@
+name: Evals
+
+# Model-backed promptfoo evals. Needs Ollama and the generator/grader models,
+# which GitHub-hosted runners do not have, so the run job targets a
+# self-hosted runner. See CONTRIBUTING.md ("Eval workflow").
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * *" # nightly, 07:00 UTC, default branch only
+
+permissions:
+  contents: read
+
+env:
+  PROMPTFOO_DISABLE_TELEMETRY: "1"
+  PROMPTFOO_DISABLE_UPDATE: "1"
+
+jobs:
+  validate:
+    # No model needed: catches a broken config before the slow run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx -y promptfoo@latest validate config -c evals/promptfooconfig.yaml
+
+  eval:
+    needs: validate
+    runs-on: [self-hosted, ollama]
+    timeout-minutes: 120
+    env:
+      OLLAMA_BASE_URL: http://localhost:11434
+      GENERATOR__PROVIDER: ollama
+      # Fail the run when the pass rate (percent) is below this value.
+      # Placeholder: tune from the first full-run numbers.
+      PROMPTFOO_PASS_RATE_THRESHOLD: "50"
+    steps:
+      # clean: false keeps the prebuilt, gitignored data/index on the runner.
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+      - run: test -d data/index || { echo "data/index missing on runner" >&2; exit 1; }
+      - run: curl -sf "$OLLAMA_BASE_URL/api/tags" > /dev/null
+      - run: uv sync --locked
+      # promptfoo_provider.py is launched with .venv/bin/python (see the config).
+      - run: npx -y promptfoo@latest eval -c evals/promptfooconfig.yaml --no-progress-bar -o evals-result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evals-result
+          path: evals-result.json
+          if-no-files-found: ignore

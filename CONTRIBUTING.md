@@ -12,7 +12,8 @@ uv run ruff check .
 ```
 
 Run the whole suite before you open a pull request, not only the new tests.
-CI runs both commands on every pull request.
+CI runs both commands when a change is merged to `main`, not on pull
+requests, so run them yourself first.
 
 ## How to make a change
 
@@ -49,6 +50,31 @@ passing, or explain in the pull request why a test had to change.
 - If you add a guardrail, add a row to GUARDRAILS.md. Say what it does, how to
   configure it, and whether it fails closed or open. List only what the code
   does today.
+
+## Eval workflow
+
+`.github/workflows/evals.yml` runs the promptfoo evals
+(`evals/promptfooconfig.yaml`). Start it from the Actions tab (Evals, Run
+workflow) or let the nightly schedule (07:00 UTC) run it.
+
+- `validate` runs on a GitHub-hosted runner and checks the config only.
+- `eval` needs Ollama, the generator and grader models, and a built
+  `data/index`. Hosted runners have none of these, so it runs on a
+  self-hosted runner with the labels `self-hosted` and `ollama`.
+- Without such a runner the `eval` job waits in the queue and the run fails
+  after 24 hours.
+
+To register a runner: in the repository, go to Settings, Actions, Runners,
+New self-hosted runner, and follow the steps. Add the label `ollama` when
+running `./config.sh` (`--labels ollama`). On that machine, install `uv`
+and Node, run Ollama with the models the evals use, and build the index once.
+A self-hosted runner executes workflow code from this repository, so use it
+only for a private repository or one that does not run untrusted pull requests.
+
+`PROMPTFOO_PASS_RATE_THRESHOLD` (percent, set in `evals.yml`) is the minimum
+share of passing test cases. Below it, promptfoo exits with code 100 and the
+job fails. Unset, the default is 100, so any failed case fails the run. The
+checked-in value is a placeholder; tune it from the first full-run numbers.
 
 ## Pull requests
 

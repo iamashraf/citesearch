@@ -64,8 +64,8 @@ a simpler path.
 
 ## Testing
 
-Run everything with `uv run pytest`. CI (`.github/workflows/ci.yml`) also runs
-`uv run ruff check .`. The relevant test files:
+Run everything with `uv run pytest`. On merge to `main`, CI (`.github/workflows/ci.yml`)
+also runs `uv run ruff check .`. The relevant test files:
 
 - `tests/test_ingest_security.py` covers path and URL checks.
 - `tests/test_answer.py` covers the citation check, retry, refusal, and
