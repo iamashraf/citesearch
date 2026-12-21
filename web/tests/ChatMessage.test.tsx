@@ -96,6 +96,16 @@ describe("ChatMessage", () => {
     expect(screen.getByRole("link", { name: /add documents/i })).toHaveAttribute("href", "/ingest");
   });
 
+  test.each(["I can't help with that request.", "Unable to answer at this time. Please try again."])(
+    "renders an input-rail refusal without the add-documents hint: %s",
+    (text) => {
+      const { container } = render(<ChatMessage message={{ role: "assistant", text, kind: "refusal" }} />);
+      expect(container.querySelector(".message--refusal")).not.toBeNull();
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.queryByText("Add documents")).toBeNull();
+    },
+  );
+
   test("renders a normal assistant answer without the refusal styling", () => {
     const { container } = render(<ChatMessage message={{ role: "assistant", text: "A real answer." }} />);
     expect(container.querySelector(".message--refusal")).toBeNull();
