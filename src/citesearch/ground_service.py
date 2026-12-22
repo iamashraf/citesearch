@@ -77,11 +77,12 @@ def _evidence(chunk: Document, score: float | None, settings: Settings) -> dict:
     heading = markdown_heading_prefix(meta)
     text = chunk.page_content.removeprefix(f"{heading}\n") if heading else chunk.page_content
     text = normalise(text)
+    ingested = meta.get("doc_id")
     item = {
-        "id": f"citesearch:{meta['source_doc_id']}#{meta['chunk_index']}",
+        "id": f"citesearch:{ingested}@r{meta['doc_revision']}#{meta['chunk_index']}" if ingested else f"citesearch:{meta['source_doc_id']}#{meta['chunk_index']}",
         "text": text,
         "sha256": hashlib.sha256(text.encode()).hexdigest(),
-        "document_id": display_source(str(meta["source"]), settings.docs_dir),
+        "document_id": ingested or display_source(str(meta["source"]), settings.docs_dir),
         "title": str(meta.get("title") or heading),
         "labels": sorted(label for label in str(meta.get("labels", "")).split("|") if label),
         "effective_date": _iso_date(meta.get("effective_date", "")),

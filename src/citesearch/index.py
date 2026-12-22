@@ -17,7 +17,7 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
-from citesearch.access import chunk_labels, visible
+from citesearch.access import chunk_labels, published, visible
 from citesearch.community import run_community_detection, summarize_communities
 from citesearch.config import Settings
 from citesearch.embeddings import get_embeddings
@@ -31,7 +31,7 @@ from citesearch.graph_store import (
     write_graph,
 )
 from citesearch.graph_store import remove_sources as graph_remove_sources
-from citesearch.index_state import get_store
+from citesearch.index_state import get_store, live_tokens
 from citesearch.llm import OllamaUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -460,18 +460,22 @@ def list_sources(
     settings: Settings, labels: frozenset[str] | None = None, include_superseded: bool = False
 ) -> list[str]:
     """Distinct sources; with labels, only those that have a chunk visible to that caller."""
+    live = live_tokens(settings.index_dir)
     result = load_index(settings).get(include=["metadatas"])
     return sorted(
         {
             metadata["source"]
             for metadata in result["metadatas"]
-            if labels is None or visible(Document(page_content="", metadata=metadata), labels, include_superseded)
+            if published(Document(page_content="", metadata=metadata), live)
+            and (labels is None or visible(Document(page_content="", metadata=metadata), labels, include_superseded))
         }
     )
 
 
 def list_labels(settings: Settings) -> list[str]:
-    """Distinct labels across every chunk in the index."""
+    """Distinct labels across every chunk in the index; an index with a state file answers from the live records, so the call reads no rows."""
+    if snapshot := get_store(settings.index_dir).snapshot():
+        return sorted({label for entry in snapshot.documents.values() for label in (entry.get("live") or {}).get("labels", [])})
     result = load_index(settings).get(include=["metadatas"])
     return sorted(set().union(*(chunk_labels(Document(page_content="", metadata=m)) for m in result["metadatas"])))
 

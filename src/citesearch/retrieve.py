@@ -8,12 +8,13 @@ from langchain_core.documents import Document
 from opentelemetry import trace
 
 from citesearch import metrics
-from citesearch.access import DEFAULT_CALLER_LABELS, visible
+from citesearch.access import DEFAULT_CALLER_LABELS, published, visible
 from citesearch.bm25_index import ChromaReadError
 from citesearch.bm25_index import score as bm25_score
 from citesearch.config import Settings
 from citesearch.graph_retrieve import local_search
 from citesearch.index import load_index
+from citesearch.index_state import live_tokens
 from citesearch.query_analyzer import QueryClassification, classify_query
 from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
 
@@ -83,8 +84,10 @@ def retrieve(
 ) -> list[Document]:
     """Up to k chunks visible to the caller's labels (filtered before merge and rerank) via hybrid (vector + BM25) search using search_query (falls back to query), optional rerank and classification/local graph search using query; [] if the index is empty. Global graph search is skipped: community summaries carry no labels."""
 
+    live = live_tokens(settings.index_dir)  # read once: one request sees one set of live revisions
+
     def allowed(doc: Document) -> bool:
-        return visible(doc, labels, include_superseded)
+        return visible(doc, labels, include_superseded) and published(doc, live)
 
     effective_search_query = search_query if search_query is not None else query
     classification = QueryClassification(label="local", entities=[])

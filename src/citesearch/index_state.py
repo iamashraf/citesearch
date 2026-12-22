@@ -162,3 +162,9 @@ def _store_for(index_dir: str) -> StateStore:
 def get_store(index_dir: Path) -> StateStore:
     """One store per directory in this process, so its thread lock and snapshot cache are shared."""
     return _store_for(str(index_dir))
+
+
+def live_tokens(index_dir: Path) -> Mapping[str, str] | None:
+    """Document id to the token of its served revision; None when the directory has no state file."""
+    snapshot = get_store(index_dir).snapshot()
+    return snapshot.live_tokens if snapshot else None
