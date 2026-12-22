@@ -412,3 +412,76 @@ def test_a_naive_or_malformed_updated_since_is_422_on_updated_since(client, stam
 
 def test_the_list_needs_the_documents_token(client):
     assert client.get("/v1/documents", headers={"Authorization": f"Bearer {GROUND}"}).status_code == 401
+
+
+def caps(settings, monkeypatch=None):
+    return TestClient(create_app(settings), headers={"Authorization": f"Bearer {GROUND}"}).get("/v1/capabilities").json()
+
+
+def test_capabilities_declare_contract_0_3_with_the_ingest_keys_when_the_token_is_set(settings):
+    body = caps(settings)
+
+    assert body["contract"] == "0.3"
+    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True}
+    assert body["limits"]["max_document_bytes"] == 65536
+    assert body["limits"]["max_documents"] == 1000
+    assert body["limits"]["max_ingest_body_bytes"] == 6 * 65536 + 16384
+    assert body["limits"]["document_id_pattern"] == "^[a-z0-9][a-z0-9-]{0,99}$"
+    assert body["limits"]["reserved_ids"] == []
+    assert body["limits"]["max_deadline_ms"] == 5000
+    assert "ingest_labels" not in body
+
+
+def test_capabilities_list_the_ingest_label_allowlist_when_one_is_set(tmp_path, embedder):
+    settings = make_settings(tmp_path, ingest_labels="public, verified")
+    claim_index(settings)
+
+    assert caps(settings)["ingest_labels"] == ["public", "verified"]
+
+
+def test_capabilities_carry_no_ingest_keys_without_the_token(tmp_path):
+    (tmp_path / "ground.token").write_text(GROUND)
+    body = caps(Settings(index_dir=tmp_path / "index", ground_token_file=tmp_path / "ground.token", serve_mode="provider"))
+
+    assert body["contract"] == "0.3"
+    assert "ingest" not in body["supports"] and "ingest_async" not in body["supports"]
+    assert "max_document_bytes" not in body["limits"] and "ingest_labels" not in body
+
+
+def test_the_index_version_changes_on_a_commit_and_a_delete_but_not_on_an_accept_or_a_repeat(client, settings):
+    ground = TestClient(client.app, headers={"Authorization": f"Bearer {GROUND}"})
+
+    def version():
+        return ground.get("/v1/capabilities").json()["index_version"]
+
+    start = version()
+    put(client)
+    assert version() == start
+    commit(settings)
+    committed = version()
+    assert committed != start
+    put(client)
+    assert version() == committed
+    client.delete("/v1/documents/fees-cards-2026")
+    assert version() not in (start, committed)
+
+
+def test_two_fresh_indexes_never_share_an_index_version(tmp_path_factory, embedder):
+    versions = set()
+    for _ in range(2):
+        settings = make_settings(tmp_path_factory.mktemp("provider"))
+        claim_index(settings)
+        versions.add(caps(settings)["index_version"])
+
+    assert len(versions) == 2
+
+
+def test_capabilities_read_no_rows_and_scan_no_disk_beyond_the_state_file(client, settings, monkeypatch):
+    put(client)
+    commit(settings)
+    monkeypatch.setattr("citesearch.index.load_index", lambda s: pytest.fail("capabilities must not touch the index"))
+    monkeypatch.setattr("citesearch.index_state.StateStore._parse", staticmethod(lambda raw: pytest.fail("the state file is parsed once per change")))
+    ground = TestClient(client.app, headers={"Authorization": f"Bearer {GROUND}"})
+    ground.get("/v1/capabilities")  # may parse once if the cache was cold
+
+    assert ground.get("/v1/capabilities").status_code == 200

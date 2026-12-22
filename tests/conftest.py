@@ -15,6 +15,7 @@ def _clear_process_local_index_caches():
             index._index_cache.clear()
         with bm25_index._bm25_cache_lock:
             bm25_index._bm25_cache.clear()
+        index._labels_cache[:] = [None, []]
 
     clear()
     yield

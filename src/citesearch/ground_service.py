@@ -16,6 +16,7 @@ from pydantic_core import PydanticCustomError
 
 from citesearch.access import caller_labels
 from citesearch.config import Settings
+from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
 from citesearch.index import CHUNK_SIZE, get_index_version, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
 from citesearch.retrieve import RetrievedChunks
@@ -158,9 +159,28 @@ def _release(slots: threading.BoundedSemaphore, work: asyncio.Future) -> None:
     slots.release()
 
 
-def capabilities(settings: Settings) -> dict:
+def _ingest_capabilities(settings: Settings) -> dict:
+    """What a host needs to use the write path; empty when no documents token is set, so a read-only provider declares none of it."""
+    if settings.documents_token_file is None:
+        return {}
+    extra = {"ingest_labels": sorted(allowed)} if (allowed := allowed_labels(settings)) else {}
     return {
-        "contract": "0.2",
+        "supports": {"ingest": True, "ingest_async": True},
+        "limits": {
+            "max_document_bytes": settings.max_document_bytes,
+            "max_documents": settings.max_documents,
+            "max_ingest_body_bytes": max_ingest_body_bytes(settings),
+            "document_id_pattern": DOCUMENT_ID_PATTERN,
+            "reserved_ids": [],
+        },
+        **extra,
+    }
+
+
+def capabilities(settings: Settings) -> dict:
+    ingest = _ingest_capabilities(settings)
+    return {
+        "contract": "0.3",
         "provider": PROVIDER,
         "provenance": "quotable",
         "labels": list_labels(settings),
@@ -171,9 +191,11 @@ def capabilities(settings: Settings) -> dict:
             "max_item_chars": CHUNK_SIZE,
             "max_concurrency": settings.ground_max_concurrency,
             "max_deadline_ms": settings.ground_max_deadline_ms,
+            **ingest.pop("limits", {}),
         },
-        "supports": {"draft": False, "as_of": False, "include_superseded": True, "tags": False},
+        "supports": {"draft": False, "as_of": False, "include_superseded": True, "tags": False, **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
+        **ingest,
     }
 
 

@@ -256,7 +256,7 @@ def test_b5_contract_is_major_dot_minor_and_the_path_is_v1(client):
     caps = client.get("/v1/capabilities")
 
     assert re.fullmatch(r"\d+\.\d+", caps.json()["contract"])
-    assert caps.json()["contract"] == "0.2"
+    assert caps.json()["contract"] == "0.3"
     assert client.post("/v2/ground", json=BODY).status_code == 404
 
 

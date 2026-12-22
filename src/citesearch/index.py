@@ -481,12 +481,18 @@ def list_sources(
     )
 
 
+_labels_cache: list = [None, []]  # (index_dir, generation) and its labels: capabilities is polled, the scan is not
+
+
 def list_labels(settings: Settings) -> list[str]:
     """Distinct labels across every chunk in the index; an index with a state file answers from the live records, so the call reads no rows."""
     if snapshot := get_store(settings.index_dir).snapshot():
         return sorted({label for entry in snapshot.documents.values() for label in (entry.get("live") or {}).get("labels", [])})
-    result = load_index(settings).get(include=["metadatas"])
-    return sorted(set().union(*(chunk_labels(Document(page_content="", metadata=m)) for m in result["metadatas"])))
+    key = (str(settings.index_dir), get_index_generation(settings))
+    if _labels_cache[0] != key:
+        result = load_index(settings).get(include=["metadatas"])
+        _labels_cache[:] = [key, sorted(set().union(*(chunk_labels(Document(page_content="", metadata=m)) for m in result["metadatas"])))]
+    return list(_labels_cache[1])
 
 
 def get_chunks_by_refs(settings: Settings, refs: list[str]) -> list[Document]:

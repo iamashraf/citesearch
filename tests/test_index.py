@@ -1659,3 +1659,21 @@ def test_prune_missing_docs_sources_wraps_chroma_read_failures(tmp_path, monkeyp
 
     with pytest.raises(IndexWriteError):
         prune_missing_docs_sources(make_settings(tmp_path))
+
+
+def test_list_labels_scans_the_index_once_per_generation(tmp_path, monkeypatch):
+    from citesearch.index import list_labels
+
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    settings = make_settings(tmp_path)
+    doc = Document(page_content="# T\n\nbody words", metadata={"source": "a.md", "source_doc_id": "a", "labels": "public|hr", "content_format": "markdown"})
+    build_index([doc], settings)
+    index = load_index(settings)
+    reads = []
+    real = index.get
+    monkeypatch.setattr(type(index), "get", lambda self, *a, **k: reads.append(1) or real(*a, **k))
+
+    first, second = list_labels(settings), list_labels(settings)
+
+    assert first == second == ["hr", "public"]
+    assert reads == [1]
