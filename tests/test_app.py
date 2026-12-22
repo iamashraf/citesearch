@@ -16,165 +16,95 @@ def make_settings() -> Settings:
     )
 
 
-def test_startup_triggers_seeding(monkeypatch):
-    app = create_app(make_settings())
-    monkeypatch.setattr("citesearch.app.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.load_index", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.get_bm25_index", lambda settings: (None, []))
-    captured = {}
-    monkeypatch.setattr(
-        "citesearch.app.seed_if_needed", lambda settings: captured.setdefault("called", True)
-    )
-
-    with TestClient(app):
-        pass
-
-    assert captured.get("called") is True
-
-
-def test_startup_configures_tracing(monkeypatch):
-    app = create_app(make_settings())
+@pytest.fixture
+def startup_stubs(monkeypatch):
+    """Stubs everything the lifespan touches; a test re-patches only the step it asserts on."""
+    for name in ("configure_tracing", "configure_logging", "configure_metrics"):
+        monkeypatch.setattr(f"citesearch.app.{name}", lambda service_name, settings: None)
     monkeypatch.setattr("citesearch.app.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_metrics", lambda service_name, settings: None)
     monkeypatch.setattr("citesearch.app.load_index", lambda settings: None)
     monkeypatch.setattr("citesearch.app.get_bm25_index", lambda settings: (None, []))
+    monkeypatch.setattr("citesearch.app.get_reranker", lambda model_name: None)
+
+
+def start(settings=None):
+    with TestClient(create_app(settings or make_settings())):
+        pass
+
+
+def test_startup_triggers_seeding(startup_stubs, monkeypatch):
+    called = []
+    monkeypatch.setattr("citesearch.app.seed_if_needed", lambda settings: called.append(True))
+
+    start()
+
+    assert called == [True]
+
+
+def test_startup_configures_tracing(startup_stubs, monkeypatch):
     captured = {}
     monkeypatch.setattr(
-        "citesearch.app.configure_tracing",
-        lambda service_name, settings: captured.setdefault("service_name", service_name),
+        "citesearch.app.configure_tracing", lambda service_name, settings: captured.setdefault("service_name", service_name)
     )
 
-    with TestClient(app):
-        pass
+    start()
 
     assert captured["service_name"] == "citesearch-app"
 
 
-def test_startup_warms_the_reranker_when_rerank_enabled(monkeypatch):
-    """The reranker's CrossEncoder model is cached in-process but loaded
-    lazily on first use -- without this, the first real user request after
-    a restart pays that load cost instead of it happening at startup."""
-    app = create_app(make_settings())
-    monkeypatch.setattr("citesearch.app.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.load_index", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.get_bm25_index", lambda settings: (None, []))
+def test_startup_warms_the_reranker_when_rerank_enabled(startup_stubs, monkeypatch):
+    """The CrossEncoder is loaded lazily on first use, so without this the first real request after a restart pays for it."""
     captured = {}
-    monkeypatch.setattr(
-        "citesearch.app.get_reranker", lambda model_name: captured.setdefault("model_name", model_name)
-    )
+    monkeypatch.setattr("citesearch.app.get_reranker", lambda model_name: captured.setdefault("model_name", model_name))
 
-    with TestClient(app):
-        pass
+    start()
 
     assert captured["model_name"] == DEFAULT_RERANKER_MODEL
 
 
-def test_startup_warms_the_resident_index_and_bm25_caches(monkeypatch):
-    """load_index and get_bm25_index are resident (Chroma reopened / BM25
-    rebuilt once per generation, not once per request) -- warming them
-    here moves that one-time cost off the first real /v1/ask request,
-    same reasoning as the reranker warm-up above."""
-    app = create_app(make_settings())
-    monkeypatch.setattr("citesearch.app.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.get_reranker", lambda model_name: None)
+def test_startup_warms_the_resident_index_and_bm25_caches(startup_stubs, monkeypatch):
+    """Moves the one-time Chroma/BM25 construction cost off the first real /v1/ask request."""
     called = []
     monkeypatch.setattr("citesearch.app.load_index", lambda settings: called.append("load_index"))
     monkeypatch.setattr("citesearch.app.get_bm25_index", lambda settings: called.append("get_bm25_index") or (None, []))
 
-    with TestClient(app):
-        pass
+    start()
 
     assert called == ["load_index", "get_bm25_index"]
 
 
-def test_startup_survives_a_warm_up_failure(monkeypatch):
-    """A broken index directory or a cache deserialization failure must
-    not crash the whole app at startup -- the warm-up is best-effort, and
-    the first real request rebuilds anyway. Reproduces, at the lifespan
-    level, the exact live failure this branch's own ledger recorded
-    (a stale cache entry crashing app startup) -- this is the guard that
-    failure's root-cause fix (bm25_index.py's broadened except) didn't by
-    itself add at the call site that invokes it."""
-    app = create_app(make_settings())
-    monkeypatch.setattr("citesearch.app.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.get_reranker", lambda model_name: None)
+def test_startup_survives_a_warm_up_failure(startup_stubs, monkeypatch):
+    """A broken index directory or cache entry must not crash startup: the first real request rebuilds anyway."""
 
     def broken_load_index(settings):
         raise RuntimeError("index directory is unreadable")
 
     monkeypatch.setattr("citesearch.app.load_index", broken_load_index)
-    monkeypatch.setattr("citesearch.app.get_bm25_index", lambda settings: (None, []))
 
-    with TestClient(app) as client:
+    with TestClient(create_app(make_settings())) as client:
         response = client.get("/health")
 
     assert response.status_code == 200
 
 
-def test_startup_skips_reranker_warmup_when_rerank_disabled(monkeypatch):
-    def settings_with_rerank_disabled() -> Settings:
-        settings = make_settings()
-        settings.rerank_enabled = False
-        return settings
-
-    app = create_app(settings_with_rerank_disabled())
-    monkeypatch.setattr("citesearch.app.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("citesearch.app.load_index", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.get_bm25_index", lambda settings: (None, []))
+def test_startup_skips_reranker_warmup_when_rerank_disabled(startup_stubs, monkeypatch):
     called = []
     monkeypatch.setattr("citesearch.app.get_reranker", lambda model_name: called.append(model_name))
 
-    with TestClient(app):
-        pass
+    start(make_settings().model_copy(update={"rerank_enabled": False}))
 
     assert called == []
 
 
-def test_startup_configures_logging_and_metrics_alongside_tracing(monkeypatch):
-    """lifespan must wire up configure_logging/configure_metrics alongside
-    configure_tracing -- the app emits logs and records metrics, so both
-    need their OTel providers set up before the app starts serving."""
-    app = create_app(make_settings())
-    monkeypatch.setattr("citesearch.app.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.load_index", lambda settings: None)
-    monkeypatch.setattr("citesearch.app.get_bm25_index", lambda settings: (None, []))
+def test_startup_configures_logging_and_metrics_alongside_tracing(startup_stubs, monkeypatch):
+    """The app emits logs and records metrics, so all three OTel providers must be set up before it serves."""
     order = []
-    monkeypatch.setattr(
-        "citesearch.app.configure_tracing",
-        lambda service_name, settings: order.append(("tracing", service_name)),
-    )
-    monkeypatch.setattr(
-        "citesearch.app.configure_logging",
-        lambda service_name, settings: order.append(("logging", service_name)),
-    )
-    monkeypatch.setattr(
-        "citesearch.app.configure_metrics",
-        lambda service_name, settings: order.append(("metrics", service_name)),
-    )
+    for name, label in (("configure_tracing", "tracing"), ("configure_logging", "logging"), ("configure_metrics", "metrics")):
+        monkeypatch.setattr(f"citesearch.app.{name}", lambda service_name, settings, label=label: order.append((label, service_name)))
 
-    with TestClient(app):
-        pass
+    start()
 
-    assert order == [
-        ("tracing", "citesearch-app"),
-        ("logging", "citesearch-app"),
-        ("metrics", "citesearch-app"),
-    ]
+    assert order == [("tracing", "citesearch-app"), ("logging", "citesearch-app"), ("metrics", "citesearch-app")]
 
 
 def test_package_logger_configured_for_info_with_a_handler():
