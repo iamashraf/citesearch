@@ -85,7 +85,9 @@ def test_ingest_marks_the_job_failed_and_returns_503_when_publish_fails(client, 
     response = client.post("/v1/ingest", json={"source": "a.pdf"})
 
     assert response.status_code == 503
-    assert response.json() == {"detail": "Job queue unavailable"}
+    assert response.json().keys() == {"error", "request_id"}
+    assert response.json()["error"] == "queue_unavailable"
+    assert response.headers["Retry-After"] == "1"
     assert [(status, error) for _, status, error in store.updated] == [("failed", "nats down")]
 
 
@@ -151,11 +153,17 @@ def test_get_job_status_returns_the_job_record(client, store):
 
 
 def test_get_job_status_returns_404_for_an_unknown_job(client, store):
-    assert client.get(f"/v1/jobs/{uuid.uuid4()}").status_code == 404
+    response = client.get(f"/v1/jobs/{uuid.uuid4()}")
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "not_found"
 
 
 def test_get_job_status_returns_404_for_a_malformed_job_id_without_touching_the_store(client, store):
-    assert client.get("/v1/jobs/not-a-uuid").status_code == 404
+    response = client.get("/v1/jobs/not-a-uuid")
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "not_found"
     assert store.looked_up == []
 
 

@@ -2,12 +2,13 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_job_store, get_publisher, get_source_validator, json_body
 from citesearch.enqueue import Publisher, enqueue_job
+from citesearch.errors_http import HttpError
 from citesearch.jobs import JobStore
 from citesearch.queue import QueuePublishError
 from citesearch.security import Role, require
@@ -49,7 +50,7 @@ async def _accept(store: JobStore, publish: Publisher, settings: Settings, kind:
     try:
         job_id = await enqueue_job(store, publish, settings, kind, source)
     except QueuePublishError as exc:
-        raise HTTPException(status_code=503, detail="Job queue unavailable") from exc
+        raise HttpError(503, "queue_unavailable") from exc
     return JobAcceptedResponse(job_id=job_id, status="queued")
 
 
@@ -85,8 +86,8 @@ async def get_job_status(job_id: str, store: JobStore = Depends(get_job_store)) 
     try:
         job_id = str(uuid.UUID(job_id))
     except ValueError:
-        raise HTTPException(status_code=404, detail="Job not found") from None
+        raise HttpError(404, "not_found") from None
     job = await store.get(job_id)
     if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
+        raise HttpError(404, "not_found")
     return JobStatusResponse(**job)
