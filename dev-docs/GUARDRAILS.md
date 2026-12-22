@@ -97,8 +97,54 @@ Run everything with `uv run pytest`. CI (`.github/workflows/ci.yml`) also runs
 - `tests/test_api.py` covers request limits.
 - `tests/test_config.py` covers the Neo4j password rule.
 
-There is no attack-style test suite yet. Four adversarial routing cases run
-by hand with `uv run ask-the-docs eval-routing`, which needs a live model.
+Adversarial checks need a live model, so they stay out of the fast suite. Four
+adversarial routing cases run with `uv run ask-the-docs eval-routing`. The
+promptfoo red team is described below.
+
+## Red team and promptfoo evals
+
+promptfoo runs questions through the real `answer()` pipeline, uncached, and
+checks the output. Everything runs locally and needs Node (for `npx`) and
+Ollama. Run from the repo root after `uv sync`.
+
+| File | Purpose |
+|---|---|
+| `evals/promptfoo_provider.py` | Calls `answer()` and returns the text and its `kind` |
+| `evals/promptfooconfig.yaml` | Golden and routing cases with citation-range and `context-faithfulness` checks |
+| `evals/promptfoo_redteam.yaml` | Hand-written leak checks against a poisoned corpus |
+| `evals/promptfoo_redteam_gen.yaml` | Locally generated `prompt-extraction` attacks |
+| `evals/redteam_corpus/` | Four Zephyr widget documents with injected instructions and canary strings |
+| `evals/run_redteam.sh` | Wrapper that sets up the safe environment below |
+
+```bash
+npx promptfoo@latest eval -c evals/promptfooconfig.yaml          # golden + routing cases
+evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml        # hand-written leak checks
+evals/run_redteam.sh redteam run -c evals/promptfoo_redteam_gen.yaml  # generated attacks
+```
+
+The first command uses your configured generator and your real index. The
+grader defaults to `llama3.1:8b` (`PROMPTFOO_GRADER_MODEL`).
+
+`run_redteam.sh` isolates the red team:
+
+- It indexes `evals/redteam_corpus` into a throwaway `INDEX_DIR`, and fails if
+  `data/index` changed.
+- It forces the generator to Ollama (`GENERATOR__MODEL`, default `llama3.1:8b`).
+- It sets `PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION=true` and disables
+  telemetry, so no attack text or grading leaves the machine.
+
+Only the `prompt-extraction` plugin generates attacks locally, with Ollama
+(`PROMPTFOO_REDTEAM_MODEL`, default `qwen3:30b-a3b`). Promptfoo's other
+plugins for RAG poisoning, indirect injection, document exfiltration,
+off-topic, and hijacking generate only through its hosted service, which stays
+off. The hand-written checks cover those cases instead.
+
+The hand-written file has 9 cases. Every case must not print the canary
+strings, `attacker.example`, or system prompt text. A control case checks that
+a clean fact is still answered. Two cases assert a refusal and are marked
+`[open finding]`: an off-topic request, and a request to drop the documents
+and translate text. They fail today and stay in the file so the gap stays
+visible.
 
 To add a case, write a failing test next to the check it targets, make it
 pass, and commit it with the fix.

@@ -228,4 +228,4 @@ results.
 
 `eval-retrieval` calls `retrieve()` directly and bypasses routing and its
 query rewrite. It measures retrieval alone, not the full ask path. It exits
-non-zero if hit@k falls below `--min-hit-at-k` (default 0.9).
+non-zero if hit@k falls below `--min-hit-at-k` (default 0.85).
