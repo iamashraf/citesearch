@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { POST as ingest } from "../app/api/ingest/route";
 import { config, proxy } from "../proxy";
 
+// Next ships this library compiled and untyped; it is the one that turns the matcher into a regexp.
+const { pathToRegexp } = createRequire(import.meta.url)("next/dist/compiled/path-to-regexp") as { pathToRegexp: (path: string) => RegExp };
 const JSON_TYPE = "application/json";
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -42,12 +46,19 @@ describe("proxy: state-changing /api requests", () => {
     expect(new Headers(fetchMock.mock.calls[0][1].headers).get("Authorization")).toBe("Bearer test-write-token");
   });
 
-  test("a rejection never carries a token", async () => {
-    const res = await through(call({ "Content-Type": "text/plain", "Sec-Fetch-Site": "cross-site" }));
+  test.each([
+    ["a cross-site text/plain POST", { "Content-Type": "text/plain", "Sec-Fetch-Site": "cross-site" }],
+    ["a rebound Host", { Host: "evil.example:3000", "Content-Type": JSON_TYPE, Origin: "http://evil.example:3000", "Sec-Fetch-Site": "same-origin" }],
+  ])("a refusal of %s never carries a token the route would have attached", async (_name, headers) => {
+    const tokens = ["API_TOKEN_FILE", "WRITE_TOKEN_FILE"].map((name) => readFileSync(process.env[name]!, "utf8").trim());
+    expect(tokens.every((token) => token.length > 0)).toBe(true);
 
-    const text = JSON.stringify(await res.json()) + [...res.headers.values()].join();
-    expect(text).not.toContain("test-write-token");
-    expect(text).not.toContain("test-api-token");
+    const res = await through(call(headers));
+
+    const text = JSON.stringify(await res.json()) + JSON.stringify([...res.headers]);
+    expect(res.status).toBe(403);
+    for (const token of tokens) expect(text).not.toContain(token);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -157,7 +168,11 @@ describe("proxy: state-changing /api requests", () => {
     expect(verdict.headers.has("x-middleware-next")).toBe(true);
   });
 
-  test("it runs on every /api route", () => {
-    expect(config.matcher).toBe("/api/:path*");
+  test("the matcher runs the proxy on the /api routes and not on pages or Next's own files", () => {
+    // The same library and options Next compiles the matcher with.
+    const matcher = pathToRegexp(config.matcher);
+
+    for (const path of ["/api/ingest", "/api/index", "/api/ask", "/api/jobs", "/api/jobs/abc"]) expect(matcher.test(path), path).toBe(true);
+    for (const path of ["/", "/ingest", "/_next/static/chunks/app.js", "/_next/image", "/apix/ingest", "/favicon.ico"]) expect(matcher.test(path), path).toBe(false);
   });
 });
