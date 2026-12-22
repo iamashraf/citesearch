@@ -59,7 +59,7 @@ def use_settings(monkeypatch, tmp_path, dependency_overrides):
         dependency_overrides[get_settings] = lambda: s
         return s
 
-    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda settings: 7)
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda settings: "7")
     return use
 
 
@@ -674,7 +674,7 @@ def test_no_usable_token_fails_closed_with_503(bare_client, fake_retrieve, use_s
 def test_capabilities_describe_the_provider_honestly(client, use_settings, monkeypatch):
     use_settings(ground_max_items=7, ground_max_concurrency=2)
     monkeypatch.setattr("citesearch.ground_service.list_labels", lambda settings: ["hr", "public"])
-    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda settings: 9)
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda settings: "9")
 
     body = client.get("/v1/capabilities").json()
 
@@ -707,7 +707,7 @@ def test_capabilities_is_503_when_the_index_cannot_be_read(client, use_settings,
 
 def test_index_version_is_read_once_before_retrieval_so_it_is_never_newer_than_the_evidence(client, fake_retrieve, monkeypatch):
     generation = {"value": 7}
-    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda settings: generation["value"])
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda settings: str(generation["value"]))
     original = fake_retrieve.result["chunks"]
 
     def writer_lands_mid_request(*args, **kwargs):

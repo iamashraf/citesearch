@@ -155,7 +155,7 @@ def corpus(monkeypatch, tmp_path, app, dependency_overrides, indexed):
     token = tmp_path / "token"
     token.write_text(TOKEN)
     settings = make_settings(docs_dir=docs_dir, ground_token_file=token, ground_max_items=5000, ground_default_items=5000)
-    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda s: 7)
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
     calls, focus = [], {}
 
     def retrieve(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):

@@ -31,6 +31,7 @@ from citesearch.graph_store import (
     write_graph,
 )
 from citesearch.graph_store import remove_sources as graph_remove_sources
+from citesearch.index_state import get_store
 from citesearch.llm import OllamaUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -60,12 +61,22 @@ def get_index_generation(settings: Settings) -> int:
     replace produces the same number of chunks, so cache keys built from
     it (answer.py, bm25_index.py) can't be fooled by a same-length edit.
     Reads a local file, not Chroma, so computing a cache key never needs
-    the index to be reachable."""
+    the index to be reachable. An index owned by the document API (a state
+    file) takes its generation from that file."""
+    if snapshot := get_store(settings.index_dir).snapshot():
+        return snapshot.generation
     path = _generation_path(settings)
     try:
         return int(path.read_text())
     except (FileNotFoundError, ValueError):
         return 0
+
+
+def get_index_version(settings: Settings) -> str:
+    """The version a /v1/ground reply carries: epoch and generation of the state file, else the legacy counter."""
+    if snapshot := get_store(settings.index_dir).snapshot():
+        return snapshot.index_version
+    return str(get_index_generation(settings))
 
 
 def _bump_index_generation(settings: Settings) -> None:

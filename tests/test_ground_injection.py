@@ -87,7 +87,7 @@ def lab(monkeypatch, tmp_path, app, dependency_overrides):
     monkeypatch.setattr(
         "citesearch.ingest.get_settings", lambda: make_settings(default_doc_labels="")
     )
-    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda s: 7)
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
     docs = [doc for path in sorted(CORPUS.glob("*.md")) for doc in load_text(path)]
     chunks = {
         f"citesearch:{c.metadata['source_doc_id']}#{c.metadata['chunk_index']}": c
