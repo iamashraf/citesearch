@@ -342,3 +342,9 @@ def test_the_floor_is_half_of_the_answerable_and_poisoned_rows_kept():
 
     assert ground_eval.verdict(ground_eval.summarise(rows(50)), baseline_kept=50) == []
     assert any("floor" in p for p in ground_eval.verdict(ground_eval.summarise(rows(49)), baseline_kept=49))
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://host/x", "localhost:8000", ""])
+def test_http_ask_refuses_a_url_that_is_not_http_or_https(url):
+    with pytest.raises(ValueError, match="http"):
+        ground_eval.http_ask(url, "t")

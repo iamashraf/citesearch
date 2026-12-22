@@ -10,6 +10,7 @@ import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
 from pathlib import Path
@@ -126,15 +127,19 @@ def render(summary: dict) -> str:
 
 
 def http_ask(url: str, token: str, max_items: int = 5, deadline_ms: int = 5000):
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise ValueError(f"--url must start with http:// or https://, got {url!r}")  # urlopen would also open file: and ftp:
+
     def ask(row: dict):
         body = {"query": row["question"], "labels": row.get("labels", ["public"]), "deadline_ms": deadline_ms, "max_items": max_items}
         if row.get("include_superseded"):
             body["include_superseded"] = True
-        request = urllib.request.Request(  # noqa: S310 - the url is the operator's own service
+        request = urllib.request.Request(  # noqa: S310 - the scheme is checked above
             f"{url.rstrip('/')}/v1/ground", json.dumps(body).encode(), {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
         )
         try:
-            with urllib.request.urlopen(request, timeout=deadline_ms / 1000 + 10) as response:  # noqa: S310
+            # the scheme was checked to http(s) in http_ask, so B310 and S310 do not apply
+            with urllib.request.urlopen(request, timeout=deadline_ms / 1000 + 10) as response:  # noqa: S310  # nosec B310
                 return response.status, json.loads(response.read())
         except urllib.error.HTTPError as error:
             return error.code, {}
