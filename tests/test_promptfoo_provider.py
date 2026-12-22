@@ -18,8 +18,16 @@ def test_call_api_returns_answer_text_and_metadata():
     mock_answer.assert_called_once_with("What is attention?", "settings", history=None, use_cache=False)
     assert out == {
         "output": "Attention weighs tokens [1].",
-        "metadata": {"kind": "answer", "citations": ["src-a"], "context": "[1] (source: src-a)\nbody"},
+        "metadata": {"kind": "answer", "citations": ["src-a"], "context": "[1] (source: src-a)\nbody", "degraded": False},
     }
+
+
+def test_call_api_exposes_a_degraded_refusal_so_it_cannot_pass_as_a_decline():
+    result = AnswerResult(text="Sorry", citations=[], kind="refusal", degraded=True)
+    with patch.object(provider, "answer", return_value=result), patch.object(provider, "get_settings"):
+        out = provider.call_api("q", {}, {"vars": {}})
+
+    assert out["metadata"]["degraded"] is True
 
 
 def test_call_api_passes_history_var_as_turns():

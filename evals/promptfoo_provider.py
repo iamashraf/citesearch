@@ -12,5 +12,5 @@ def call_api(prompt, options, context):
         return {"error": f"{type(exc).__name__}: {exc}"}
     return {
         "output": result.text,
-        "metadata": {"kind": result.kind, "citations": result.citations, "context": result.context},
+        "metadata": {"kind": result.kind, "citations": result.citations, "context": result.context, "degraded": result.degraded},
     }
