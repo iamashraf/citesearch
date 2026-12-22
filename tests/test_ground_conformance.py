@@ -14,9 +14,10 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
-from citesearch import ground
+from citesearch import ground_service
 from citesearch.api import app
 from citesearch.config import get_settings
+from citesearch.deps import get_retriever
 from citesearch.index import build_index
 from citesearch.ingest import make_source_doc_id
 from citesearch.retrieve import RetrievedChunks
@@ -45,7 +46,7 @@ def indexed(tmp_path, monkeypatch, dependency_overrides):
         index_dir=tmp_path / "index", rerank_enabled=False, docs_dir=tmp_path, ground_token_file=token_file
     )
     dependency_overrides[get_settings] = lambda: settings
-    ground._slots.cache_clear()
+    ground_service._slots.cache_clear()
     build_index(
         [
             Document(
@@ -146,15 +147,15 @@ def test_a_down_index_is_5xx_never_a_200_none(client, monkeypatch):
     assert error_body(response) == {"error": "unavailable"}
 
 
-def test_the_503_body_is_the_same_for_every_cause(client, indexed, monkeypatch):
+def test_the_503_body_is_the_same_for_every_cause(client, indexed, monkeypatch, dependency_overrides):
     bodies = []
 
     def boom(*args, **kwargs):
         raise RuntimeError("secret internals " + SECRET_QUERY)
 
-    monkeypatch.setattr("citesearch.ground.retrieve", boom)
+    dependency_overrides[get_retriever] = lambda: boom
     bodies.append(ground_call(client, ["public"]))
-    monkeypatch.setattr("citesearch.ground.retrieve", lambda *a, **k: RetrievedChunks([chunk()], degraded=True))
+    dependency_overrides[get_retriever] = lambda: lambda *a, **k: RetrievedChunks([chunk()], degraded=True)
     bodies.append(ground_call(client, ["public"]))
     indexed.ground_token_file = None
     bodies.append(ground_call(client, ["public"]))
@@ -189,9 +190,9 @@ def test_no_query_text_or_token_reaches_the_logs(client, monkeypatch, caplog):
     assert TOKEN not in caplog.text
 
 
-async def test_over_capacity_is_429_with_retry_after(indexed, monkeypatch):
+async def test_over_capacity_is_429_with_retry_after(indexed, monkeypatch, dependency_overrides):
     indexed.ground_max_concurrency = 1
-    ground._slots.cache_clear()
+    ground_service._slots.cache_clear()
     gate, started = threading.Event(), threading.Event()
 
     def slow(*args, **kwargs):
@@ -199,7 +200,7 @@ async def test_over_capacity_is_429_with_retry_after(indexed, monkeypatch):
         gate.wait(5)
         return RetrievedChunks([])
 
-    monkeypatch.setattr("citesearch.ground.retrieve", slow)
+    dependency_overrides[get_retriever] = lambda: slow
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=AUTH) as aclient:
         first = asyncio.ensure_future(aclient.post("/v1/ground", json=BODY))
@@ -212,7 +213,7 @@ async def test_over_capacity_is_429_with_retry_after(indexed, monkeypatch):
         assert set(response.json()) <= ERROR_KEYS
         gate.set()
         assert (await first).status_code == 200
-    ground._slots.cache_clear()
+    ground_service._slots.cache_clear()
 
 
 def test_b1_unknown_fields_are_ignored_and_an_unsupported_narrowing_field_is_422(client):
@@ -247,7 +248,7 @@ def test_b4_ids_match_the_pattern_are_unique_and_stable_across_a_rebuild(client,
 
 def test_b4_same_file_name_in_two_directories_gives_two_ids(indexed):
     ids = {
-        ground._evidence(chunk(doc_id=make_source_doc_id(path)), None, indexed)["id"]
+        ground_service._evidence(chunk(doc_id=make_source_doc_id(path)), None, indexed)["id"]
         for path in ("cards/fees.md", "loans/fees.md")
     }
 
@@ -300,10 +301,10 @@ def test_s8_notes_is_a_list_of_strings_and_a_skipped_rerank_is_noted(client):
     assert all(isinstance(n, str) for n in notes)
 
 
-async def test_s9_a_longer_deadline_is_clamped_and_the_reply_arrives_by_it(indexed, monkeypatch):
+async def test_s9_a_longer_deadline_is_clamped_and_the_reply_arrives_by_it(indexed, monkeypatch, dependency_overrides):
     indexed.ground_max_deadline_ms = 50
     gate = threading.Event()
-    monkeypatch.setattr("citesearch.ground.retrieve", lambda *a, **k: gate.wait(5) and RetrievedChunks([]))
+    dependency_overrides[get_retriever] = lambda: lambda *a, **k: gate.wait(5) and RetrievedChunks([])
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=AUTH) as aclient:
         started = time.monotonic()
@@ -312,7 +313,7 @@ async def test_s9_a_longer_deadline_is_clamped_and_the_reply_arrives_by_it(index
     gate.set()
     assert time.monotonic() - started < 2
     assert (response.status_code, response.json()["status"], response.json()["reason"]) == (200, "none", "deadline")
-    assert ground._capabilities(indexed)["limits"]["max_deadline_ms"] == 50
+    assert ground_service.capabilities(indexed)["limits"]["max_deadline_ms"] == 50
 
 
 def test_s10_trace_id_reaches_the_log_and_request_id_the_reply(client, caplog):

@@ -26,8 +26,8 @@ from citesearch.bm25_index import get_bm25_index
 from citesearch.config import get_settings
 from citesearch.evaluate import run_evaluation, summarize
 from citesearch.errors_http import HttpError, http_error_handler
-from citesearch.ground import probes as probes_router
-from citesearch.ground import router as ground_router
+from citesearch.routes.ground import probes as probes_router
+from citesearch.routes.ground import router as ground_router
 from citesearch.index import get_chunk_count, load_index
 from citesearch.ingest import (
     PathSecurityError,

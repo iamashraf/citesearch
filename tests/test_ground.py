@@ -13,10 +13,11 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
-from citesearch import ground
+from citesearch import ground_service
 from citesearch.api import app
 from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings, get_settings
+from citesearch.deps import get_retriever
 from citesearch.retrieve import RetrievedChunks
 
 ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
@@ -59,12 +60,12 @@ def use_settings(monkeypatch, tmp_path, dependency_overrides):
         dependency_overrides[get_settings] = lambda: s
         return s
 
-    monkeypatch.setattr("citesearch.ground.get_index_generation", lambda settings: 7)
+    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda settings: 7)
     return use
 
 
 @pytest.fixture
-def fake_retrieve(monkeypatch, use_settings):
+def fake_retrieve(monkeypatch, use_settings, dependency_overrides):
     use_settings()
     calls = []
     result = {"chunks": RetrievedChunks([chunk()])}
@@ -73,7 +74,7 @@ def fake_retrieve(monkeypatch, use_settings):
         calls.append({"query": query, "settings": settings, "k": k, "labels": labels, "include_superseded": include_superseded})
         return result["chunks"]
 
-    monkeypatch.setattr("citesearch.ground.retrieve", fake)
+    dependency_overrides[get_retriever] = lambda: fake
     fake.calls, fake.result = calls, result
     return fake
 
@@ -374,11 +375,11 @@ def test_other_routes_keep_the_default_422_shape(client):
     assert "detail" in response.json()
 
 
-def test_retrieve_failure_is_503_with_a_fixed_body(client, fake_retrieve, monkeypatch):
+def test_retrieve_failure_is_503_with_a_fixed_body(client, fake_retrieve, monkeypatch, dependency_overrides):
     def boom(*args, **kwargs):
         raise RuntimeError("secret detail " + QUERY)
 
-    monkeypatch.setattr("citesearch.ground.retrieve", boom)
+    dependency_overrides[get_retriever] = lambda: boom
 
     response = post(client)
 
@@ -433,7 +434,7 @@ TRACEPARENT = f"00-{TRACE_ID}-00f067aa0ba902b7-01"
 
 
 def call_logs(caplog):
-    return [r.getMessage() for r in caplog.records if r.name == "citesearch.ground"]
+    return [r.getMessage() for r in caplog.records if r.name == "citesearch.routes.ground"]
 
 
 def test_every_reply_carries_a_fresh_request_id_that_the_log_line_repeats(client, fake_retrieve, caplog):
@@ -446,12 +447,12 @@ def test_every_reply_carries_a_fresh_request_id_that_the_log_line_repeats(client
     assert f"request_id={first['request_id']}" in call_logs(caplog)[0]
 
 
-def test_errors_carry_the_request_id_too(client, bare_client, fake_retrieve, monkeypatch, caplog):
+def test_errors_carry_the_request_id_too(client, bare_client, fake_retrieve, monkeypatch, caplog, dependency_overrides):
     caplog.set_level(logging.INFO)
     invalid = post(client, deadline_ms=0)
     unsupported = post(client, tags=["x"])
     unauthorised = bare_client.post("/v1/ground", json=BODY)
-    monkeypatch.setattr("citesearch.ground.retrieve", lambda *a, **k: RetrievedChunks([], degraded=True))
+    dependency_overrides[get_retriever] = lambda: lambda *a, **k: RetrievedChunks([], degraded=True)
     unavailable = post(client)
 
     for response, status in ((invalid, 422), (unsupported, 422), (unauthorised, 401), (unavailable, 503)):
@@ -485,7 +486,7 @@ def test_a_malformed_traceparent_is_ignored_silently(client, fake_retrieve, capl
 
 def test_capabilities_are_logged_with_a_request_id_and_trace(client, use_settings, monkeypatch, caplog):
     use_settings()
-    monkeypatch.setattr("citesearch.ground.list_labels", lambda settings: [])
+    monkeypatch.setattr("citesearch.ground_service.list_labels", lambda settings: [])
     caplog.set_level(logging.INFO)
 
     assert client.get("/v1/capabilities", headers={"traceparent": TRACEPARENT}).status_code == 200
@@ -504,10 +505,10 @@ def test_the_log_line_never_holds_the_query_or_the_token(client, fake_retrieve, 
 
 
 @pytest.fixture
-def slow_retrieve(monkeypatch, use_settings):
+def slow_retrieve(monkeypatch, use_settings, dependency_overrides):
     """retrieve blocks until released; started fires when a call is inside it."""
     use_settings()
-    ground._slots.cache_clear()
+    ground_service._slots.cache_clear()
     gate, started, finished = threading.Event(), threading.Event(), threading.Event()
 
     def slow(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
@@ -516,10 +517,10 @@ def slow_retrieve(monkeypatch, use_settings):
         finished.set()
         return RetrievedChunks([chunk()])
 
-    monkeypatch.setattr("citesearch.ground.retrieve", slow)
+    dependency_overrides[get_retriever] = lambda: slow
     yield gate, started, finished
     gate.set()
-    ground._slots.cache_clear()
+    ground_service._slots.cache_clear()
 
 
 @pytest.fixture
@@ -606,8 +607,8 @@ async def test_invalid_request_is_rejected_before_a_slot_is_taken(aclient, slow_
     assert (await apost(aclient)).status_code == 200
 
 
-async def test_worker_failure_after_the_deadline_does_not_leak_its_slot(aclient, monkeypatch, use_settings):
-    ground._slots.cache_clear()
+async def test_worker_failure_after_the_deadline_does_not_leak_its_slot(aclient, monkeypatch, use_settings, dependency_overrides):
+    ground_service._slots.cache_clear()
     use_settings(ground_max_concurrency=1)
     gate = threading.Event()
 
@@ -615,12 +616,12 @@ async def test_worker_failure_after_the_deadline_does_not_leak_its_slot(aclient,
         gate.wait(5)
         raise RuntimeError("down")
 
-    monkeypatch.setattr("citesearch.ground.retrieve", late_failure)
+    dependency_overrides[get_retriever] = lambda: late_failure
 
     assert (await apost(aclient, deadline_ms=50)).json()["reason"] == "deadline"
     gate.set()
     assert (await until_not_busy(aclient)).status_code == 503
-    ground._slots.cache_clear()
+    ground_service._slots.cache_clear()
 
 
 @pytest.fixture
@@ -676,8 +677,8 @@ def test_no_usable_token_fails_closed_with_503(bare_client, fake_retrieve, use_s
 def test_health_and_ready_are_open(bare_client, use_settings, monkeypatch):
     s = use_settings()
     s.ground_token_file = None
-    monkeypatch.setattr("citesearch.ground.get_chunk_count", lambda settings: 3)
-    monkeypatch.setattr("citesearch.ground.get_embeddings", lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})())
+    monkeypatch.setattr("citesearch.routes.ground.get_chunk_count", lambda settings: 3)
+    monkeypatch.setattr("citesearch.routes.ground.get_embeddings", lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})())
 
     assert bare_client.get("/healthz").json() == {"status": "ok"}
     assert bare_client.get("/readyz").status_code == 200
@@ -694,8 +695,8 @@ def test_readyz_is_503_when_the_index_or_embedding_backend_is_unusable(bare_clie
         def embed_query(self, text):
             raise ConnectionError("ollama down")
 
-    monkeypatch.setattr("citesearch.ground.get_chunk_count", down if broken == "index" else lambda settings: 3)
-    monkeypatch.setattr("citesearch.ground.get_embeddings", (lambda settings: Embeddings()) if broken == "embeddings" else (lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})()))
+    monkeypatch.setattr("citesearch.routes.ground.get_chunk_count", down if broken == "index" else lambda settings: 3)
+    monkeypatch.setattr("citesearch.routes.ground.get_embeddings", (lambda settings: Embeddings()) if broken == "embeddings" else (lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})()))
 
     response = bare_client.get("/readyz")
 
@@ -705,8 +706,8 @@ def test_readyz_is_503_when_the_index_or_embedding_backend_is_unusable(bare_clie
 
 def test_capabilities_describe_the_provider_honestly(client, use_settings, monkeypatch):
     use_settings(ground_max_items=7, ground_max_concurrency=2)
-    monkeypatch.setattr("citesearch.ground.list_labels", lambda settings: ["hr", "public"])
-    monkeypatch.setattr("citesearch.ground.get_index_generation", lambda settings: 9)
+    monkeypatch.setattr("citesearch.ground_service.list_labels", lambda settings: ["hr", "public"])
+    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda settings: 9)
 
     body = client.get("/v1/capabilities").json()
 
@@ -732,6 +733,6 @@ def test_capabilities_is_503_when_the_index_cannot_be_read(client, use_settings,
     def down(settings):
         raise ConnectionError("chroma down")
 
-    monkeypatch.setattr("citesearch.ground.list_labels", down)
+    monkeypatch.setattr("citesearch.ground_service.list_labels", down)
 
     assert error_body(client.get("/v1/capabilities")) == {"error": "unavailable"}

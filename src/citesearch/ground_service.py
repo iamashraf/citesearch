@@ -1,38 +1,31 @@
-"""Evidence-first grounding provider (contract v0.2-draft): verbatim, hashed, labelled chunks and never prose."""
+"""Evidence-first grounding (contract v0.2): verbatim, hashed, labelled chunks and never prose. No HTTP types in here."""
 
 import asyncio
 import hashlib
 import logging
-import re
 import threading
-import time
 import unicodedata
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import date
 from functools import lru_cache, partial
 from importlib.metadata import version
 
-from fastapi import APIRouter, Depends, Request, Response
-from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute
 from langchain_core.documents import Document
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
 from citesearch.access import caller_labels
-from citesearch.config import Settings, get_settings
-from citesearch.embeddings import get_embeddings
-from citesearch.errors_http import HttpError, error_response, request_id
-from citesearch.index import CHUNK_SIZE, get_chunk_count, get_index_generation, list_labels, markdown_heading_prefix
+from citesearch.config import Settings
+from citesearch.index import CHUNK_SIZE, get_index_generation, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
-from citesearch.retrieve import retrieve
-from citesearch.security import Role, require
+from citesearch.retrieve import RetrievedChunks
 
 logger = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 300
 PROVIDER = {"name": "citesearch", "version": version("citesearch")}
-TRACEPARENT = re.compile(r"(?!ff)[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
+
+Retriever = Callable[..., RetrievedChunks]
 
 
 class Unavailable(Exception):
@@ -121,7 +114,7 @@ def _response(
     return body
 
 
-def _ground(request: GroundRequest, settings: Settings) -> dict:
+def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> dict:
     """Retrieval only: no router, rewrite, graph search, generation or answer cache."""
     k = min(request.max_items or settings.ground_default_items, settings.ground_max_items)
     chunks = retrieve(
@@ -156,76 +149,7 @@ def _release(slots: threading.BoundedSemaphore, work: asyncio.Future) -> None:
     slots.release()
 
 
-def _read_token(settings: Settings) -> bytes | None:
-    try:
-        token = settings.ground_token_file.read_bytes().strip() if settings.ground_token_file else b""
-    except OSError:
-        return None
-    return token or None
-
-
-def _invalid(error: ValidationError, request_id: str) -> JSONResponse:
-    """A fixed body: pydantic's own would echo the query text."""
-    errors = error.errors()
-    first = next((e for e in errors if e["type"] != "unsupported_field"), errors[0])
-    field = ".".join(map(str, first["loc"])) or "body"
-    return error_response(422, "unsupported_field" if first["type"] == "unsupported_field" else "invalid", request_id, field)
-
-
-def _trace_id(http_request: Request) -> str | None:
-    """The W3C trace id of a well-formed traceparent header, else None. tracestate is not read: it holds vendor data."""
-    match = TRACEPARENT.fullmatch(http_request.headers.get("traceparent", ""))
-    return match[1] if match and match[1] != "0" * 32 else None
-
-
-class LoggedRoute(APIRoute):
-    """One log line per call: status, request id, trace id and time. Never the query or the token."""
-
-    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
-        handler = super().get_route_handler()
-
-        async def logged(http_request: Request) -> Response:
-            started = time.monotonic()
-            try:
-                response = await handler(http_request)
-            except HttpError as error:
-                response = error.response(http_request)
-            logger.info(
-                "%s status=%d request_id=%s trace=%s ms=%d",
-                self.name, response.status_code, request_id(http_request), _trace_id(http_request) or "-", (time.monotonic() - started) * 1000,
-            )  # fmt: skip
-            return response
-
-        return logged
-
-
-router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.GROUND))])
-probes = APIRouter()
-
-
-@router.post("/v1/ground")
-async def ground(http_request: Request, settings: Settings = Depends(get_settings)) -> JSONResponse:
-    rid = request_id(http_request)
-    try:
-        request = GroundRequest.model_validate_json(await http_request.body())
-    except ValidationError as error:
-        return _invalid(error, rid)
-    slots = _slots(settings.ground_max_concurrency)
-    if not slots.acquire(blocking=False):
-        return error_response(429, "overloaded", rid)
-    work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings))
-    work.add_done_callback(partial(_release, slots))
-    try:
-        body = await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000)
-    except TimeoutError:
-        body = _response(settings, request, "none", [], "deadline")
-    except Exception as error:
-        logger.warning("ground unavailable: %s", type(error).__name__)
-        return error_response(503, "unavailable", rid)
-    return JSONResponse({**body, "request_id": rid})
-
-
-def _capabilities(settings: Settings) -> dict:
+def capabilities(settings: Settings) -> dict:
     return {
         "contract": "0.2",
         "provider": PROVIDER,
@@ -244,31 +168,18 @@ def _capabilities(settings: Settings) -> dict:
     }
 
 
-@router.get("/v1/capabilities")
-async def capabilities(http_request: Request, settings: Settings = Depends(get_settings)) -> JSONResponse:
+class Overloaded(Exception):
+    """Every concurrency slot is taken."""
+
+
+async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> dict:
+    """Runs the retrieval in a worker thread within the caller's deadline; raises Overloaded when no slot is free."""
+    slots = _slots(settings.ground_max_concurrency)
+    if not slots.acquire(blocking=False):
+        raise Overloaded
+    work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings, retrieve))
+    work.add_done_callback(partial(_release, slots))
     try:
-        return JSONResponse(await asyncio.to_thread(_capabilities, settings))
-    except Exception as error:
-        logger.warning("capabilities unavailable: %s", type(error).__name__)
-        return error_response(503, "unavailable", request_id(http_request))
-
-
-@probes.get("/healthz")
-def healthz() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-def _probe(settings: Settings) -> None:
-    get_chunk_count(settings)
-    get_embeddings(settings).embed_query("ready")
-
-
-@probes.get("/readyz")
-async def readyz(settings: Settings = Depends(get_settings)) -> JSONResponse:
-    """Open, and a real probe: the index answers a count and the embedding backend embeds."""
-    try:
-        await asyncio.to_thread(_probe, settings)
-    except Exception as error:
-        logger.warning("not ready: %s", type(error).__name__)
-        return error_response(503, "unavailable")
-    return JSONResponse({"status": "ready"})
+        return await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000)
+    except TimeoutError:
+        return _response(settings, request, "none", [], "deadline")
