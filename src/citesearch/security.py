@@ -1,6 +1,7 @@
 """Bearer-token authorisation: one role per credential file, and a token never opens another role's routes."""
 
 import hmac
+import logging
 from collections.abc import Callable
 from enum import Enum
 from functools import cache
@@ -11,6 +12,9 @@ from fastapi import Depends, Request
 from citesearch.config import Settings, get_settings
 from citesearch.errors_http import HttpError
 
+logger = logging.getLogger(__name__)
+_warned: set[tuple["Role", str]] = set()
+
 
 class Role(Enum):
     """Each member needs a `<value>_token_file` setting."""
@@ -20,22 +24,37 @@ class Role(Enum):
     WRITE = "write"
 
 
+def read_token(path: Path) -> tuple[bytes | None, str]:
+    """The token and a state: "ok", "missing", "blank", "a directory" or "unreadable (<exception class>)"."""
+    try:
+        token = path.read_bytes().strip()
+    except FileNotFoundError:
+        return None, "missing"
+    except IsADirectoryError:
+        return None, "a directory"
+    except OSError as error:
+        return None, f"unreadable ({type(error).__name__})"
+    return (token, "ok") if token else (None, "blank")
+
+
 class TokenSource:
     """Reads the token file on every call, so rotating it needs no restart; blank or missing means unconfigured."""
 
-    def __init__(self, path: Path | None):
-        self._path = path
+    def __init__(self, path: Path | None, role: Role | None = None):
+        self._path, self._role = path, role
 
     def read(self) -> bytes | None:
-        try:
-            token = self._path.read_bytes().strip() if self._path else b""
-        except OSError:
+        if self._path is None:
             return None
-        return token or None
+        token, state = read_token(self._path)
+        if token is None and self._role and (self._role, state) not in _warned:
+            _warned.add((self._role, state))
+            logger.warning("%s token file is %s; the role answers 503", self._role.value, state)
+        return token
 
 
 def token_source(settings: Settings, role: Role) -> TokenSource:
-    return TokenSource(getattr(settings, f"{role.value}_token_file"))
+    return TokenSource(getattr(settings, f"{role.value}_token_file"), role)
 
 
 def assert_distinct_tokens(settings: Settings) -> None:

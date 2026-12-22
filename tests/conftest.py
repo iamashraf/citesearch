@@ -19,6 +19,14 @@ def _clear_process_local_index_caches():
     clear()
 
 
+@pytest.fixture(autouse=True)
+def _forget_token_warnings():
+    """The unusable-token warning is logged once per role and state; each test starts with none logged."""
+    from citesearch import security
+
+    security._warned.clear()
+
+
 @pytest.fixture
 def app():
     """A full-mode app built from explicit settings, so a SERVE_MODE exported in the shell cannot remove the app routes."""

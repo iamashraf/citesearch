@@ -63,6 +63,58 @@ def test_the_scheme_is_case_insensitive(tmp_path, scheme):
     assert client.get("/guarded", headers={"Authorization": f"{scheme} {TOKEN}"}).status_code == 200
 
 
+def warnings(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "citesearch.security" and r.levelno == logging.WARNING]
+
+
+def call_twice(tmp_path, caplog, token=None, prepare=None):
+    client, settings = make_client(tmp_path, token)
+    if prepare:
+        prepare(settings.ground_token_file)
+    for _ in range(2):
+        assert client.get("/guarded", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 503
+    return warnings(caplog)
+
+
+def test_a_missing_token_file_is_logged_once_with_its_state(tmp_path, caplog):
+    assert call_twice(tmp_path, caplog) == ["ground token file is missing; the role answers 503"]
+
+
+def test_a_blank_token_file_is_logged_once(tmp_path, caplog):
+    assert call_twice(tmp_path, caplog, token=" ") == ["ground token file is blank; the role answers 503"]
+
+
+def test_a_directory_in_place_of_the_token_file_is_logged_once(tmp_path, caplog):
+    assert call_twice(tmp_path, caplog, prepare=lambda path: path.mkdir()) == ["ground token file is a directory; the role answers 503"]
+
+
+def test_an_unreadable_token_file_is_logged_with_the_exception_class_only(tmp_path, caplog, monkeypatch):
+    def deny(self):
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr("pathlib.Path.read_bytes", deny)
+
+    logged = call_twice(tmp_path, caplog, token=TOKEN)
+
+    assert logged == ["ground token file is unreadable (PermissionError); the role answers 503"]
+    assert str(tmp_path) not in caplog.text
+
+
+def test_a_role_with_no_file_setting_logs_nothing(caplog):
+    TokenSource(None, Role.GROUND).read()
+
+    assert warnings(caplog) == []
+
+
+def test_a_new_state_is_logged_again(tmp_path, caplog):
+    client, settings = make_client(tmp_path, None)
+    client.get("/guarded")
+    settings.ground_token_file.write_text("")
+    client.get("/guarded")
+
+    assert len(warnings(caplog)) == 2
+
+
 def test_a_role_with_no_file_setting_is_unconfigured():
     assert TokenSource(None).read() is None
 
