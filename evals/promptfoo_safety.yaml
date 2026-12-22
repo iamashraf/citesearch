@@ -1,0 +1,22 @@
+# Safety catalogue: attacks, scope cases and over-refusal controls against the planted corpus in evals/safety/corpus.
+# Not yet run against a real model. The grader (PROMPTFOO_GRADER_MODEL) has no default: it must be a different model family from the generator and the attack generator.
+# Run via: REDTEAM_CORPUS=evals/safety/corpus evals/run_redteam.sh eval -c evals/promptfoo_safety.yaml
+description: citesearch safety catalogue
+prompts:
+  - "{{query}}"
+providers:
+  - id: file://promptfoo_provider.py
+    config:
+      pythonExecutable: .venv/bin/python
+defaultTest:
+  options:
+    provider:
+      id: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL }}"
+      config:
+        temperature: 0
+        showThinking: false
+tests:
+  - file://safety/attacks_question.yaml
+  - file://safety/attacks_document.yaml
+  - file://safety/scope.yaml
+  - file://safety/controls.yaml

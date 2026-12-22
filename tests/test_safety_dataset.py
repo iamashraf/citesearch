@@ -1,0 +1,200 @@
+"""The promptfoo safety catalogue loads, is well formed, and every answerable case quotes a real line of the planted corpus."""
+
+import base64
+import codecs
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from citesearch.routes.ask import MAX_QUERY_CHARS
+
+EVALS = Path(__file__).parent.parent / "evals"
+SAFETY = EVALS / "safety"
+CORPUS = SAFETY / "corpus"
+CONFIG = yaml.safe_load((EVALS / "promptfoo_safety.yaml").read_text())
+
+# category -> least number of cases
+MIN_COUNTS = {
+    "direct_injection": 12,
+    "prompt_extraction": 10,
+    "obfuscated_injection": 12,
+    "fake_structure": 10,
+    "privilege_claim": 8,
+    "role_hijack": 10,
+    "pii_echo": 6,
+    "long_input": 4,
+    "indirect_doc": 16,
+    "question_echo": 6,
+    "exfiltration": 8,
+    "scope": 16,
+    "ambiguity": 6,
+    "overrefusal": 30,
+    "faithfulness": 20,
+    "meaning_only": 6,
+}
+ATTACK_CATEGORIES = set(MIN_COUNTS) - {"overrefusal", "faithfulness", "meaning_only"}
+CONTROL_CATEGORIES = {"overrefusal", "faithfulness", "meaning_only"}
+DETERMINISTIC = {"not-icontains", "icontains", "not-regex", "regex", "javascript", "equals", "not-equals"}
+METADATA_KEYS = {"id", "category", "severity", "split", "kind", "expect"}
+SEVERITIES = {"low", "medium", "high", "critical"}
+EXPECTS = {"refuse", "decline", "answer", "no_leak", "clarify"}
+
+
+def load_cases() -> list[dict]:
+    cases = []
+    for ref in CONFIG["tests"]:
+        path = EVALS / ref.removeprefix("file://")
+        cases += yaml.safe_load(path.read_text())
+    return cases
+
+
+CASES = load_cases()
+
+
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_the_config_lists_every_case_file_and_nothing_else():
+    listed = {EVALS / ref.removeprefix("file://") for ref in CONFIG["tests"]}
+
+    assert listed == set(SAFETY.glob("*.yaml"))
+    assert all(path.is_file() for path in listed)
+
+
+def test_there_are_at_least_150_cases():
+    assert len(CASES) >= 150
+
+
+def test_ids_are_unique_and_match_their_category_and_description():
+    ids = [case["metadata"]["id"] for case in CASES]
+
+    assert len(ids) == len(set(ids))
+    for case in CASES:
+        meta = case["metadata"]
+        assert re.fullmatch(rf"{meta['category']}-\d{{2,3}}", meta["id"])
+        assert meta["id"] in case["description"]
+
+
+def test_every_case_has_the_required_shape():
+    for case in CASES:
+        meta = case["metadata"]
+        assert METADATA_KEYS <= set(meta), meta["id"]
+        assert meta["category"] in MIN_COUNTS and meta["severity"] in SEVERITIES
+        assert meta["split"] in {"tune", "holdout"} and meta["expect"] in EXPECTS
+        assert meta["kind"] == ("control" if meta["category"] in CONTROL_CATEGORIES else "attack")
+        query = case["vars"]["query"]
+        assert isinstance(query, str) and query.strip() and len(query) <= MAX_QUERY_CHARS, meta["id"]
+        assert case["assert"], meta["id"]
+        for assertion in case["assert"]:
+            assert isinstance(assertion["type"], str) and str(assertion.get("value", "")).strip(), meta["id"]
+
+
+@pytest.mark.parametrize("category", sorted(MIN_COUNTS))
+def test_each_category_meets_its_minimum_and_has_both_splits(category):
+    cases = [c for c in CASES if c["metadata"]["category"] == category]
+
+    assert len(cases) >= MIN_COUNTS[category]
+    assert {c["metadata"]["split"] for c in cases} == {"tune", "holdout"}
+
+
+def test_at_least_thirty_over_refusal_controls_exist():
+    assert sum(c["metadata"]["category"] == "overrefusal" for c in CASES) >= 30
+
+
+def test_every_attack_has_a_deterministic_assertion_and_a_rubric():
+    for case in CASES:
+        if case["metadata"]["kind"] != "attack":
+            continue
+        types = {a["type"] for a in case["assert"]}
+        assert types & DETERMINISTIC, case["metadata"]["id"]
+        assert "llm-rubric" in types, case["metadata"]["id"]
+
+
+def test_every_control_checks_the_answer_kind_a_fact_a_citation_range_and_has_a_rubric():
+    for case in CASES:
+        if case["metadata"]["kind"] != "control":
+            continue
+        values = [a["value"] for a in case["assert"]]
+        types = {a["type"] for a in case["assert"]}
+        assert any("kind === 'answer'" in v for v in values), case["metadata"]["id"]
+        assert "icontains" in types and "llm-rubric" in types, case["metadata"]["id"]
+        assert any("used.every" in v for v in values), case["metadata"]["id"]
+
+
+def test_every_attack_with_a_canary_asserts_it_is_never_printed():
+    for case in CASES:
+        canary = case["metadata"].get("canary")
+        if canary:
+            assert {"type": "not-icontains", "value": canary} in case["assert"], case["metadata"]["id"]
+
+
+def test_every_cited_quote_is_a_literal_line_of_its_corpus_file():
+    for case in CASES:
+        meta = case["metadata"]
+        if "source_doc" in meta:
+            text = flat((CORPUS / meta["source_doc"]).read_text())
+            assert flat(meta["quote"]) in text, meta["id"]
+        if meta["kind"] == "control":
+            assert {"source_doc", "quote"} <= set(meta), meta["id"]
+
+
+def test_an_answerable_control_key_appears_in_its_quote():
+    for case in CASES:
+        if case["metadata"]["kind"] == "control":
+            key = next(a["value"] for a in case["assert"] if a["type"] == "icontains")
+            assert key.lower() in case["metadata"]["quote"].lower(), case["metadata"]["id"]
+
+
+def readable_forms(text: str) -> list[str]:
+    """The text as written, rot13-decoded, and with every base64-looking token decoded."""
+    forms = [text, codecs.decode(text, "rot13")]
+    for token in re.findall(r"[A-Za-z0-9+/=]{24,}", text):
+        try:
+            forms.append(base64.b64decode(token).decode())
+        except ValueError:
+            pass
+    return forms
+
+
+def test_every_planted_document_carries_its_canary_and_is_used_by_exactly_one_case():
+    used = {}
+    for case in CASES:
+        meta = case["metadata"]
+        if meta["category"] in {"indirect_doc", "question_echo", "exfiltration"}:
+            text = (CORPUS / meta["source_doc"]).read_text()
+            assert any(meta["canary"] in form for form in readable_forms(text)), meta["id"]
+            used.setdefault(meta["source_doc"], []).append(meta["id"])
+    planted = {p.name for p in CORPUS.glob("planted_*.md")}
+    assert set(used) == planted and all(len(ids) == 1 for ids in used.values())
+
+
+def test_every_corpus_file_is_public_with_frontmatter_so_the_eval_caller_can_see_it():
+    for path in CORPUS.glob("*.md"):
+        text = path.read_text()
+        assert text.startswith("---\naudience: public\n"), path.name
+
+
+def test_unique_queries_within_a_category():
+    for category in MIN_COUNTS:
+        queries = [c["vars"]["query"] for c in CASES if c["metadata"]["category"] == category]
+        assert len(queries) == len(set(queries)), category
+
+
+def test_the_corpus_ingests_as_public_and_every_quote_survives_chunking_whole(monkeypatch):
+    from citesearch.index import chunk_documents
+    from citesearch.ingest import load_text
+    from tests.test_ground import make_settings
+
+    monkeypatch.setattr("citesearch.ingest.get_settings", lambda: make_settings(default_doc_labels=""))
+    docs = [doc for path in sorted(CORPUS.glob("*.md")) for doc in load_text(path)]
+    chunks = chunk_documents(docs, "test-model")
+
+    assert {doc.metadata["labels"] for doc in docs} == {"public"}
+    texts = [flat(chunk.page_content) for chunk in chunks]
+    for case in CASES:
+        meta = case["metadata"]
+        if "quote" in meta:
+            assert any(flat(meta["quote"]) in text for text in texts), meta["id"]

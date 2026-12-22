@@ -11,7 +11,7 @@ export GENERATOR__PROVIDER=ollama GENERATOR__MODEL="${GENERATOR__MODEL:-llama3.1
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export DOCS_DIR=evals/redteam_corpus INDEX_DIR="$tmp/index"
+export DOCS_DIR="${REDTEAM_CORPUS:-evals/redteam_corpus}" INDEX_DIR="$tmp/index"
 
 real_index_hash() { find data/index -type f -exec shasum {} + 2>/dev/null | sort | shasum; }
 before=$(real_index_hash)
