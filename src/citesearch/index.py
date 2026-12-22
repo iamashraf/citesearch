@@ -177,7 +177,7 @@ def get_collection_name(settings: Settings) -> str:
     return f"chunks_{settings.embeddings_backend}"
 
 
-def _embedding_model_name(settings: Settings) -> str:
+def embedding_model_name(settings: Settings) -> str:
     if settings.embeddings_backend == "ollama":
         return settings.ollama_embedding_model
     return settings.huggingface_embedding_model
@@ -296,6 +296,12 @@ def _chunk_id(chunk: Document) -> str:
     return f"{chunk.metadata['source_doc_id']}:{digest[:16]}"
 
 
+def refuse_if_owned(settings: Settings) -> None:
+    """An index with a state file belongs to the document API; any other writer would mix rows the state does not know."""
+    if get_store(settings.index_dir).snapshot():
+        raise IndexWriteError("The index is owned by the document API: write through /v1/documents")
+
+
 def build_index(docs: list[Document], settings: Settings, full_graph_rebuild: bool = False) -> str | None:
     """Idempotent: a source whose existing chunks already match its fresh
     content hash and count is skipped entirely (no re-embed, no re-insert);
@@ -303,7 +309,8 @@ def build_index(docs: list[Document], settings: Settings, full_graph_rebuild: bo
     only chunks not already stored, updates the kept ones' metadata and deletes the rest. Returns the graph build status
     (see build_graph), or None when graph_enabled is off. The graph is updated
     incrementally for the replaced/deleted sources unless full_graph_rebuild."""
-    chunks = chunk_documents(docs, embedding_model=_embedding_model_name(settings))
+    refuse_if_owned(settings)
+    chunks = chunk_documents(docs, embedding_model=embedding_model_name(settings))
     index = load_index(settings)
     chunks_by_source = _group_by_source(chunks)
     # Iterate every source_doc_id that was *attempted*, not just the ones
@@ -371,6 +378,7 @@ def build_index(docs: list[Document], settings: Settings, full_graph_rebuild: bo
 
 def remove_sources(source_doc_ids: set[str], settings: Settings) -> None:
     """Deletes these sources' chunks (and graph facts when enabled); absent ids are a no-op."""
+    refuse_if_owned(settings)
     mutated = False
     try:
         index = load_index(settings)
@@ -393,6 +401,7 @@ def remove_sources(source_doc_ids: set[str], settings: Settings) -> None:
 
 def prune_missing_docs_sources(settings: Settings) -> set[str]:
     """Removes indexed sources whose file lived under docs_dir and is gone; URLs and other non-path sources are never touched."""
+    refuse_if_owned(settings)
     docs_dir = settings.docs_dir.resolve()
     try:
         metadatas = load_index(settings).get(include=["metadatas"])["metadatas"]

@@ -13,8 +13,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_retriever
+from citesearch.documents_startup import claim_index
 from citesearch.errors_http import HttpError, error_response, http_error_handler, log_failure, request_id, validation_error_handler
 from citesearch.index import load_index
+from citesearch.index_state import get_store
 from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
 from citesearch.jobs import JobStoreError, close_async_cache_client
 from citesearch.llm import LLMUnavailableError
@@ -67,6 +69,8 @@ def _lifespan(settings: Settings):
         configure_tracing("citesearch-app", settings)
         configure_logging("citesearch-app", settings)
         configure_metrics("citesearch-app", settings)
+        if settings.documents_token_file is not None or get_store(settings.index_dir).snapshot():
+            claim_index(settings)  # a provider that takes documents starts empty: no seed corpus
         seed_if_needed(settings)
         if settings.rerank_enabled:
             # Moves the CrossEncoder load off the first user request; get_reranker is lru_cache'd.

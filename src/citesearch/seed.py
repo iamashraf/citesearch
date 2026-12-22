@@ -9,6 +9,7 @@ import yaml
 
 from citesearch.config import Settings
 from citesearch.index import build_index
+from citesearch.index_state import get_store
 from citesearch.ingest import dispatch
 
 SEED_SOURCES_PATH = Path("seed_sources.yaml")
@@ -26,6 +27,9 @@ def seed_marker_path(settings: Settings) -> Path:
 
 
 def seed_if_needed(settings: Settings, seed_sources_path: Path = SEED_SOURCES_PATH) -> int:
+    if get_store(settings.index_dir).snapshot():
+        logger.info("The index is owned by the document API, skipping startup seeding.")
+        return 0
     marker = seed_marker_path(settings)
     if marker.exists():
         logger.info("Seed marker already present, skipping startup seeding.")

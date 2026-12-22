@@ -116,6 +116,13 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def check_documents_need_no_graph(self) -> "Settings":
+        """The graph holds facts derived from chunks and cannot drop a withdrawn document's."""
+        if self.documents_token_file is not None and self.graph_enabled:
+            raise ValueError("DOCUMENTS_TOKEN_FILE cannot be combined with GRAPH_ENABLED: the graph cannot forget a withdrawn document")
+        return self
+
+    @model_validator(mode="after")
     def check_ground_gate_has_a_score_to_compare(self) -> "Settings":
         """The gate reads rerank scores, so a gate without rerank would silently never apply."""
         if self.ground_min_score is not None and not self.rerank_enabled:
