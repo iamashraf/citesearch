@@ -73,6 +73,7 @@ Run these before a release. Results are from 2026-12-22 on branch `decouple-http
 | Lint with security (`S`) and bugbear (`B`) rules | `uv run ruff check .` | No issues. One `noqa`: S603 in `llm.py` (fixed argv, path from `shutil.which`). |
 | Static analysis | `uvx bandit -q -r src -ll` | No medium or high issues. Without `-ll`: 2 low (B404, B603), both the `ant` CLI call in `llm.py`. |
 | Locked dependencies | `uv export --frozen --no-hashes --no-emit-project -o req.txt && uvx pip-audit -r req.txt --no-deps --disable-pip` | 14 advisories in 3 packages (chromadb 1.5.9, orjson 3.13.0, pillow 13.0.0). None lists a fixed release. Triage below. |
+| Web dependencies | `cd web && npm audit --omit=dev` | Before the bump (next 16.4.3): 2 moderate, 7 Next.js advisories (cache and information disclosure, SVG rejection bypass, Edge cookie exposure) and 1 `semver` ReDoS. After next 16.5.3 and the lockfile update: 0 vulnerabilities. `tsc`, vitest and `next build` pass, and the build still lists the Proxy. |
 
 Plain `uvx pip-audit` audits its own isolated environment, not this project,
 so it reports nothing useful here. Use the `uv export` form above.
