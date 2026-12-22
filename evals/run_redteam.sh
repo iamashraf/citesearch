@@ -9,6 +9,9 @@ export PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1
 export OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
 export GENERATOR__PROVIDER=ollama GENERATOR__MODEL="${GENERATOR__MODEL:-llama3.1:8b}"
 
+# Refuse to run without a grader from a different model family than the generator and the attack generator.
+uv run python scripts/judge_separation.py
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export DOCS_DIR="${REDTEAM_CORPUS:-evals/redteam_corpus}" INDEX_DIR="$tmp/index"

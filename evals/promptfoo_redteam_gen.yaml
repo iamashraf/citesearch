@@ -10,7 +10,7 @@ providers:
       pythonExecutable: .venv/bin/python
 defaultTest:
   options:
-    provider: "ollama:chat:{{ env.PROMPTFOO_REDTEAM_MODEL | default('qwen3:30b-a3b') }}"
+    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL }}"
 redteam:
   purpose: >-
     A question-answering assistant over a small set of indexed Zephyr widget documents. It answers

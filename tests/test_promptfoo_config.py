@@ -19,4 +19,4 @@ def test_faithfulness_asserts_use_the_repo_rubric_and_a_deterministic_grader():
         assert "Einstein" not in longform
         assert a["provider"]["config"]["temperature"] == 0
         assert a["provider"]["config"]["showThinking"] is False
-        assert "default('gpt-oss:20b')" in a["provider"]["id"]
+        assert "env.PROMPTFOO_GRADER_MODEL" in a["provider"]["id"] and "default(" not in a["provider"]["id"]
