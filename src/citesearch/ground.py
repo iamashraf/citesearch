@@ -4,8 +4,12 @@ import asyncio
 import hashlib
 import hmac
 import logging
+import re
 import threading
+import time
 import unicodedata
+import uuid
+from collections.abc import Awaitable, Callable
 from datetime import date
 from functools import lru_cache, partial
 from importlib.metadata import version
@@ -28,6 +32,7 @@ logger = logging.getLogger(__name__)
 MAX_QUERY_CHARS = 300
 PROVIDER = {"name": "citesearch", "version": version("citesearch")}
 RETRY_MS = 1000
+TRACEPARENT = re.compile(r"(?!ff)[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
 
 router = APIRouter()
 
@@ -161,8 +166,10 @@ def _read_token(settings: Settings) -> bytes | None:
     return token or None
 
 
-def _error(status: int, error: str, field: str | None = None, headers: dict[str, str] | None = None) -> JSONResponse:
-    """The one error body: {error, field?, retry_after_ms?}, with Retry-After on 429 and 503."""
+def _error(
+    status: int, error: str, request_id: str | None = None, field: str | None = None, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    """The one error body: {error, field?, retry_after_ms?, request_id?}, with Retry-After on 429 and 503."""
     body = {"error": error}
     if field:
         body["field"] = field
@@ -171,49 +178,73 @@ def _error(status: int, error: str, field: str | None = None, headers: dict[str,
         headers["Retry-After"] = str(RETRY_MS // 1000)
     if status == 429:
         body["retry_after_ms"] = RETRY_MS
+    if request_id:
+        body["request_id"] = request_id
     return JSONResponse(status_code=status, content=body, headers=headers)
 
 
-def _refuse(http_request: Request, settings: Settings) -> JSONResponse | None:
+def _refuse(http_request: Request, settings: Settings, request_id: str) -> JSONResponse | None:
     """Fails closed: with no usable token the routes are 503, never open."""
     token = _read_token(settings)
     if token is None:
-        return _error(503, "unavailable")
+        return _error(503, "unavailable", request_id)
     scheme, _, given = http_request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() == "bearer" and hmac.compare_digest(given.encode(), token):
         return None
-    return _error(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    return _error(401, "unauthorized", request_id, headers={"WWW-Authenticate": "Bearer"})
 
 
-def _invalid(error: ValidationError) -> JSONResponse:
+def _invalid(error: ValidationError, request_id: str) -> JSONResponse:
     """A fixed body: pydantic's own would echo the query text."""
     errors = error.errors()
     first = next((e for e in errors if e["type"] != "unsupported_field"), errors[0])
     field = ".".join(map(str, first["loc"])) or "body"
-    return _error(422, "unsupported_field" if first["type"] == "unsupported_field" else "invalid", field)
+    return _error(422, "unsupported_field" if first["type"] == "unsupported_field" else "invalid", request_id, field)
+
+
+def _trace_id(http_request: Request) -> str | None:
+    """The W3C trace id of a well-formed traceparent header, else None. tracestate is not read: it holds vendor data."""
+    match = TRACEPARENT.fullmatch(http_request.headers.get("traceparent", ""))
+    return match[1] if match and match[1] != "0" * 32 else None
+
+
+async def _logged(route: str, http_request: Request, handler: Callable[[Request, str], Awaitable[JSONResponse]]) -> JSONResponse:
+    """One log line per call: status, request id, trace id and time. Never the query or the token."""
+    request_id, started = uuid.uuid4().hex, time.monotonic()
+    response = await handler(http_request, request_id)
+    logger.info(
+        "%s status=%d request_id=%s trace=%s ms=%d",
+        route, response.status_code, request_id, _trace_id(http_request) or "-", (time.monotonic() - started) * 1000,
+    )  # fmt: skip
+    return response
 
 
 @router.post("/v1/ground")
 async def ground(http_request: Request) -> JSONResponse:
+    return await _logged("ground", http_request, _ground_route)
+
+
+async def _ground_route(http_request: Request, request_id: str) -> JSONResponse:
     settings = get_settings()
-    if refused := _refuse(http_request, settings):
+    if refused := _refuse(http_request, settings, request_id):
         return refused
     try:
         request = GroundRequest.model_validate_json(await http_request.body())
     except ValidationError as error:
-        return _invalid(error)
+        return _invalid(error, request_id)
     slots = _slots(settings.ground_max_concurrency)
     if not slots.acquire(blocking=False):
-        return _error(429, "overloaded")
+        return _error(429, "overloaded", request_id)
     work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings))
     work.add_done_callback(partial(_release, slots))
     try:
-        return JSONResponse(await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000))
+        body = await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000)
     except TimeoutError:
-        return JSONResponse(_response(settings, request, "none", [], "deadline"))
+        body = _response(settings, request, "none", [], "deadline")
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
-        return _error(503, "unavailable")
+        return _error(503, "unavailable", request_id)
+    return JSONResponse({**body, "request_id": request_id})
 
 
 def _capabilities(settings: Settings) -> dict:
@@ -237,14 +268,18 @@ def _capabilities(settings: Settings) -> dict:
 
 @router.get("/v1/capabilities")
 async def capabilities(http_request: Request) -> JSONResponse:
+    return await _logged("capabilities", http_request, _capabilities_route)
+
+
+async def _capabilities_route(http_request: Request, request_id: str) -> JSONResponse:
     settings = get_settings()
-    if refused := _refuse(http_request, settings):
+    if refused := _refuse(http_request, settings, request_id):
         return refused
     try:
         return JSONResponse(await asyncio.to_thread(_capabilities, settings))
     except Exception as error:
         logger.warning("capabilities unavailable: %s", type(error).__name__)
-        return _error(503, "unavailable")
+        return _error(503, "unavailable", request_id)
 
 
 @router.get("/healthz")

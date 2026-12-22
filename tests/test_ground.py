@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -80,6 +81,11 @@ def fake_retrieve(monkeypatch, use_settings):
 @pytest.fixture
 def client():
     return TestClient(app, headers=AUTH)
+
+
+def error_body(response) -> dict:
+    """The body minus the per-call request_id."""
+    return {k: v for k, v in response.json().items() if k != "request_id"}
 
 
 def post(client, **overrides):
@@ -223,6 +229,7 @@ def test_nothing_visible_is_none_not_in_corpus(client, fake_retrieve):
         "evidence": [],
         "index_version": "7",
         "provider": body["provider"],
+        "request_id": body["request_id"],
     }
 
 
@@ -311,7 +318,7 @@ def test_invalid_request_is_422_with_a_fixed_body_that_never_echoes_input(client
     response = post(client, **overrides)
 
     assert response.status_code == 422
-    assert set(response.json()) == {"error", "field"}
+    assert set(response.json()) == {"error", "field", "request_id"}
     assert response.json()["error"] == "invalid"
     assert "secret" not in response.text
     assert fake_retrieve.calls == []
@@ -329,7 +336,7 @@ def test_a_narrowing_field_we_cannot_honour_is_422_unsupported_field(client, fak
     response = post(client, **overrides)
 
     assert response.status_code == 422
-    assert response.json() == {"error": "unsupported_field", "field": field}
+    assert error_body(response) == {"error": "unsupported_field", "field": field}
     assert fake_retrieve.calls == []
 
 
@@ -340,7 +347,7 @@ def test_an_empty_tags_list_and_a_null_as_of_narrow_nothing(client, fake_retriev
 def test_an_invalid_field_is_reported_ahead_of_an_unsupported_one(client, fake_retrieve):
     response = post(client, tags=["x"], deadline_ms=0)
 
-    assert response.json() == {"error": "invalid", "field": "deadline_ms"}
+    assert error_body(response) == {"error": "invalid", "field": "deadline_ms"}
 
 
 @pytest.mark.parametrize("missing", ["query", "labels", "deadline_ms"])
@@ -350,14 +357,14 @@ def test_missing_required_field_is_422(client, fake_retrieve, missing):
     response = client.post("/v1/ground", json=body)
 
     assert response.status_code == 422
-    assert response.json() == {"error": "invalid", "field": missing}
+    assert error_body(response) == {"error": "invalid", "field": missing}
 
 
 def test_malformed_json_is_422(client, fake_retrieve):
     response = client.post("/v1/ground", content=b"{nope", headers={"Content-Type": "application/json"})
 
     assert response.status_code == 422
-    assert response.json() == {"error": "invalid", "field": "body"}
+    assert error_body(response) == {"error": "invalid", "field": "body"}
 
 
 def test_other_routes_keep_the_default_422_shape(client):
@@ -377,7 +384,7 @@ def test_retrieve_failure_is_503_with_a_fixed_body(client, fake_retrieve, monkey
 
     assert response.status_code == 503
     assert response.headers["Retry-After"] == "1"
-    assert response.json() == {"error": "unavailable"}
+    assert error_body(response) == {"error": "unavailable"}
 
 
 def test_degraded_retrieval_is_503_never_a_200_none(client, fake_retrieve):
@@ -403,7 +410,7 @@ def test_both_search_sides_down_through_the_real_retrieve_is_503(client, use_set
     response = post(client)
 
     assert response.status_code == 503
-    assert response.json() == {"error": "unavailable"}
+    assert error_body(response) == {"error": "unavailable"}
 
 
 def test_response_is_plain_json(client, fake_retrieve):
@@ -418,7 +425,82 @@ def test_query_over_300_chars_is_422_not_a_200_none(client, fake_retrieve):
     response = post(client, query="q" * 301)
 
     assert response.status_code == 422
-    assert response.json() == {"error": "invalid", "field": "query"}
+    assert error_body(response) == {"error": "invalid", "field": "query"}
+
+
+TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+TRACEPARENT = f"00-{TRACE_ID}-00f067aa0ba902b7-01"
+
+
+def call_logs(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == "citesearch.ground"]
+
+
+def test_every_reply_carries_a_fresh_request_id_that_the_log_line_repeats(client, fake_retrieve, caplog):
+    caplog.set_level(logging.INFO)
+
+    first, second = post(client).json(), post(client).json()
+
+    assert re.fullmatch(r"[0-9a-f]{32}", first["request_id"])
+    assert first["request_id"] != second["request_id"]
+    assert f"request_id={first['request_id']}" in call_logs(caplog)[0]
+
+
+def test_errors_carry_the_request_id_too(client, bare_client, fake_retrieve, monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    invalid = post(client, deadline_ms=0)
+    unsupported = post(client, tags=["x"])
+    unauthorised = bare_client.post("/v1/ground", json=BODY)
+    monkeypatch.setattr("citesearch.ground.retrieve", lambda *a, **k: RetrievedChunks([], degraded=True))
+    unavailable = post(client)
+
+    for response, status in ((invalid, 422), (unsupported, 422), (unauthorised, 401), (unavailable, 503)):
+        assert response.status_code == status
+        assert response.json()["request_id"] in "\n".join(call_logs(caplog))
+    assert unavailable.json() == {"error": "unavailable", "request_id": unavailable.json()["request_id"]}
+
+
+def test_the_trace_id_from_traceparent_is_logged_and_tracestate_is_accepted(client, fake_retrieve, caplog):
+    caplog.set_level(logging.INFO)
+
+    response = client.post("/v1/ground", json=BODY, headers={"traceparent": TRACEPARENT, "tracestate": "vendor=opaque"})
+
+    assert response.status_code == 200
+    assert f"trace={TRACE_ID}" in call_logs(caplog)[0]
+    assert "vendor=opaque" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "traceparent",
+    ["", "garbage", f"ff-{TRACE_ID}-00f067aa0ba902b7-01", f"00-{'0' * 32}-00f067aa0ba902b7-01", f"00-{TRACE_ID}-00f067aa0ba902b7", f"00-{TRACE_ID.upper()}-00f067aa0ba902b7-01"],
+)
+def test_a_malformed_traceparent_is_ignored_silently(client, fake_retrieve, caplog, traceparent):
+    caplog.set_level(logging.INFO)
+
+    response = client.post("/v1/ground", json=BODY, headers={"traceparent": traceparent})
+
+    assert response.status_code == 200
+    assert "trace=-" in call_logs(caplog)[0]
+
+
+def test_capabilities_are_logged_with_a_request_id_and_trace(client, use_settings, monkeypatch, caplog):
+    use_settings()
+    monkeypatch.setattr("citesearch.ground.list_labels", lambda settings: [])
+    caplog.set_level(logging.INFO)
+
+    assert client.get("/v1/capabilities", headers={"traceparent": TRACEPARENT}).status_code == 200
+
+    assert f"trace={TRACE_ID}" in call_logs(caplog)[0]
+    assert "request_id=" in call_logs(caplog)[0]
+
+
+def test_the_log_line_never_holds_the_query_or_the_token(client, fake_retrieve, caplog):
+    caplog.set_level(logging.DEBUG)
+
+    post(client, query="zebra-quartz-secret question")
+
+    assert "zebra-quartz" not in caplog.text
+    assert TOKEN not in caplog.text
 
 
 @pytest.fixture
@@ -510,7 +592,7 @@ async def test_over_capacity_is_429_with_retry_after_and_a_fixed_body(aclient, s
 
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "1"
-    assert response.json() == {"error": "overloaded", "retry_after_ms": 1000}
+    assert error_body(response) == {"error": "overloaded", "retry_after_ms": 1000}
     gate.set()
     assert (await first).status_code == 200
 
@@ -555,7 +637,7 @@ def test_missing_or_wrong_token_is_401(bare_client, fake_retrieve, headers, meth
     response = getattr(bare_client, method)(path, headers=headers, **({"json": BODY} if method == "post" else {}))
 
     assert response.status_code == 401
-    assert response.json() == {"error": "unauthorized"}
+    assert error_body(response) == {"error": "unauthorized"}
     assert response.headers["WWW-Authenticate"] == "Bearer"
     assert fake_retrieve.calls == []
 
@@ -587,7 +669,7 @@ def test_no_usable_token_fails_closed_with_503(bare_client, fake_retrieve, use_s
     for headers in ({}, {"Authorization": "Bearer "}, AUTH):
         response = getattr(bare_client, method)(route, headers=headers, **({"json": BODY} if method == "post" else {}))
         assert response.status_code == 503
-        assert response.json() == {"error": "unavailable"}
+        assert error_body(response) == {"error": "unavailable"}
     assert fake_retrieve.calls == []
 
 
@@ -618,7 +700,7 @@ def test_readyz_is_503_when_the_index_or_embedding_backend_is_unusable(bare_clie
     response = bare_client.get("/readyz")
 
     assert response.status_code == 503
-    assert response.json() == {"error": "unavailable"}
+    assert error_body(response) == {"error": "unavailable"}
 
 
 def test_capabilities_describe_the_provider_honestly(client, use_settings, monkeypatch):
@@ -652,4 +734,4 @@ def test_capabilities_is_503_when_the_index_cannot_be_read(client, use_settings,
 
     monkeypatch.setattr("citesearch.ground.list_labels", down)
 
-    assert client.get("/v1/capabilities").json() == {"error": "unavailable"}
+    assert error_body(client.get("/v1/capabilities")) == {"error": "unavailable"}

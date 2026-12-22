@@ -16,7 +16,7 @@ from citesearch import ground
 from citesearch.api import app
 from citesearch.index import build_index
 from citesearch.retrieve import RetrievedChunks
-from tests.test_ground import AUTH, BODY, TOKEN, chunk, make_settings
+from tests.test_ground import AUTH, BODY, TOKEN, chunk, error_body, make_settings
 from tests.test_ground_index import HashEmbeddings
 from tests.test_retrieve import FakeCache
 
@@ -138,7 +138,7 @@ def test_a_down_index_is_5xx_never_a_200_none(client, monkeypatch):
     response = ground_call(client, ["public"])
 
     assert response.status_code == 503
-    assert response.json() == {"error": "unavailable"}
+    assert error_body(response) == {"error": "unavailable"}
 
 
 def test_the_503_body_is_the_same_for_every_cause(client, indexed, monkeypatch):
@@ -155,7 +155,8 @@ def test_the_503_body_is_the_same_for_every_cause(client, indexed, monkeypatch):
     bodies.append(ground_call(client, ["public"]))
 
     assert {response.status_code for response in bodies} == {503}
-    assert {response.text for response in bodies} == {'{"error":"unavailable"}'}
+    assert {response.json()["error"] for response in bodies} == {"unavailable"}
+    assert all(set(response.json()) == {"error", "request_id"} for response in bodies)
 
 
 def test_an_over_long_query_is_422_not_a_200(client):
