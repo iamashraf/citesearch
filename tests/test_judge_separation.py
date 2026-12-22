@@ -66,8 +66,15 @@ def test_main_refuses_to_run_without_a_grader_and_says_why(capsys):
     assert "PROMPTFOO_GRADER_MODEL" in capsys.readouterr().err
 
 
-def test_main_uses_the_same_defaults_as_the_wrapper_for_generator_and_attacker(capsys):
-    assert js.main({"PROMPTFOO_GRADER_MODEL": "llama3.1:8b"}) == 2
+def test_the_default_generator_is_the_one_the_app_runs_with_when_the_env_does_not_set_it(capsys):
+    from citesearch.config import Settings
+
+    assert js.GENERATOR_DEFAULT == Settings.model_fields["generator"].default.model == "claude-haiku-5-5"
+    assert js.main({"PROMPTFOO_GRADER_MODEL": "claude-sonnet-5-5"}) == 2
+    assert js.main({"PROMPTFOO_GRADER_MODEL": "llama3.1:8b"}) == 0
+
+
+def test_main_uses_the_default_attacker_and_an_env_generator(capsys):
     assert js.main({"PROMPTFOO_GRADER_MODEL": "qwen3:30b-a3b"}) == 2
     assert js.main({"PROMPTFOO_GRADER_MODEL": "gpt-oss:20b"}) == 0
     assert js.main({"PROMPTFOO_GRADER_MODEL": "gpt-oss:20b", "GENERATOR__MODEL": "gpt-oss:7b"}) == 2

@@ -5,7 +5,9 @@ import re
 import sys
 from collections.abc import Mapping
 
-GENERATOR_DEFAULT = "llama3.1:8b"
+from citesearch.config import Settings
+
+GENERATOR_DEFAULT = Settings.model_fields["generator"].default.model  # what the app runs with when GENERATOR__MODEL is unset
 ATTACKER_DEFAULT = "qwen3:30b-a3b"
 PROVIDER_TOKENS = {"ollama", "chat", "completion", "messages", "anthropic", "openai", "embedding"}
 FAMILIES = [
