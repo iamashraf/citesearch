@@ -1,6 +1,6 @@
 # Grounding provider API
 
-citesearch can act as an evidence provider for a host app. The host sends a question and the labels its caller may read. citesearch returns verbatim chunks of source text, never a written answer. This follows grounding contract v0.1 (a draft).
+citesearch can act as an evidence provider for a host app. The host sends a question and the labels its caller may read. citesearch returns verbatim chunks of source text, never a written answer. This follows grounding contract v0.2 (a draft).
 
 ## What it does
 
@@ -27,32 +27,66 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 | `include_superseded` | Optional. Default false |
 | `max_items` | Optional. Capped by `GROUND_MAX_ITEMS` |
 | `want_draft` | Accepted and ignored. No draft is made |
-| `as_of`, `tags` | Rejected with 422 when set (see below) |
+| `as_of`, `tags` | Rejected with 422 `unsupported_field` when set (see below) |
 
-Unknown fields give 422. The 422 body is always `{"error":"invalid","field":"<name>"}`. It never repeats the request.
+Unknown fields are ignored. Known fields are checked strictly. A larger `deadline_ms` than `GROUND_MAX_DEADLINE_MS` is cut to that value, never rejected. A larger `max_items` is cut to `GROUND_MAX_ITEMS`, never rejected.
+
+The call answers by the (cut) `deadline_ms`. There is no queue: a call over the concurrency cap gets a 429 at once, so waiting time is zero.
+
+Optional headers: `traceparent` and `tracestate`. See Logging.
 
 ### Response
 
-`status` is `found` or `none`. `none` is final and carries a `reason`:
+`status` is `found` or `none`. `none` carries a `reason`. The contract sorts reasons into two classes:
 
-| Reason | When |
+| Reason | Class | When citesearch sends it |
+| --- | --- | --- |
+| `not_in_corpus` | final | No chunk is visible to the caller |
+| `below_gate` | final | The top rerank score is under `GROUND_MIN_SCORE` |
+| `deadline` | transient | The deadline passed before retrieval finished. The host treats it as unavailable and does not cache it |
+| `refused`, `unanchored`, `input_too_long`, `step_limit` | | Never sent. A query over the length limit is a 422 |
+
+`notes` is an optional list of strings. It is left out when empty.
+
+| Note | When |
 | --- | --- |
-| `not_in_corpus` | No chunk is visible to the caller |
-| `below_gate` | The top rerank score is under `GROUND_MIN_SCORE` |
-| `deadline` | `deadline_ms` passed before retrieval finished |
+| `rerank_skipped` | `RERANK_ENABLED` is off, so there are no scores |
+| `truncated` | `max_items` was above `GROUND_MAX_ITEMS` and was cut |
 
-Each evidence item has `id` (`citesearch:<source_doc_id>#<chunk_index>`), `text`, `sha256`, `document_id` (a display path, never absolute), `title`, `labels`, `effective_date`, `superseded_by`, `heading_path` and `score`. `effective_date` is always present and is `null` when the document has no valid ISO date. `score` is the rerank score and is absent when rerank is off. `index_version` is the index generation as a string.
+Every reply has a `request_id` (32 hex characters, new per call).
+
+Each evidence item has `id` (`citesearch:<source_doc_id>#<chunk_index>`, where `source_doc_id` is a hash of the source path), `text`, `sha256`, `document_id` (a display path, never absolute), `title`, `labels`, `effective_date`, `superseded_by`, `heading_path` and `score`. `effective_date` is always present and is `null` when the document has no valid ISO date. `score` is the rerank score and is absent when rerank is off. `index_version` is the index generation as a string.
 
 ### Errors
+
+Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"?}`. It never repeats the request. `Retry-After: 1` is set on every 429 and 503.
 
 | Status | Body | Meaning |
 | --- | --- | --- |
 | 401 | `{"error":"unauthorized"}` | Missing or wrong token |
-| 422 | `{"error":"invalid","field":...}` | Invalid request |
-| 429 | `{"error":"busy"}` with `Retry-After: 1` | Concurrency cap reached |
+| 422 | `{"error":"invalid","field":...}` | Invalid request, including a query over 300 characters |
+| 422 | `{"error":"unsupported_field","field":...}` | `as_of` or non-empty `tags` |
+| 429 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached |
 | 503 | `{"error":"unavailable"}` | A dependency is down, or no token is configured |
 
-Unavailable is never a 200 `none`. If either search side fails, the call is a 503, even when the other side found chunks.
+An invalid field is reported before an unsupported one. `too_large` is a known code that citesearch does not send.
+
+Unavailable is never a 200 `none`. If either search side fails, the call is a 503, even when the other side found chunks. The contract allows a `degraded` flag on a 200 reply, but citesearch does not use it. A half-failed search is a 503 because an empty or partial answer from one side would read as "not in the corpus".
+
+### Capabilities
+
+`GET /v1/capabilities` returns `contract: "0.2"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
+
+| Field | Value |
+| --- | --- |
+| `supports` | `{"draft":false,"as_of":false,"include_superseded":true,"tags":false}` |
+| `limits.max_query_chars` | 300 |
+| `limits.max_items` | `GROUND_MAX_ITEMS` |
+| `limits.max_item_chars` | The chunk size |
+| `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
+| `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
+
+`index_version` is also on every ground reply, so a host can see when the index changed.
 
 ## The label rule
 
@@ -71,11 +105,21 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 | --- | --- | --- |
 | `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503 |
 | `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Unset until a value is measured |
+| `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
 
 The query length limit (300) is fixed.
+
+## Differences from citetrail
+
+citetrail is the other provider of this contract. Checked against its code:
+
+- It supports `as_of`. citesearch does not.
+- Its query limit is 500 characters. citesearch allows 300.
+- Its deadline cap is 600000 ms. citesearch caps at `GROUND_MAX_DEADLINE_MS` (5000).
+- It declares `max_body_bytes` and checks the content type (415). citesearch does neither.
 
 ## Run it
 
@@ -103,4 +147,6 @@ A partial set of flags exits with an error instead of serving plain HTTP. Keep t
 
 ## Logging
 
-The route logs only the exception class on failure. It never logs the query or the token. The conformance tests check the captured logs for both.
+Each ground and capabilities call logs one line: `status`, `request_id`, `trace` and time. A failure also logs only the exception class. The query and the token are never logged. The tests check the captured logs for both.
+
+`trace` is the trace id from a well-formed `traceparent` header, or `-`. A malformed header is ignored without a log line. `tracestate` is accepted and not used.
