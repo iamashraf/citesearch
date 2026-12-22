@@ -25,7 +25,7 @@ Limits of the offline checks:
 - The fake model is scripted, so these tests prove the guards around the model, not how a real model behaves.
 - A prompt leak by the model cannot be tested offline. The offline tests only show that a hijack routed as `off_topic` or blocked by the input rail gets the fixed text and never reaches the model.
 - Nothing scans model output for system prompt text (see [GUARDRAILS.md](GUARDRAILS.md)).
-- `/v1/ground` has no body size cap. The tests send bodies up to 8 MB and get a clean 200 or 422.
+- `/v1/ground` caps the request body at 65536 bytes and answers 413 above it. `tests/test_ground_redteam_cases.py` pins the exact status of each of the 43 malformed requests, and the cap to the byte. Accepted by design (200): unknown fields (ignored), a duplicate key (the last value wins), a huge `deadline_ms` or `max_items` (clamped), and a paired surrogate.
 
 ## Model runs
 
