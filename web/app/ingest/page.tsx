@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { GENERIC_ERROR, shownError } from "../../lib/errors";
 
 type Status = { kind: "ok"; text: string } | { kind: "error"; text: string };
 
@@ -35,7 +36,7 @@ export async function pollJob(jobId: string): Promise<Status> {
     const res = await fetch(`/api/jobs/${jobId}`);
     const data = await res.json();
     if (!res.ok) {
-      return { kind: "error", text: data.error ?? "Job lookup failed." };
+      return { kind: "error", text: shownError(data.error, "Job lookup failed.") };
     }
     if (data.status === "done") {
       const r = data.result ?? {};
@@ -48,7 +49,7 @@ export async function pollJob(jobId: string): Promise<Status> {
       };
     }
     if (data.status === "failed") {
-      return { kind: "error", text: data.error ?? "Ingestion failed." };
+      return { kind: "error", text: shownError(data.error, "Ingestion failed.") };
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
@@ -110,7 +111,7 @@ export default function IngestPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setSourceStatus({ kind: "error", text: data.error });
+        setSourceStatus({ kind: "error", text: shownError(data.error, GENERIC_ERROR) });
       } else {
         const result = await pollJob(data.job_id);
         setSourceStatus(result);
@@ -130,7 +131,7 @@ export default function IngestPage() {
       const res = await fetch("/api/index", { method: "POST", headers: { "Content-Type": "application/json" } });
       const data = await res.json();
       if (!res.ok) {
-        setReindexStatus({ kind: "error", text: data.error });
+        setReindexStatus({ kind: "error", text: shownError(data.error, GENERIC_ERROR) });
       } else {
         setReindexStatus(await pollJob(data.job_id));
       }

@@ -18,6 +18,12 @@ const MESSAGES: Record<string, string> = {
 
 export const GENERIC_ERROR = "Request failed.";
 
+// For a page: an error that is still a raw code (the web server's proxy answers one) becomes its message; text from errorMessage passes through.
+export function shownError(error: unknown, fallback: string): string {
+  if (typeof error !== "string") return fallback;
+  return Object.hasOwn(MESSAGES, error) ? MESSAGES[error] : error;
+}
+
 export function errorMessage(body: { error?: unknown; field?: unknown }): string {
   const { error, field } = body;
   if (error === "invalid") {

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ChatMessage, type Message } from "../components/ChatMessage";
+import { GENERIC_ERROR, shownError } from "../lib/errors";
 
 // The backend caps a history turn's content at 4000 chars (Turn.content in
 // router.py); truncate below that with margin so a long grounded answer
@@ -74,7 +75,7 @@ export default function Page() {
       const data = await res.json();
 
       if (!res.ok) {
-        setMessages((prev) => [...prev, { role: "error", text: data.error }]);
+        setMessages((prev) => [...prev, { role: "error", text: shownError(data.error, GENERIC_ERROR) }]);
       } else {
         setMessages((prev) => [
           ...prev,

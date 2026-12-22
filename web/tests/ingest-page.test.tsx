@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import IngestPage, { pollJob } from "../app/ingest/page";
+import { errorMessage } from "../lib/errors";
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
@@ -123,6 +124,20 @@ describe("IngestPage", () => {
     expect(await screen.findByText(/1 documents ingested/i)).toBeInTheDocument();
     expect(screen.queryByText(/ingesting…/i)).not.toBeInTheDocument();
     vi.useRealTimers();
+  });
+
+  test("shows the friendly text when the proxy answers forbidden to an ingest or a re-index", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => jsonResponse({ error: "forbidden" }, 403)));
+    const friendly = errorMessage({ error: "forbidden" });
+
+    render(<IngestPage />);
+    await userEvent.type(screen.getByRole("textbox", { name: /source/i }), "a.md");
+    await userEvent.click(screen.getByRole("button", { name: /^ingest$/i }));
+    const shows = (text: string) => text.includes(friendly);
+    expect(await screen.findByText(shows)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /re-index everything/i }));
+    await waitFor(() => expect(screen.getAllByText(shows)).toHaveLength(2));
   });
 
   test("shows a visible error when re-indexing's initial request fails", async () => {

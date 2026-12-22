@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import Page from "../app/page";
+import { errorMessage } from "../lib/errors";
 
 describe("Page", () => {
   afterEach(() => {
@@ -221,6 +222,17 @@ describe("Page", () => {
     await userEvent.click(screen.getByRole("button", { name: /send/i }));
 
     expect(await screen.findByText(/Backend unreachable/)).toBeInTheDocument();
+  });
+
+  test("shows the friendly text when the web server's proxy answers forbidden", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "forbidden" }), { status: 403 })));
+
+    render(<Page />);
+    await userEvent.type(screen.getByRole("textbox"), "anything");
+    await userEvent.click(screen.getByRole("button", { name: /send/i }));
+
+    expect(await screen.findByText((text) => text.includes(errorMessage({ error: "forbidden" })))).toBeInTheDocument();
+    expect(screen.queryByText("forbidden")).not.toBeInTheDocument();
   });
 
   test("shows an error message when fetch itself rejects (client can't reach /api/ask)", async () => {
