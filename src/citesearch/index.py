@@ -88,7 +88,8 @@ def _hash_sources(docs: list[Document], embedding_model: str) -> dict[str, str]:
             hashers[doc_id] = hashlib.sha256(f"{CHUNK_SIZE}:{CHUNK_OVERLAP}:{embedding_model}\0".encode())
         content = doc.page_content.encode()
         fmt = doc.metadata.get("content_format", "")
-        hashers[doc_id].update(f"{fmt}:{len(content)}:".encode() + content)
+        access = "|".join(str(doc.metadata.get(k, "")) for k in ("labels", "effective_date", "superseded_by"))
+        hashers[doc_id].update(f"{fmt}:{access}:{len(content)}:".encode() + content)
     return {doc_id: h.hexdigest() for doc_id, h in hashers.items()}
 
 

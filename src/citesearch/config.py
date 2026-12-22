@@ -65,6 +65,7 @@ class Settings(BaseSettings):
 
     index_dir: Path = Path("data/index")
     docs_dir: Path = Path("data/documents")
+    default_doc_labels: str = ""  # comma-separated labels for sources without frontmatter labels; empty = visible to nobody
     max_file_size_mb: int = 25
     max_url_fetch_size_mb: int = 25
     url_fetch_timeout_seconds: int = 10

@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
+import yaml
 from langchain_core.documents import Document
 
 from citesearch.config import Settings, get_settings
@@ -36,6 +37,44 @@ def clean_text(text: str) -> str:
     lines = [_HORIZONTAL_WHITESPACE_RE.sub(" ", line).strip() for line in text.split("\n")]
     text = _EXCESS_BLANK_LINES_RE.sub("\n\n", "\n".join(lines))
     return text.strip()
+
+
+_FRONTMATTER_RE = re.compile(r"\A---[ \t]*\n(.*?\n)?---[ \t]*(?:\n|\Z)", re.DOTALL)
+
+
+def default_access_metadata() -> dict[str, str]:
+    """Access fields for a source with no frontmatter: DEFAULT_DOC_LABELS, else none (visible to nobody)."""
+    labels = sorted({s.strip() for s in get_settings().default_doc_labels.split(",") if s.strip()})
+    return {"audience": "", "labels": "|".join(labels), "effective_date": "", "superseded_by": ""}
+
+
+def parse_frontmatter(raw: str) -> tuple[str, dict[str, str]]:
+    """Splits a leading YAML frontmatter block off raw text; malformed frontmatter stays in the text and fails closed (no labels)."""
+    match = _FRONTMATTER_RE.match(raw)
+    if not match:
+        return raw, default_access_metadata()
+    try:
+        data = yaml.safe_load(match.group(1) or "")
+        if data is None:
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError("frontmatter is not a mapping")
+        audience = str(data.get("audience") or "").strip()
+        extra = data.get("labels") or []
+        if isinstance(extra, str):
+            extra = [extra]
+        labels = {audience, *(str(label).strip() for label in extra)} - {""}
+        meta = {
+            "audience": audience,
+            "labels": "|".join(sorted(labels)),
+            "effective_date": str(data.get("effective_date") or ""),
+            "superseded_by": str(data.get("superseded_by") or ""),
+        }
+    except (yaml.YAMLError, ValueError):
+        return raw, {"audience": "", "labels": "", "effective_date": "", "superseded_by": ""}
+    if not labels:
+        meta["labels"] = default_access_metadata()["labels"]
+    return raw[match.end() :], meta
 
 
 class UnsupportedFileTypeError(ValueError):
@@ -137,6 +176,7 @@ def _extract_pdf_markdown(doc, source: str) -> list[Document]:
                 "source": source,
                 "source_doc_id": make_source_doc_id(source),
                 "content_format": "markdown",
+                **default_access_metadata(),
             },
         )
     ]
@@ -152,10 +192,11 @@ def load_text(path: Path) -> list[Document]:
     """Loads a .txt/.md file as a single Document; empty/whitespace-only
     files produce no Document. .md files are tagged content_format="markdown"
     so chunk_documents routes them through header-aware splitting."""
-    text = clean_text(path.read_text(encoding="utf-8"))
+    body, access = parse_frontmatter(path.read_text(encoding="utf-8"))
+    text = clean_text(body)
     if not text.strip():
         return []
-    metadata = {"source": str(path), "source_doc_id": make_source_doc_id(str(path))}
+    metadata = {"source": str(path), "source_doc_id": make_source_doc_id(str(path)), **access}
     if path.suffix.lower() == ".md":
         metadata["content_format"] = "markdown"
     return [Document(page_content=text, metadata=metadata)]
@@ -199,7 +240,12 @@ def load_docx(path: Path) -> list[Document]:
         docs.append(
             Document(
                 page_content=text,
-                metadata={"source": source, "source_doc_id": source_doc_id, "content_format": "markdown"},
+                metadata={
+                    "source": source,
+                    "source_doc_id": source_doc_id,
+                    "content_format": "markdown",
+                    **default_access_metadata(),
+                },
             )
         )
     return docs
@@ -281,7 +327,7 @@ def load_url(url: str, _redirects_followed: int = 0) -> list[Document]:
     html = content.decode(response.encoding or "utf-8", errors="replace")
     soup = BeautifulSoup(html, "html.parser")
     title = soup.title.string.strip() if soup.title and soup.title.string else url
-    metadata = {"source": url, "source_doc_id": make_source_doc_id(url), "title": title}
+    metadata = {"source": url, "source_doc_id": make_source_doc_id(url), "title": title, **default_access_metadata()}
 
     markdown_text, has_heading = _html_to_markdown(soup)
     if has_heading:

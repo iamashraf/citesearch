@@ -43,7 +43,7 @@ def _patch_url_settings(monkeypatch, max_url_fetch_size_mb: int = 10):
     monkeypatch.setattr(
         "citesearch.ingest.get_settings",
         lambda: SimpleNamespace(
-            max_url_fetch_size_mb=max_url_fetch_size_mb, url_fetch_timeout_seconds=10
+            max_url_fetch_size_mb=max_url_fetch_size_mb, url_fetch_timeout_seconds=10, default_doc_labels=""
         ),
     )
 
@@ -300,7 +300,7 @@ def test_dispatch_routes_http_url_to_load_url(monkeypatch):
 def test_dispatch_routes_local_path_to_load_path(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "citesearch.ingest.get_settings",
-        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
+        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25, default_doc_labels=""),
     )
     doc_path = tmp_path / "paper.pdf"
     doc_path.write_bytes(b"%PDF fake")
@@ -322,7 +322,7 @@ def test_validate_source_checks_url_without_fetching_it(monkeypatch):
 def test_validate_source_checks_local_path_without_loading_it(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "citesearch.ingest.get_settings",
-        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
+        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25, default_doc_labels=""),
     )
     doc_path = tmp_path / "paper.pdf"
     doc_path.write_bytes(b"%PDF fake")
@@ -343,7 +343,7 @@ def test_validate_source_raises_for_an_ssrf_url(monkeypatch):
 def test_validate_source_raises_for_a_missing_local_file(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "citesearch.ingest.get_settings",
-        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
+        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25, default_doc_labels=""),
     )
 
     with pytest.raises(FileNotFoundError):
@@ -355,7 +355,7 @@ def test_dispatch_all_under_docs_dir_returns_docs_and_file_count(tmp_path, monke
     (tmp_path / "b.txt").write_text("world")
     monkeypatch.setattr(
         "citesearch.ingest.get_settings",
-        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
+        lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25, default_doc_labels=""),
     )
     settings = SimpleNamespace(docs_dir=tmp_path)
 
