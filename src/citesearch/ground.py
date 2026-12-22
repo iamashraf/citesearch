@@ -14,6 +14,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from langchain_core.documents import Document
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic_core import PydanticCustomError
 
 from citesearch.access import caller_labels
 from citesearch.config import Settings, get_settings
@@ -26,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 300
 PROVIDER = {"name": "citesearch", "version": version("citesearch")}
-UNAVAILABLE = {"error": "unavailable"}
+RETRY_MS = 1000
 
 router = APIRouter()
 
@@ -36,7 +37,7 @@ class Unavailable(Exception):
 
 
 class GroundRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="ignore", strict=True)
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     labels: list[str] = Field(min_length=1)
@@ -58,7 +59,7 @@ class GroundRequest(BaseModel):
     @classmethod
     def _unsupported(cls, value):
         if value:
-            raise ValueError("unsupported")
+            raise PydanticCustomError("unsupported_field", "unsupported")
         return value
 
 
@@ -145,22 +146,36 @@ def _read_token(settings: Settings) -> bytes | None:
     return token or None
 
 
+def _error(status: int, error: str, field: str | None = None, headers: dict[str, str] | None = None) -> JSONResponse:
+    """The one error body: {error, field?, retry_after_ms?}, with Retry-After on 429 and 503."""
+    body = {"error": error}
+    if field:
+        body["field"] = field
+    headers = dict(headers or {})
+    if status in (429, 503):
+        headers["Retry-After"] = str(RETRY_MS // 1000)
+    if status == 429:
+        body["retry_after_ms"] = RETRY_MS
+    return JSONResponse(status_code=status, content=body, headers=headers)
+
+
 def _refuse(http_request: Request, settings: Settings) -> JSONResponse | None:
     """Fails closed: with no usable token the routes are 503, never open."""
     token = _read_token(settings)
     if token is None:
-        return JSONResponse(status_code=503, content=UNAVAILABLE)
+        return _error(503, "unavailable")
     scheme, _, given = http_request.headers.get("Authorization", "").partition(" ")
     if scheme.lower() == "bearer" and hmac.compare_digest(given.encode(), token):
         return None
-    return JSONResponse(status_code=401, content={"error": "unauthorized"}, headers={"WWW-Authenticate": "Bearer"})
+    return _error(401, "unauthorized", headers={"WWW-Authenticate": "Bearer"})
 
 
 def _invalid(error: ValidationError) -> JSONResponse:
     """A fixed body: pydantic's own would echo the query text."""
-    first = error.errors()[0]
-    field = "unknown_field" if first["type"] == "extra_forbidden" else ".".join(map(str, first["loc"])) or "body"
-    return JSONResponse(status_code=422, content={"error": "invalid", "field": field})
+    errors = error.errors()
+    first = next((e for e in errors if e["type"] != "unsupported_field"), errors[0])
+    field = ".".join(map(str, first["loc"])) or "body"
+    return _error(422, "unsupported_field" if first["type"] == "unsupported_field" else "invalid", field)
 
 
 @router.post("/v1/ground")
@@ -174,7 +189,7 @@ async def ground(http_request: Request) -> JSONResponse:
         return _invalid(error)
     slots = _slots(settings.ground_max_concurrency)
     if not slots.acquire(blocking=False):
-        return JSONResponse(status_code=429, content={"error": "busy"}, headers={"Retry-After": "1"})
+        return _error(429, "overloaded")
     work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings))
     work.add_done_callback(partial(_release, slots))
     try:
@@ -183,7 +198,7 @@ async def ground(http_request: Request) -> JSONResponse:
         return JSONResponse(_response(settings, "none", [], "deadline"))
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
-        return JSONResponse(status_code=503, content=UNAVAILABLE)
+        return _error(503, "unavailable")
 
 
 def _capabilities(settings: Settings) -> dict:
@@ -213,7 +228,7 @@ async def capabilities(http_request: Request) -> JSONResponse:
         return JSONResponse(await asyncio.to_thread(_capabilities, settings))
     except Exception as error:
         logger.warning("capabilities unavailable: %s", type(error).__name__)
-        return JSONResponse(status_code=503, content=UNAVAILABLE)
+        return _error(503, "unavailable")
 
 
 @router.get("/healthz")
@@ -233,5 +248,5 @@ async def readyz() -> JSONResponse:
         await asyncio.to_thread(_probe, get_settings())
     except Exception as error:
         logger.warning("not ready: %s", type(error).__name__)
-        return JSONResponse(status_code=503, content=UNAVAILABLE)
+        return _error(503, "unavailable")
     return JSONResponse({"status": "ready"})

@@ -252,10 +252,8 @@ def test_want_draft_is_accepted_and_ignored(client, fake_retrieve):
         {"deadline_ms": "100"},
         {"max_items": 0},
         {"include_superseded": "yes"},
-        {"extra": 1},
-        {"as_of": "2026-01-01"},
         {"as_of": "not-a-date"},
-        {"tags": ["x"]},
+        {"tags": "x"},
     ],
 )
 def test_invalid_request_is_422_with_a_fixed_body_that_never_echoes_input(client, fake_retrieve, overrides):
@@ -268,6 +266,32 @@ def test_invalid_request_is_422_with_a_fixed_body_that_never_echoes_input(client
     assert response.json()["error"] == "invalid"
     assert "secret" not in response.text
     assert fake_retrieve.calls == []
+
+
+def test_unknown_request_fields_are_ignored(client, fake_retrieve):
+    response = post(client, extra=1, nested={"a": [1]}, ground_mode="strict")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "found"
+
+
+@pytest.mark.parametrize("overrides, field", [({"as_of": "2026-01-01"}, "as_of"), ({"tags": ["x"]}, "tags")])
+def test_a_narrowing_field_we_cannot_honour_is_422_unsupported_field(client, fake_retrieve, overrides, field):
+    response = post(client, **overrides)
+
+    assert response.status_code == 422
+    assert response.json() == {"error": "unsupported_field", "field": field}
+    assert fake_retrieve.calls == []
+
+
+def test_an_empty_tags_list_and_a_null_as_of_narrow_nothing(client, fake_retrieve):
+    assert post(client, tags=[], as_of=None).status_code == 200
+
+
+def test_an_invalid_field_is_reported_ahead_of_an_unsupported_one(client, fake_retrieve):
+    response = post(client, tags=["x"], deadline_ms=0)
+
+    assert response.json() == {"error": "invalid", "field": "deadline_ms"}
 
 
 @pytest.mark.parametrize("missing", ["query", "labels", "deadline_ms"])
@@ -303,6 +327,7 @@ def test_retrieve_failure_is_503_with_a_fixed_body(client, fake_retrieve, monkey
     response = post(client)
 
     assert response.status_code == 503
+    assert response.headers["Retry-After"] == "1"
     assert response.json() == {"error": "unavailable"}
 
 
@@ -417,7 +442,7 @@ async def test_over_capacity_is_429_with_retry_after_and_a_fixed_body(aclient, s
 
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "1"
-    assert response.json() == {"error": "busy"}
+    assert response.json() == {"error": "overloaded", "retry_after_ms": 1000}
     gate.set()
     assert (await first).status_code == 200
 
