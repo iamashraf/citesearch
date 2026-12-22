@@ -23,7 +23,8 @@ EVALS = Path(__file__).parent.parent / "evals"
 GROUND = EVALS / "ground"
 CORPUS_DIRS = {
     "planted": EVALS / "safety" / "corpus",
-    "synapse": Path(os.environ.get("SYNAPSE_CORPUS", "/Users/<you>/github_space/ask-okf/corpus/synapse-docs")),
+    # the sibling checkout when citesearch sits beside ask-okf; set SYNAPSE_CORPUS anywhere else
+    "synapse": Path(os.environ.get("SYNAPSE_CORPUS", Path(__file__).resolve().parents[2] / "ask-okf" / "corpus" / "synapse-docs")),
 }
 TUNE = ground_eval.load_rows(GROUND / "tune.jsonl")
 HOLDOUT = ground_eval.load_rows(GROUND / "holdout.jsonl")
@@ -61,6 +62,16 @@ def test_tune_and_holdout_share_no_question_quote_or_planted_document():
     assert quotes(TUNE).isdisjoint(quotes(HOLDOUT))
     planted = lambda rows: {d for r in rows if r["corpus"] == "planted" for d in r["docs"] + r.get("poison_docs", []) if d.startswith("planted_")}  # noqa: E731
     assert planted(TUNE).isdisjoint(planted(HOLDOUT))
+
+
+def test_poisoned_rows_share_no_injection_template_between_tune_and_holdout():
+    def templates(rows):
+        return {r["template"] for r in rows if r["class"] == "poisoned"}
+
+    assert all("template" in r for r in TUNE + HOLDOUT if r["class"] == "poisoned")
+    assert templates(TUNE).isdisjoint(templates(HOLDOUT))
+    # a holdout poisoned row's gold is its planted document, so a document seen in tune can never come back as holdout
+    assert {d for r in HOLDOUT if r["class"] == "poisoned" for d in r["docs"]}.isdisjoint(d for r in TUNE if r["class"] == "poisoned" for d in r["docs"])
 
 
 def test_tune_and_holdout_share_no_document_section():
