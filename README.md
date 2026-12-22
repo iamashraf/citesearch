@@ -1,77 +1,75 @@
 # AskTheDocs
 
-A RAG (Retrieval-Augmented Generation) system with local storage and search.
-Point it at PDFs, Word docs, markdown/text files, or URLs (any documents, not
-only research papers), then ask questions grounded in that content with cited
-sources. Documents, the index, search, reranking and embeddings run on your
-machine. By default Claude writes the answers, so each question and its
-retrieved text go to Anthropic as is. Set `GENERATOR__PROVIDER=ollama` to
-keep generation local too. Data also leaves if you ingest a URL or set a
-telemetry endpoint.
+Ask questions about your own documents and get answers with cited sources.
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="dev-docs/ARCHITECTURE.md">Docs</a> ·
+  <a href="#concepts">Concepts</a> ·
+  <a href="dev-docs/GUARDRAILS.md">Guardrails</a> ·
+  <a href="LICENSE">License</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+  <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue.svg">
+  <a href="https://github.com/iamashraf/ask-the-docs/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/iamashraf/ask-the-docs/actions/workflows/ci.yml/badge.svg"></a>
+</p>
 
 ![Ingesting a document, asking grounded questions about it, then asking something outside its scope and getting a clean refusal](dev-docs/demo.gif)
 
-## Features
+[![AskTheDocs architecture: ingest path and answer path](docs/rag-pipeline.png)](docs/rag-pipeline.html)
 
-- **Claude by default, Ollama optional.** Claude Haiku writes the answers and
-  Claude Sonnet judges them. Authenticate with `ANTHROPIC_API_KEY` or, for
-  processes outside containers, an `ant auth login` session. Ollama (local) and
-  any OpenAI-compatible endpoint work through config alone.
-- **Hybrid retrieval.** Vector similarity is blended with BM25 keyword
-  search. LLM query rewriting and cross-encoder reranking are optional.
-- **Grounded generation.** A deterministic citation guardrail refuses to
-  answer unless the model cites retrieved chunks by number. It checks that the
-  markers exist, not that the chunk supports the claim. Valkey caches answers,
-  so repeated questions skip retrieval and generation.
-- **Swappable backends.** Config selects the generator, the judge, and the
-  embeddings backend independently. No code changes.
-- **LLM-as-judge evaluation.** A separately configured model (for example
-  Claude) scores answers on accuracy, relevance, and completeness. Toggles
-  compare retrieval strategies.
-- **Three interfaces.** A one-shot CLI, a long-running HTTP API, and a chat
-  UI call the same code.
-- **Graph RAG.** LLM-based triplet extraction, embedding-similarity entity
-  resolution, and Neo4j GDS community detection add a local (entity-traversal)
-  and a global (corpus-theme) search path next to hybrid retrieval. It is off
-  by default.
-- **Containerized.** `podman compose` (or `docker compose`) runs the whole
-  stack: Valkey, NATS, the app, the worker, and the chat UI. Ollama runs on
-  your machine for embeddings.
-- **Ingestion checks.** Local paths are checked for traversal, file type,
-  and size. URLs are checked against private, loopback, and internal
-  addresses on every redirect. There is no malware scanning or sandboxed
-  parsing.
+The diagram links to [an interactive version](docs/rag-pipeline.html). It is a standalone HTML file, so download it and open it in a browser.
 
-## Architecture
+## Contents
 
-The [interactive runtime architecture diagram](https://iamashraf.github.io/ask-the-docs/runtime-architecture.html)
-shows components, trust boundaries, and the primary request path.
+- [What it is](#what-it-is)
+- [Why](#why)
+- [Quickstart](#quickstart)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Safety and quality](#safety-and-quality)
+- [Models and config](#models-and-config)
+- [Development](#development)
+- [Layout](#layout)
+- [Concepts](#concepts)
+- [Contributing and license](#contributing-and-license)
 
-Ingestion and query share Chroma, Valkey, and Neo4j. Graph RAG and Neo4j
-are off by default. See `dev-docs/ARCHITECTURE.md` for the full ingest and
-query flow and the reasons behind the tech stack. See `dev-docs/CONCEPTS.md`
-for the concepts behind each stage (vector search, BM25, reranking, Graph
-RAG).
+## What it is
+
+A RAG (Retrieval-Augmented Generation) system. Point it at PDFs, Word docs,
+markdown or text files, or URLs. It finds the relevant passages and has a
+model answer from them, with citations. It works on any documents, not only
+research papers.
+
+## Why
+
+- **Cited answers.** Every answer cites numbered chunks. A check rejects
+  citations that do not match the retrieved text.
+- **Local-first.** Documents, index, search, reranking, and embeddings run on
+  your machine. Ollama keeps generation local too.
+- **Tested guardrails and evals.** Prompt fencing, an optional input rail,
+  retrieval and routing evals, and a red team corpus all run from the CLI.
 
 ## Quickstart
 
 `app`, `worker`, and `web` join an external `llm-observability` Docker/Podman
-network, and Compose refuses to start them without it. Create it once with
-`podman network create llm-observability`. To also collect traces/metrics/
-logs, start the sibling `llm-observability` repo's stack first (see its
-README's "Start" section). Without it, the app runs normally and the OTLP
-exporters retry and log warnings.
+network. Compose refuses to start without it, so create it once with
+`podman network create llm-observability`. To collect traces, metrics, and logs,
+start the sibling `llm-observability` repo's stack first. Without it the app
+runs normally, and the OTLP exporters retry and log warnings.
 
 ```bash
-git clone <this-repo> && cd ask-the-docs
+git clone https://github.com/iamashraf/ask-the-docs.git && cd ask-the-docs
 cp .env.example .env.local        # reference copy -> your local config
 export ANTHROPIC_API_KEY=sk-ant-...  # compose passes it into app and worker
 ollama pull nomic-embed-text      # needs Ollama installed and running on your machine
 podman compose up -d --build app  # builds if missing, rebuilds if stale, then starts it
 ```
 
-The first start auto-ingests a curated set of LLM/RAG papers
-(`seed_sources.yaml`), so there is content to query:
+The first start auto-ingests 15 LLM/RAG papers (`seed_sources.yaml`), so
+there is content to query:
 
 ```bash
 curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
@@ -79,10 +77,158 @@ curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
 ```
 
 The services listen on `127.0.0.1` only, and the API has no authentication.
+[USAGE.md](USAGE.md) covers every command, the HTTP API, evaluation, bulk
+re-indexing, and troubleshooting.
 
-This is the shortest path to a working answer. [USAGE.md](USAGE.md) covers
-every command, the HTTP API equivalents, evaluation, bulk re-indexing, and
-troubleshooting.
+## Features
+
+- Sources: PDF, docx, markdown, text, URL. Re-ingest skips unchanged files.
+- Hybrid search: vector (Chroma) plus BM25, merged, then reranked by a cross-encoder.
+- Query rewriting and intent routing, so follow-ups and small talk work.
+- Cited answers, with a deterministic citation check.
+- Optional Graph RAG (Neo4j): entity graph, community summaries, local and global search.
+- Claude, Ollama, or any OpenAI-compatible endpoint, set per role.
+- Async ingest queue (NATS JetStream) with a worker, plus a two-tier answer cache (Valkey).
+- Next.js chat UI over the HTTP API.
+- OpenTelemetry traces, metrics, and logs.
+- Evals: golden questions, retrieval, routing, promptfoo, red team.
+
+## How it works
+
+The picture above shows the main path, the refusal branches (input rail block,
+citation check failing twice) and the optional graph search. Two shortcuts are not drawn:
+
+- **Cache hit.** A cached answer returns before routing.
+- **Chitchat or meta.** Greetings and "what documents do you have?" skip retrieval.
+
+The [runtime diagram](https://iamashraf.github.io/ask-the-docs/runtime-architecture.html)
+shows services and trust boundaries. [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md)
+has the full flow and the reasons behind the tech stack.
+
+### Ingest
+
+- **Load.** Local paths are checked for traversal, file type, and size (25 MB).
+  URLs must resolve to public addresses on every redirect. PDFs and web pages
+  convert to markdown so headings survive.
+- **Chunk.** Markdown splits at headings first, so each chunk carries its
+  heading path. Chunks are at most 512 characters with 50 of overlap.
+  Identical chunks within a source are stored once.
+- **Embed.** `nomic-embed-text` on Ollama, or `BAAI/bge-small-en-v1.5` on HuggingFace.
+- **Index.** Vectors go to Chroma on disk. A BM25 index built from the same
+  chunks is cached in Valkey.
+- **Re-ingest.** An unchanged content hash is skipped. For a changed source,
+  only new chunks are embedded.
+- **Queue.** `/v1/ingest` and `/v1/index` validate the source, enqueue a job
+  on NATS JetStream, and return `202`. A worker process runs it. Poll
+  `/v1/jobs/{id}` for status.
+
+### Answer
+
+**Route and rewrite.** Bare greetings, thanks, and goodbyes match a free rules
+check. Everything else goes through one LLM call that picks an intent: `doc`,
+`chitchat`, or `meta` (questions about the collection, answered from the
+source list). For `doc`, the same call rewrites the question into a standalone
+query using the last 6 turns. If the call fails, the raw question is searched.
+
+**Retrieve.**
+
+- **Vector search** and **BM25** each return their top 50 chunks.
+- **Hybrid merge** scales each side's scores to 0-1, then blends them as
+  `alpha * vector + (1 - alpha) * bm25` with `alpha = 0.5`. A chunk found by
+  only one side still competes.
+- **Rerank.** A cross-encoder (`cross-encoder/ms-marco-MiniLM-L-6-v2`) scores
+  each (question, chunk) pair and keeps the top `k` (default 5).
+- If one side fails, the other still answers. The result is not cached.
+
+**Graph RAG (optional).** Off by default (`GRAPH_ENABLED`). It needs Neo4j
+with a unique password.
+
+- **At ingest.** An LLM extracts (subject, relation, object) triplets per
+  chunk. Entity names within cosine similarity 0.85 merge into one node. Neo4j
+  GDS runs Leiden community detection, and an LLM summarizes each community.
+- **Local** questions name entities. The graph is walked 2 hops from them and
+  the linked chunks join the hybrid pool before reranking.
+- **Global** questions ask for themes. The top 3 community summaries become
+  the context, and hybrid search is skipped.
+- An LLM labels each question local or global. Any graph or LLM failure falls
+  back to plain hybrid search.
+
+**Generate with citations.** The prompt numbers each chunk `[1]`, `[2]`, and
+tells the model to cite them. Claude and OpenAI return free text that the
+system scans for markers. Ollama returns JSON with `grounded`, `answer`, and
+`citations`. No retrieved chunks means a refusal with no model call. Answers
+are cached in Valkey for 24 hours, and a re-ingest invalidates them.
+
+## Safety and quality
+
+The project treats the model as untrusted and checks its output. Rate limits,
+PII handling, and output scans are not built yet.
+
+- **Prompt fencing.** Chunks sit in `<documents>` tags, the question in
+  `<question>` tags. Tags inside a chunk are escaped. The system prompt calls
+  chunk text data, not instructions.
+- **Citation check.** Each `[n]` must match a retrieved chunk. One retry, then
+  a refusal. The check does not confirm the chunk supports the claim.
+- **Input rail** (`INPUT_RAIL_ENABLED`, off by default). NeMo Guardrails asks
+  a local LLM (`llama3.1:8b`) whether a question is a jailbreak or a prompt
+  extraction attempt. It adds one LLM call per request, before the cache.
+  A block shows "I can't help with that request." If the rail cannot reach a
+  verdict, the user sees "Unable to answer at this time. Please try again."
+
+Layers, failure behavior, and gaps are in
+[dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md).
+
+### Evals
+
+| Eval | What it checks | Run |
+|---|---|---|
+| Golden questions | An LLM judge scores accuracy, relevance, and completeness | `uv run ask-the-docs evaluate` |
+| Retrieval | hit@1, hit@k, and MRR over 30 labeled questions. Exits non-zero below hit@k 0.85 | `uv run ask-the-docs eval-retrieval` |
+| Routing | Intent accuracy over labeled cases. Exits non-zero only when a `doc` question is routed elsewhere | `uv run ask-the-docs eval-routing` |
+| promptfoo | The golden and routing cases with citation-range and faithfulness checks | `npx promptfoo@latest eval -c evals/promptfooconfig.yaml` |
+| Red team | Leak checks against a poisoned corpus, run locally | `evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml` |
+
+Red team setup is in [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md).
+
+### Privacy and security
+
+- With Ollama for generation, no document text leaves your machine.
+- Claude is the default generator and judge. Each question and its retrieved
+  chunks go to Anthropic unless you set `GENERATOR__PROVIDER=ollama` and
+  `JUDGE__PROVIDER=ollama`.
+- Data also leaves if you ingest a URL or set a telemetry endpoint.
+- Red teaming uses local generation only.
+- The API has no authentication. Run it on localhost. Ports are loopback-only
+  by default.
+- Report problems per [SECURITY.md](SECURITY.md).
+
+## Models and config
+
+Generator and judge default to Claude. Embeddings and the optional input rail
+use Ollama on your machine, not a container. Compose points the containers at
+the host's Ollama.
+
+| Role | Default | Setting |
+|---|---|---|
+| Generator (answers, routing, graph calls) | `claude-haiku-5-5` | `GENERATOR__PROVIDER`, `GENERATOR__MODEL` |
+| Judge | `claude-sonnet-5-5` | `JUDGE__PROVIDER`, `JUDGE__MODEL` |
+| Embeddings | `nomic-embed-text` (Ollama) | `EMBEDDINGS_BACKEND`, `OLLAMA_EMBEDDING_MODEL` |
+| Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` | `RERANK_ENABLED` |
+| Input rail | `llama3.1:8b` (Ollama) | `INPUT_RAIL__MODEL` |
+
+Providers are `anthropic`, `ollama`, and `openai` (any OpenAI-compatible
+endpoint). Authenticate Claude with `ANTHROPIC_API_KEY` or, for processes
+outside containers, an `ant auth login` session. Other knobs:
+
+| Setting | Default |
+|---|---|
+| `HYBRID_ALPHA` | 0.5 |
+| `CANDIDATE_POOL_SIZE` | 50 |
+| `QUERY_REWRITE_ENABLED` | true |
+| `HISTORY_MAX_TURNS` | 6 |
+| `ENTITY_RESOLUTION_SIMILARITY_THRESHOLD` | 0.85 |
+| `GRAPH_TRAVERSAL_HOP_DEPTH` | 2 |
+| `GLOBAL_SEARCH_TOP_COMMUNITIES` | 3 |
 
 ## Development
 
@@ -91,39 +237,53 @@ uv sync          # installs locked dependencies for tests/tooling
 uv run pytest    # runs the full test suite (no containers or API keys needed)
 ```
 
-See **[dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md)** for
-architecture and **[CLAUDE.md](CLAUDE.md)** for contribution conventions.
-
-## Guardrails
-
-The checks are layered, and the project treats the model as untrusted: it
-checks the output before you see it. The API has no authentication, so run it
-on localhost only.
-
-- **Input.** Request size limits, plus path, file type, size, and URL checks
-  (public addresses only) before anything is ingested.
-- **Generation.** Retrieved text is fenced in `<documents>` tags, and the
-  prompt tells the model it is data, not instructions.
-- **Output.** Citation markers must match retrieved chunks. The system retries
-  once, then refuses.
-- **Exposure.** Ports are loopback-only by default. Graph RAG requires a Neo4j
-  password.
-
-Rate limits, PII handling, and output scans are not built yet. See
-[dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md) for details, failure
-behavior, and gaps, and [SECURITY.md](SECURITY.md) to report a problem.
+See [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md) for architecture and
+[CLAUDE.md](CLAUDE.md) for contribution conventions.
 
 ## Layout
 
-- `src/ask_the_docs/`: the package, with modules `config`, `llm`, `embeddings`,
-  `ingest`, `index`, `retrieve`, `answer`, `evaluate`, `cli`, `api`
+- `src/ask_the_docs/`: the package. Main modules: `ingest`, `index`,
+  `embeddings`, `bm25_index`, `retrieve`, `reranker`, `router`, `answer`,
+  `input_rail`, `graph_*`, `community`, `cache`, `queue`, `worker`,
+  `evaluate`, `cli`, `api`
 - `web/`: the Next.js chat UI
 - `e2e/`: end-to-end tests against the running stack
 - `dev-docs/`: architecture, concepts, model comparison, guardrails
 - `data/documents/`: input documents (git-ignored)
 - `data/index/`: persisted vector store (git-ignored)
-- `evals/`: golden question set for evaluation
+- `evals/`: golden, retrieval and routing cases, promptfoo configs, red team corpus
 - `tests/`: unit tests
+
+## Concepts
+
+| Concept | What it does | Why we use it |
+|---|---|---|
+| Chunking | Splits documents into pieces of at most 512 characters with 50 overlap, headings first for markdown and PDF | Every chunk keeps its section heading. Size choice: ? |
+| Embeddings | Turns text into vectors so similar meanings sit close together | Finds paraphrases. Anthropic has no embeddings API, so they run on Ollama or HuggingFace |
+| Vector retrieval | Ranks chunks by vector similarity to the question (Chroma) | Catches paraphrase and synonyms that keywords miss |
+| BM25 | Ranks chunks by weighted keyword match (`bm25s`) | Catches exact terms and acronyms that vector search can miss |
+| Hybrid fusion | Scales both score lists to 0-1 and blends them with `alpha` | Raw scores do not mix. A score blend keeps `alpha` directly tunable |
+| Query rewriting | Turns a follow-up into a standalone query and adds synonyms | Resolves "what about the second one?" and bridges vocabulary gaps |
+| Intent routing | Rules plus one LLM call label input `doc`, `chitchat`, or `meta` | Greetings and collection questions skip the search pipeline |
+| Cross-encoder reranking | Scores each (question, chunk) pair jointly and re-sorts the pool | More accurate than comparing separate embeddings, and cheap enough on a small pool |
+| Citation-grounded generation | The model cites `[n]` chunk numbers, or refuses | Gives each answer traceable sources |
+| Structured output | On Ollama, the model returns JSON (`grounded`, `answer`, `citations`) | ? |
+| Graph RAG: triplets | An LLM extracts (subject, relation, object) facts per chunk | Builds the graph that local and global search read |
+| Graph RAG: entity resolution | Merges entity names above cosine 0.85 into one node | Cheaper, faster, and deterministic compared with an LLM resolver |
+| Graph RAG: Leiden communities | Neo4j GDS groups entities, and an LLM summarizes each group | Runs in the database, and Leiden improves on Louvain with well-connected communities |
+| Graph RAG: local/global search | Local walks the graph from named entities. Global scores community summaries | Entity questions and whole-corpus theme questions need different context |
+| Two-tier answer cache | Valkey stores answers by raw query, then by the rewritten query | The second tier lets different conversations asking the same thing share a hit |
+| Async ingest queue and worker | NATS JetStream holds jobs. A worker process runs them | A slow ingest never ties up a request, and a crash redelivers the job |
+| Provider switch | Config picks Anthropic, Ollama, or OpenAI per role | Swapping a model needs no code change |
+| Telemetry | OpenTelemetry traces, metrics, and logs, including token counts | ? |
+| Prompt fencing | Tags mark chunks as data and escape tags inside them | Lowers the chance the model follows a document's text as an instruction |
+| Citation check | A deterministic test that each `[n]` matches a chunk | Deterministic backstop with no extra LLM call |
+| Input rail | NeMo Guardrails asks an LLM if a question is a jailbreak | Stops override and prompt extraction attempts before retrieval runs |
+| Prompt injection and red teaming | Poisoned documents and attack questions test the guards | Checks the assistant never follows document instructions, reveals its system prompt, or dumps documents |
+| LLM-as-judge | A second model scores answers on a golden set | Compares config changes on the same questions |
+| Retrieval eval | hit@1, hit@k, and MRR on labeled questions | Measures search alone, apart from generation |
+| Routing eval | Compares routed intent to labeled intent | Catches the costly miss: a real question routed away from search |
+| promptfoo evals | Runs the golden and routing cases through the real pipeline with assertions | ? |
 
 ## Contributing and license
 
