@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     api_token_file: Path | None = None  # bearer token for /v1/ask, /v1/evaluate and /v1/jobs; unset = those routes refuse every call
     write_token_file: Path | None = None  # bearer token for /v1/ingest and /v1/index; unset = those routes refuse every call
     documents_token_file: Path | None = None  # bearer token for /v1/documents; unset = those routes are not mounted
+    max_document_bytes: int = Field(default=65536, ge=1)  # largest PUT text; sized so a commit embeds well inside the fail bound
+    max_documents: int = Field(default=1000, ge=1)  # live plus pending documents
+    ingest_labels: str = ""  # comma-separated allowlist for PUT labels; empty = any label
     ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists
     ground_default_items: int = Field(default=3, ge=1)
     ground_max_items: int = Field(default=10, ge=1)

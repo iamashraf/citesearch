@@ -48,12 +48,12 @@ def error_response(
 class HttpError(Exception):
     """Raised by a dependency to refuse a call with the standard error body."""
 
-    def __init__(self, status: int, error: str, headers: dict[str, str] | None = None):
+    def __init__(self, status: int, error: str, headers: dict[str, str] | None = None, field: str | None = None):
         super().__init__(error)
-        self.status, self.error, self.headers = status, error, headers
+        self.status, self.error, self.headers, self.field = status, error, headers, field
 
     def response(self, request: Request) -> JSONResponse:
-        return error_response(self.status, self.error, request_id(request), headers=self.headers)
+        return error_response(self.status, self.error, request_id(request), self.field, self.headers)
 
 
 async def http_error_handler(request: Request, error: Exception) -> JSONResponse:
