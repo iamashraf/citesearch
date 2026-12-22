@@ -1,4 +1,5 @@
 import logging
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -6,6 +7,7 @@ from pydantic import ValidationError
 
 from citesearch.app import create_app
 from citesearch.config import ProviderConfig, Settings
+from citesearch.deps import get_retriever
 from citesearch.reranker import DEFAULT_RERANKER_MODEL
 
 
@@ -187,3 +189,105 @@ def test_the_json_body_routes_still_document_their_request_body(path, field):
 def test_an_unknown_serve_mode_is_refused():
     with pytest.raises(ValidationError):
         Settings(serve_mode="everything")
+
+
+class _Retriever:
+    """Stands in for retrieve: records the call and can hold it until the test lets go."""
+
+    def __init__(self, fail=False, hold=False):
+        self.calls, self.fail, self.gate, self.done = [], fail, threading.Event(), threading.Event()
+        if not hold:
+            self.gate.set()
+
+    def __call__(self, query, settings, **kwargs):
+        self.calls.append((query, settings, kwargs))
+        assert self.gate.wait(10)
+        try:
+            if self.fail:
+                raise RuntimeError("models unavailable")
+            return []
+        finally:
+            self.done.set()
+
+
+def _warm_app(retriever, **fields):
+    app = create_app(make_settings().model_copy(update={"ground_warmup": True, **fields}))
+    app.dependency_overrides[get_retriever] = lambda: retriever
+    return app
+
+
+def _wait_until_warm(app):
+    for _ in range(500):
+        if not app.state.warming:
+            return
+        threading.Event().wait(0.01)
+    pytest.fail("warm-up never finished")
+
+
+def test_warmup_is_on_by_default(monkeypatch):
+    monkeypatch.delenv("GROUND_WARMUP")
+
+    assert Settings().ground_warmup is True
+
+
+def test_startup_runs_one_throwaway_retrieval_that_sees_no_documents(startup_stubs):
+    retriever = _Retriever()
+    app = _warm_app(retriever)
+
+    with TestClient(app):
+        _wait_until_warm(app)
+
+    [(query, settings, kwargs)] = retriever.calls
+    assert query and kwargs["labels"] == frozenset() and kwargs["k"] == 1
+    assert settings.graph_enabled is False
+
+
+def test_startup_does_not_wait_for_the_warmup_and_readyz_says_not_ready_until_it_ends(startup_stubs, monkeypatch):
+    monkeypatch.setattr("citesearch.routes.health._probe", lambda settings: None)
+    retriever = _Retriever(hold=True)
+    app = _warm_app(retriever)
+
+    with TestClient(app) as client:  # entering returned while the retrieval is still held
+        assert client.get("/healthz").status_code == 200
+        held = client.get("/readyz")
+        retriever.gate.set()
+        retriever.done.wait(10)
+        _wait_until_warm(app)
+        after = client.get("/readyz")
+
+    assert (held.status_code, held.json()) == (503, {"error": "unavailable"})
+    assert (after.status_code, after.json()) == (200, {"status": "ready"})
+
+
+def test_a_failed_warmup_is_logged_never_blocks_start_and_ends_the_not_ready_state(startup_stubs, monkeypatch, caplog):
+    monkeypatch.setattr("citesearch.routes.health._probe", lambda settings: None)
+    retriever = _Retriever(fail=True)
+    app = _warm_app(retriever)
+
+    with caplog.at_level(logging.WARNING, logger="citesearch.app"), TestClient(app) as client:
+        _wait_until_warm(app)
+        response = client.get("/readyz")
+
+    assert response.status_code == 200
+    assert "Warm-up retrieval failed" in caplog.text
+
+
+def test_warmup_off_runs_nothing_and_readyz_is_not_held(startup_stubs, monkeypatch):
+    monkeypatch.setattr("citesearch.routes.health._probe", lambda settings: None)
+    retriever = _Retriever()
+    app = _warm_app(retriever, ground_warmup=False)
+
+    with TestClient(app) as client:
+        response = client.get("/readyz")
+
+    assert retriever.calls == [] and response.status_code == 200
+
+
+def test_warmup_runs_in_provider_mode_too(startup_stubs):
+    retriever = _Retriever()
+    app = _warm_app(retriever, serve_mode="provider")
+
+    with TestClient(app):
+        _wait_until_warm(app)
+
+    assert len(retriever.calls) == 1

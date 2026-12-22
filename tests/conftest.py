@@ -47,6 +47,12 @@ def _block_network(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_warmup(monkeypatch):
+    """The startup warm-up runs a real retrieval that loads models; a test that wants it passes ground_warmup=True with a fake retriever."""
+    monkeypatch.setenv("GROUND_WARMUP", "false")
+
+
+@pytest.fixture(autouse=True)
 def _forget_token_warnings():
     """The unusable-token warning is logged once per role and state; each test starts with none logged."""
     from citesearch import security

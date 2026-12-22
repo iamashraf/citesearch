@@ -1,5 +1,6 @@
 """Composition root: builds the FastAPI app, wires telemetry and error handlers, and mounts the routers for the serve mode."""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -11,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import Settings, get_settings
+from citesearch.deps import get_retriever
 from citesearch.errors_http import HttpError, error_response, http_error_handler, log_failure, request_id, validation_error_handler
 from citesearch.index import load_index
 from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
@@ -47,6 +49,17 @@ def _configure_package_logger() -> None:
     package_logger.setLevel(logging.INFO)
 
 
+async def _warm_up(app: FastAPI, settings: Settings) -> None:
+    """One throwaway retrieval loads the embedder (the reranker is loaded at startup); it sees no documents and skips graph search. A failure is logged and ends the warm-up like a success."""
+    retrieve = app.dependency_overrides.get(get_retriever, get_retriever)()
+    try:
+        await asyncio.to_thread(retrieve, "warm-up", settings.model_copy(update={"graph_enabled": False}), k=1, labels=frozenset())
+    except Exception:
+        logger.warning("Warm-up retrieval failed; continuing without warm-up.", exc_info=True)
+    finally:
+        app.state.warming = False
+
+
 def _lifespan(settings: Settings):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -65,7 +78,12 @@ def _lifespan(settings: Settings):
             get_bm25_index(settings)
         except Exception:
             logger.warning("Warming the resident index/BM25 caches failed; continuing without warm-up.", exc_info=True)
+        # A task, not an await: the server takes no request until startup ends, and /readyz must say "not ready" meanwhile.
+        app.state.warming = settings.ground_warmup
+        warm_up = asyncio.create_task(_warm_up(app, settings)) if settings.ground_warmup else None
         yield
+        if warm_up:
+            warm_up.cancel()
         await close_publisher()
         await close_async_cache_client()
 

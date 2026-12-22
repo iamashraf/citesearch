@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 import requests
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from citesearch.config import Settings, get_settings
@@ -67,8 +67,10 @@ def _probe(settings: Settings) -> None:
 
 
 @probes.get("/readyz")
-async def readyz(settings: Settings = Depends(get_settings)) -> JSONResponse:
-    """A real probe: the index answers a count and the embedding backend embeds."""
+async def readyz(request: Request, settings: Settings = Depends(get_settings)) -> JSONResponse:
+    """A real probe: the index answers a count and the embedding backend embeds. Not ready while the startup warm-up runs."""
+    if getattr(request.app.state, "warming", False):
+        return error_response(503, "unavailable")
     try:
         await asyncio.to_thread(_probe, settings)
     except Exception as error:

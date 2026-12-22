@@ -15,7 +15,7 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 | `POST /v1/ground` | bearer | Evidence for a question |
 | `GET /v1/capabilities` | bearer | Provider, labels in the index, limits |
 | `GET /healthz` | none | Process is up |
-| `GET /readyz` | none | Index answers a count and the embedding backend embeds |
+| `GET /readyz` | none | Index answers a count and the embedding backend embeds. 503 while the startup warm-up runs |
 
 ### Request
 
@@ -112,6 +112,7 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
+| `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |
 | `TLS_CLIENT_SAN` | empty | Comma-separated URI SANs a client certificate may carry. See TLS and mutual TLS |
 
 The query length limit (300) is fixed.
@@ -167,6 +168,14 @@ uvicorn does not give the app the peer certificate. `citesearch.mtls` runs `uvic
 A second SAN set (for a future ingest route) would add a path-to-SAN-set map in that protocol. It is not built.
 
 Tests run a real TLS handshake on 127.0.0.1 with throwaway certificates: an allowed SAN gets 200, another SAN or none gets 403, and no certificate is reset at the handshake.
+
+## Warm-up
+
+At startup, after the app is up, one retrieval runs in the background with the query `warm-up`, `k=1`, no labels and graph search off. It sees no documents, so it loads the embedder and touches the index without any rerank scoring. The server takes requests meanwhile, and `/readyz` returns 503 until the retrieval ends.
+
+A failure is logged as a warning and ends the warm-up the same way as a success. It never stops the server from starting. `GROUND_WARMUP=false` skips it.
+
+Tests replace the retriever with a fake. The real models were not loaded to check this.
 
 ## Logging
 
