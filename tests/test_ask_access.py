@@ -9,6 +9,9 @@ from citesearch.deps import get_answerer
 from tests.test_cli import make_settings
 
 
+pytestmark = pytest.mark.usefixtures("open_roles")
+
+
 def _capture_api(dependency_overrides):
     captured = {}
 

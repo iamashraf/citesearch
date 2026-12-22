@@ -17,6 +17,7 @@ from citesearch.llm import LLMUnavailableError
 from citesearch.queue import close_publisher
 from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
 from citesearch.routes import ask, ground, health, ingest
+from citesearch.security import assert_distinct_tokens
 from citesearch.seed import seed_if_needed
 from citesearch.tracing import configure_logging, configure_metrics, configure_tracing
 
@@ -36,6 +37,7 @@ def _configure_package_logger() -> None:
 def _lifespan(settings: Settings):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        assert_distinct_tokens(settings)
         configure_tracing("citesearch-app", settings)
         configure_logging("citesearch-app", settings)
         configure_metrics("citesearch-app", settings)

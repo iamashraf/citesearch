@@ -28,6 +28,15 @@ def dependency_overrides():
     app.dependency_overrides.clear()
 
 
+@pytest.fixture
+def open_roles(dependency_overrides):
+    """Skips the bearer check on the app routes, for tests about what those routes do."""
+    from citesearch.security import Role, require
+
+    for role in (Role.API, Role.WRITE):
+        dependency_overrides[require(role)] = lambda: None
+
+
 class FakeCache:
     def __init__(self):
         self.store = {}

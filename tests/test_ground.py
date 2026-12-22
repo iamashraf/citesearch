@@ -368,7 +368,7 @@ def test_malformed_json_is_422(client, fake_retrieve):
     assert error_body(response) == {"error": "invalid", "field": "body"}
 
 
-def test_other_routes_keep_the_default_422_shape(client):
+def test_other_routes_keep_the_default_422_shape(client, open_roles):
     response = client.post("/v1/ask", json={"query": ""})
 
     assert response.status_code == 422

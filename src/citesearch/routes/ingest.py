@@ -10,6 +10,7 @@ from citesearch.deps import get_job_store, get_publisher, get_source_validator
 from citesearch.enqueue import Publisher, enqueue_job
 from citesearch.jobs import JobStore
 from citesearch.queue import QueuePublishError
+from citesearch.security import Role, require
 
 router = APIRouter()
 
@@ -49,7 +50,7 @@ async def _accept(store: JobStore, publish: Publisher, settings: Settings, kind:
     return JobAcceptedResponse(job_id=job_id, status="queued")
 
 
-@router.post("/v1/ingest", status_code=202)
+@router.post("/v1/ingest", status_code=202, dependencies=[Depends(require(Role.WRITE))])
 async def ingest(
     request: IngestRequest,
     settings: Settings = Depends(get_settings),
@@ -61,7 +62,7 @@ async def ingest(
     return await _accept(store, publish, settings, "ingest", request.source)
 
 
-@router.post("/v1/index", status_code=202)
+@router.post("/v1/index", status_code=202, dependencies=[Depends(require(Role.WRITE))])
 async def index(
     settings: Settings = Depends(get_settings),
     store: JobStore = Depends(get_job_store),
@@ -71,12 +72,12 @@ async def index(
     return await _accept(store, publish, settings, "index", None)
 
 
-@router.get("/v1/jobs")
+@router.get("/v1/jobs", dependencies=[Depends(require(Role.API))])
 async def get_jobs(limit: int = Query(default=50, ge=1, le=200), store: JobStore = Depends(get_job_store)) -> JobListResponse:
     return JobListResponse(jobs=[JobListItem(**job) for job in await store.list(limit)])
 
 
-@router.get("/v1/jobs/{job_id}")
+@router.get("/v1/jobs/{job_id}", dependencies=[Depends(require(Role.API))])
 async def get_job_status(job_id: str, store: JobStore = Depends(get_job_store)) -> JobStatusResponse:
     try:
         job_id = str(uuid.UUID(job_id))

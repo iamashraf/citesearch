@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from citesearch.answer import AnswerResult
@@ -7,6 +8,9 @@ from citesearch.deps import get_answerer, get_evaluator
 from citesearch.evaluate import EvalResult, JudgeScore
 from citesearch.llm import LLMUnavailableError, OllamaUnavailableError
 from citesearch.router import Turn
+
+
+pytestmark = pytest.mark.usefixtures("open_roles")
 
 
 def make_settings() -> Settings:

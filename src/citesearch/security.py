@@ -16,6 +16,8 @@ class Role(Enum):
     """Each member needs a `<value>_token_file` setting."""
 
     GROUND = "ground"
+    API = "api"
+    WRITE = "write"
 
 
 class TokenSource:
@@ -34,6 +36,18 @@ class TokenSource:
 
 def token_source(settings: Settings, role: Role) -> TokenSource:
     return TokenSource(getattr(settings, f"{role.value}_token_file"))
+
+
+def assert_distinct_tokens(settings: Settings) -> None:
+    """Refuses to start when two configured roles share a secret, since either would then open both."""
+    holders: dict[bytes, Role] = {}
+    for role in Role:
+        token = token_source(settings, role).read()
+        if token is None:
+            continue
+        if token in holders:
+            raise ValueError(f"{holders[token].name} and {role.name} token files hold the same secret")
+        holders[token] = role
 
 
 @cache

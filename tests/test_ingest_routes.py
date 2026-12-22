@@ -11,6 +11,9 @@ from citesearch.jobs import JobStoreError
 from citesearch.queue import QueuePublishError
 
 
+pytestmark = pytest.mark.usefixtures("open_roles")
+
+
 class FakeStore:
     def __init__(self):
         self.created, self.updated, self.looked_up, self.listed = [], [], [], []

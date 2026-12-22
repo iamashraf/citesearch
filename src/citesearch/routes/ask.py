@@ -12,12 +12,13 @@ from citesearch.config import Settings, get_settings
 from citesearch.deps import Answerer, Evaluator, get_answerer, get_evaluator
 from citesearch.evaluate import summarize
 from citesearch.router import Turn
+from citesearch.security import Role, require
 
 GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
 MAX_QUERY_CHARS = 4000  # same bound as a history turn
 MAX_K = 50  # the retrieval candidate pool's default size
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require(Role.API))])
 
 
 class AskRequest(BaseModel):

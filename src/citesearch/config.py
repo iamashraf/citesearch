@@ -91,6 +91,8 @@ class Settings(BaseSettings):
     global_search_top_communities: int = Field(default=3, ge=1)
 
     ground_token_file: Path | None = None  # bearer token for /v1/ground and /v1/capabilities; unset = those routes refuse every call
+    api_token_file: Path | None = None  # bearer token for /v1/ask, /v1/evaluate and /v1/jobs; unset = those routes refuse every call
+    write_token_file: Path | None = None  # bearer token for /v1/ingest and /v1/index; unset = those routes refuse every call
     ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists
     ground_default_items: int = Field(default=3, ge=1)
     ground_max_items: int = Field(default=10, ge=1)
