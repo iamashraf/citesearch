@@ -7,9 +7,11 @@ from datetime import UTC, datetime
 
 from citesearch.config import Settings
 from citesearch.documents_record import DocumentRecord, check_id
+from citesearch.documents_rows import row_documents
 from citesearch.documents_texts import tidy_on_commit, write_text
 from citesearch.documents_view import describe, document_state
 from citesearch.errors_http import HttpError
+from citesearch.index import embedding_model_name
 from citesearch.index_state import Busy, Draft, StateStore, get_store
 
 
@@ -17,6 +19,7 @@ from citesearch.index_state import Busy, Draft, StateStore, get_store
 class Accepted:
     status: int
     state: dict
+    created: bool = True  # False for an exact repeat: no new work was stored
 
 
 def _utc_now() -> datetime:
@@ -29,11 +32,17 @@ class DocumentStore:
         self._state = state or get_store(settings.index_dir)
         self._clock = clock
 
+    def _snapshot(self):
+        """The state file always exists once the app has started; before that the API is not ready."""
+        if (snapshot := self._state.snapshot()) is None:
+            raise HttpError(503, "unavailable")
+        return snapshot
+
     def index_version(self) -> str:
-        return self._state.snapshot().index_version
+        return self._snapshot().index_version
 
     def get(self, document_id: str) -> dict | None:
-        snapshot = self._state.snapshot()
+        snapshot = self._snapshot()
         entry = snapshot.documents.get(document_id)
         return document_state(document_id, entry, snapshot.index_version) if entry else None
 
@@ -46,8 +55,9 @@ class DocumentStore:
             raise HttpError(503, "busy") from None
         return accepted
 
-    def _accept(self, draft: Draft, record: DocumentRecord) -> Accepted:
-        entry = draft.documents.get(record.id, {})
+    def _decide(self, documents: dict, record: DocumentRecord, index_version: str) -> Accepted | None:
+        """The checks against the newest accepted revision. An exact repeat is answered here; None means the revision is new and should be stored."""
+        entry = documents.get(record.id, {})
         if "tombstone" in entry:
             raise HttpError(409, "withdrawn")
         live, pending = entry.get("live"), entry.get("pending")
@@ -57,9 +67,27 @@ class DocumentStore:
             if record.revision == head["revision"]:
                 if record.record_sha256 != head["record_sha256"]:
                     raise HttpError(409, "revision_conflict")
-                return Accepted(202 if pending else 200, document_state(record.id, entry, draft.index_version))
-        elif sum(1 for other in draft.documents.values() if other.get("live") or other.get("pending")) >= self._settings.max_documents:
+                return Accepted(202 if pending else 200, document_state(record.id, entry, index_version), created=False)
+        elif sum(1 for other in documents.values() if other.get("live") or other.get("pending")) >= self._settings.max_documents:
             raise HttpError(413, "too_large", field="documents")
+        return None
+
+    def dry_run(self, record: DocumentRecord) -> dict:
+        """Every check a PUT would meet, and a scratch chunking. Nothing is stored and nothing is embedded."""
+        snapshot = self._snapshot()
+        self._decide(snapshot.documents, record, snapshot.index_version)
+        try:
+            row_documents(record, "dry-run", embedding_model_name(self._settings))
+        except Exception:
+            raise HttpError(422, "invalid", field="text") from None
+        return {
+            "valid": True, "id": record.id, "revision": record.revision, "record_sha256": record.record_sha256,
+            "content_sha256": record.content_sha256, "index_version": snapshot.index_version,
+        }  # fmt: skip
+
+    def _accept(self, draft: Draft, record: DocumentRecord) -> Accepted:
+        if repeat := self._decide(draft.documents, record, draft.index_version):
+            return repeat
         now = self._clock()
         token = uuid.uuid4().hex
         write_text(self._settings.index_dir, record.id, token, record.text)

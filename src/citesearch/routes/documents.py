@@ -1,13 +1,99 @@
-"""HTTP face of the optional write path: /v1/documents. Mounted only when DOCUMENTS_TOKEN_FILE is set."""
+"""HTTP face of the optional write path: PUT, DELETE and GET on /v1/documents/{id}. Mounted only when DOCUMENTS_TOKEN_FILE is set."""
 
-from fastapi import APIRouter, Depends
+import asyncio
+import logging
 
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+
+from citesearch.config import Settings, get_settings
+from citesearch.documents_record import DocumentPut, build_record, max_ingest_body_bytes
+from citesearch.documents_store import DocumentStore
+from citesearch.documents_view import POLL_AFTER_MS
 from citesearch.errors_http import HttpError
+from citesearch.request_body import read_capped, require_json
+from citesearch.routes.logged import LoggedRoute, trace_id
 from citesearch.security import Role, require
 
-router = APIRouter(dependencies=[Depends(require(Role.DOCUMENTS))])
+logger = logging.getLogger(__name__)
+
+router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.DOCUMENTS))])
+
+
+def get_document_store(settings: Settings = Depends(get_settings)) -> DocumentStore:
+    return DocumentStore(settings)
+
+
+def _wake(http_request: Request) -> None:
+    if runner := getattr(http_request.app.state, "documents_runner", None):
+        runner.wake()
+
+
+def _audit(http_request: Request, op: str, document_id: str, revision: object, content_sha256: str, before: str, after: str, result: str) -> None:
+    """One line per write: ids, counts, hashes and codes. Never text, title or label values."""
+    logger.info(
+        "document.write op=%s id=%s revision=%s content_sha256=%s version_before=%s version_after=%s result=%s trace=%s",
+        op, document_id, revision, content_sha256[:12] or "-", before, after, result, trace_id(http_request) or "-",
+    )  # fmt: skip
+
+
+def _parse(raw: bytes) -> DocumentPut:
+    try:
+        return DocumentPut.model_validate_json(raw)
+    except ValidationError as error:
+        loc = error.errors()[0]["loc"]
+        raise HttpError(422, "invalid", field=".".join(map(str, loc)) or "body") from None
+
+
+@router.put("/v1/documents/{document_id}")
+async def put_document(
+    document_id: str,
+    http_request: Request,
+    dry_run: bool = False,
+    settings: Settings = Depends(get_settings),
+    store: DocumentStore = Depends(get_document_store),
+) -> JSONResponse:
+    before, claimed = store.index_version(), ""
+    try:
+        require_json(http_request)
+        put = _parse(await read_capped(http_request, max_ingest_body_bytes(settings)))
+        claimed = put.content_sha256
+        record = build_record(document_id, put, settings)
+        if dry_run:
+            return JSONResponse(await asyncio.to_thread(store.dry_run, record))
+        accepted = await asyncio.to_thread(store.accept, record)
+    except HttpError as error:
+        if not dry_run:
+            _audit(http_request, "put", document_id, "-", claimed, before, store.index_version(), error.error)
+        raise
+    result = ("accepted" if accepted.created else "repeat") if accepted.status == 202 else "noop"
+    _audit(http_request, "put", document_id, record.revision, record.content_sha256, before, store.index_version(), result)
+    if accepted.status == 202:
+        _wake(http_request)
+        return JSONResponse(accepted.state, 202, headers={"Retry-After": str(POLL_AFTER_MS // 1000)})
+    return JSONResponse(accepted.state)
+
+
+@router.delete("/v1/documents/{document_id}")
+async def withdraw_document(
+    document_id: str, http_request: Request, reason: str = "withdrawn", store: DocumentStore = Depends(get_document_store)
+) -> JSONResponse:
+    before = store.index_version()
+    try:
+        if reason not in ("withdrawn", "unrouted"):
+            raise HttpError(422, "invalid", field="reason")
+        view = await asyncio.to_thread(store.withdraw, document_id, reason)
+    except HttpError as error:
+        _audit(http_request, "delete", document_id, "-", "", before, store.index_version(), error.error)
+        raise
+    _audit(http_request, "delete", document_id, view["revision"], "", before, store.index_version(), view["state"])
+    _wake(http_request)  # the rows of the withdrawn revision are removed in the background
+    return JSONResponse(view)
 
 
 @router.get("/v1/documents/{document_id}")
-def get_document(document_id: str) -> None:
-    raise HttpError(404, "not_found")
+async def get_document(document_id: str, store: DocumentStore = Depends(get_document_store)) -> JSONResponse:
+    if (view := await asyncio.to_thread(store.get, document_id)) is None:
+        raise HttpError(404, "not_found")
+    return JSONResponse(view)

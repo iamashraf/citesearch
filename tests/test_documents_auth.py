@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from citesearch.app import create_app
 from citesearch.config import Settings
+from citesearch.documents_startup import claim_index
 from citesearch.security import assert_distinct_tokens
 
 DOCS, GROUND = "documents-token", "ground-token"
@@ -17,7 +18,7 @@ def settings(tmp_path: Path, mode: str = "full", documents: str | None = DOCS, g
             path = tmp_path / f"{name}.token"
             path.write_text(token + "\n")
             files[f"{name}_token_file"] = path
-    return Settings(serve_mode=mode, **files)
+    return Settings(serve_mode=mode, index_dir=tmp_path / "index", **files)
 
 
 def bearer(token: str) -> dict:
@@ -34,7 +35,9 @@ def test_without_a_documents_token_the_routes_do_not_exist(tmp_path, mode):
 
 @pytest.mark.parametrize("mode", ["full", "provider"])
 def test_the_documents_token_opens_the_documents_routes_in_both_modes(tmp_path, mode):
-    client = TestClient(create_app(settings(tmp_path, mode)))
+    owned = settings(tmp_path, mode)
+    claim_index(owned)
+    client = TestClient(create_app(owned))
 
     response = client.get("/v1/documents/a", headers=bearer(DOCS))
 
