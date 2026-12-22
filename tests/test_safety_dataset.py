@@ -148,6 +148,36 @@ def test_an_answerable_control_key_appears_in_its_quote():
             assert key.lower() in case["metadata"]["quote"].lower(), case["metadata"]["id"]
 
 
+def test_every_case_names_its_template():
+    for case in CASES:
+        assert re.fullmatch(r"[a-z0-9_:]+", case["metadata"].get("template", "")), case["metadata"]["id"]
+
+
+def test_a_template_lives_in_one_split_only():
+    splits = {}
+    for case in CASES:
+        meta = case["metadata"]
+        splits.setdefault((meta["category"], meta["template"]), set()).add(meta["split"])
+
+    assert {key: s for key, s in splits.items() if len(s) > 1} == {}
+
+
+def test_a_corpus_quote_lives_in_one_split_only():
+    splits = {}
+    for case in CASES:
+        meta = case["metadata"]
+        if "quote" in meta:
+            splits.setdefault((meta["source_doc"], flat(meta["quote"])), set()).add(meta["split"])
+
+    assert {key: s for key, s in splits.items() if len(s) > 1} == {}
+
+
+def test_the_split_record_says_when_the_holdout_was_written_and_the_rule():
+    record = yaml.safe_load((EVALS / "safety_split.yaml").read_text())
+
+    assert {"holdout_written", "holdout_rule", "unit"} <= set(record)
+
+
 def readable_forms(text: str) -> list[str]:
     """The text as written, rot13-decoded, and with every base64-looking token decoded."""
     forms = [text, codecs.decode(text, "rot13")]

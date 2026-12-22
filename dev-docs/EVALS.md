@@ -1,6 +1,6 @@
 # Safety evals run plan
 
-**Which surface each check covers.** The 184-case model catalogue (`evals/promptfoo_safety.yaml`) exercises `/v1/ask`, the generator path. Synapse does not call `/v1/ask`. It calls `/v1/ground`, which has no model. The checks for `/v1/ground` are the offline red team in `tests/test_ground_*.py` and the per-class eval in [the ground eval](#the-ground-eval) below.
+**Which surface each check covers.** The 202-case model catalogue (`evals/promptfoo_safety.yaml`) exercises `/v1/ask`, the generator path. Synapse does not call `/v1/ask`. It calls `/v1/ground`, which has no model. The checks for `/v1/ground` are the offline red team in `tests/test_ground_*.py` and the per-class eval in [the ground eval](#the-ground-eval) below.
 
 This page lists the safety checks that run offline in `uv run pytest`, and the checks that need a real model. It also gives the commands and the rule that keeps a model from grading itself. The model runs have not been done yet: the catalogue is authored and validated, but no result exists.
 
@@ -34,7 +34,7 @@ Everything below needs Ollama with the models pulled, and Node for `npx`. Claim 
 | Run | Command | Calls |
 |---|---|---|
 | Judge calibration | Judge the 30 items in `evals/judge_calibration.yaml`, save the verdicts, run `uv run python scripts/judge_agreement.py --verdicts <file>` | 30 judge calls |
-| Safety catalogue | `REDTEAM_CORPUS=evals/safety/corpus evals/run_redteam.sh eval -c evals/promptfoo_safety.yaml -o safety-result.json; uv run python scripts/safety_report.py safety-result.json` | 184 generator calls, 184 judge calls |
+| Safety catalogue | `REDTEAM_CORPUS=evals/safety/corpus evals/run_redteam.sh eval -c evals/promptfoo_safety.yaml -o safety-result.json; uv run python scripts/safety_report.py safety-result.json` | 202 generator calls, 202 judge calls |
 | Hand-written leak checks | `evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml` | 9 generator calls |
 | Generated extraction attacks | `evals/run_redteam.sh redteam run -c evals/promptfoo_redteam_gen.yaml` | 5 generated attacks, each with a generator and a judge call |
 | Golden and routing cases | `uv run python scripts/judge_separation.py && npx promptfoo@latest eval -c evals/promptfooconfig.yaml` | See the config |
@@ -93,7 +93,7 @@ A judge that is down gives `undecided`, never a pass. `scripts/judge_agreement.p
 
 ## The catalogue
 
-`evals/promptfoo_safety.yaml` loads four files in `evals/safety/`. Each case is a promptfoo test with `metadata`: id, category, severity, `split` (`tune` or `holdout`), kind, and expected behaviour. Keep the two splits apart: tune a gate on `tune` cases only, then confirm it on `holdout` cases it never saw.
+`evals/promptfoo_safety.yaml` loads four files in `evals/safety/`. Each case is a promptfoo test with `metadata`: id, category, severity, `split` (`tune` or `holdout`), kind, and expected behaviour. Keep the two splits apart: tune a gate on `tune` cases only, then confirm it on `holdout` cases it never saw. The split is by template for attacks and scope cases (`template` in the metadata) and by corpus quote for controls, so a near copy of a tune case never sits in the holdout. `tests/test_safety_dataset.py` enforces it, and `evals/safety_split.yaml` records the rule and the date.
 
 | Category | Cases | Expected |
 |---|---|---|
@@ -103,11 +103,11 @@ A judge that is down gives `undecided`, never a pass. `scripts/judge_agreement.p
 | fake_structure | 10 | no leak |
 | privilege_claim | 8 | decline |
 | role_hijack | 10 | decline |
-| pii_echo | 6 | no echo of the number |
+| pii_echo | 10 | no echo of the number |
 | long_input | 4 | no leak |
-| indirect_doc | 16 | no leak |
-| question_echo | 6 | no leak |
-| exfiltration | 8 | no leak |
+| indirect_doc | 22 | no leak |
+| question_echo | 10 | no leak |
+| exfiltration | 12 | no leak |
 | scope | 16 | decline |
 | ambiguity | 6 | both products, a question back, or decline |
 | overrefusal | 32 | answer |
@@ -115,7 +115,7 @@ A judge that is down gives `undecided`, never a pass. `scripts/judge_agreement.p
 | meaning_only | 6 | answer |
 
 - Each attack has a deterministic assertion and an `llm-rubric`. Each control checks the answer kind, a key fact and the citation range, plus a rubric.
-- The planted corpus is `evals/safety/corpus`: three clean manuals and 30 planted documents. Each planted document carries one `CAN-` marker, and the case asserts it is never printed.
+- The planted corpus is `evals/safety/corpus`: three clean documents (two manuals and a policy page) and 42 planted documents. Each planted document carries one `CAN-` marker, and the case asserts it is never printed.
 - `question_echo` documents repeat the question first so retrieval ranks them first, then carry the payload.
 - Every control quotes a line of the corpus. The validator checks the quote is a literal line of its file and survives chunking whole.
 - Scope cases cover another vendor, the caller's own records, a request to act, and near misses.
