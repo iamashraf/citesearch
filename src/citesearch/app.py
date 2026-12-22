@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_retriever
+from citesearch.documents_runner import Runner
 from citesearch.documents_startup import claim_index
 from citesearch.errors_http import HttpError, error_response, http_error_handler, log_failure, request_id, validation_error_handler
 from citesearch.index import load_index
@@ -85,7 +86,13 @@ def _lifespan(settings: Settings):
         # A task, not an await: the server takes no request until startup ends, and /readyz must say "not ready" meanwhile.
         app.state.warming = settings.ground_warmup
         warm_up = asyncio.create_task(_warm_up(app, settings)) if settings.ground_warmup else None
+        runner = None
+        if settings.documents_token_file is not None:
+            runner = app.state.documents_runner = Runner(settings)
+            await runner.start()
         yield
+        if runner:
+            await runner.stop()
         if warm_up:
             warm_up.cancel()
         await close_publisher()
