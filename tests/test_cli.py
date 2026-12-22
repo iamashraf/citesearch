@@ -433,11 +433,11 @@ def test_serve_uses_the_configured_api_host(monkeypatch):
     assert captured["host"] == "192.0.2.1"
 
 
-def _serve_kwargs(monkeypatch, *argv):
+def _serve_kwargs(monkeypatch, *argv, **settings):
     captured = {}
     monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: captured.update(kwargs))
     args = build_parser().parse_args(["serve", *argv])
-    args.func(args, make_settings())
+    args.func(args, make_settings(**settings))
     return captured
 
 
@@ -468,6 +468,37 @@ def test_serve_client_ca_requires_a_client_certificate(monkeypatch):
     [["--tls-cert", "s.pem"], ["--tls-key", "s.key"], ["--tls-client-ca", "ca.pem"], ["--tls-key", "s.key", "--tls-client-ca", "ca.pem"]],
 )
 def test_serve_refuses_a_partial_tls_setup_instead_of_starting_without_it(monkeypatch, argv):
+    monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: pytest.fail("must not start"))
+    args = build_parser().parse_args(["serve", *argv])
+
+    with pytest.raises(SystemExit):
+        args.func(args, make_settings())
+
+
+MTLS = ["--tls-cert", "s.pem", "--tls-key", "s.key", "--tls-client-ca", "ca.pem"]
+
+
+def test_serve_without_a_san_flag_keeps_the_stock_protocol(monkeypatch):
+    assert "http" not in _serve_kwargs(monkeypatch, *MTLS)
+
+
+def test_serve_san_flags_and_the_setting_share_one_allowed_set(monkeypatch):
+    captured = _serve_kwargs(
+        monkeypatch, *MTLS, "--tls-client-san", "spiffe://a/x", "--tls-client-san", "spiffe://a/y", tls_client_san=" spiffe://a/z, ,spiffe://a/x"
+    )
+
+    assert captured["http"].__name__ == "SanProtocol"
+    assert captured["http"].allowed == {"spiffe://a/x", "spiffe://a/y", "spiffe://a/z"}
+
+
+def test_serve_san_from_the_setting_alone_turns_the_check_on(monkeypatch):
+    captured = _serve_kwargs(monkeypatch, *MTLS, tls_client_san="spiffe://a/x")
+
+    assert captured["http"].allowed == {"spiffe://a/x"}
+
+
+@pytest.mark.parametrize("argv", [["--tls-client-san", "spiffe://a/x"], ["--tls-cert", "s.pem", "--tls-key", "s.key", "--tls-client-san", "spiffe://a/x"]])
+def test_serve_refuses_a_san_without_mutual_tls_because_there_would_be_no_verified_certificate(monkeypatch, argv):
     monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: pytest.fail("must not start"))
     args = build_parser().parse_args(["serve", *argv])
 

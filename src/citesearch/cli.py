@@ -15,6 +15,7 @@ from citesearch.index import build_index, prune_missing_docs_sources
 from citesearch.ingest import dispatch, dispatch_all_under_docs_dir
 from citesearch.retrieval_eval import retrieval_metrics, retrieval_report, run_retrieval_eval
 from citesearch.routing_eval import routing_report, run_routing_eval
+from citesearch.mtls import san_protocol
 from citesearch.security import Role
 from citesearch.token_files import check_token_files, token_paths, write_token_files
 
@@ -114,22 +115,27 @@ def _eval_retrieval(args: argparse.Namespace, settings) -> None:
         sys.exit(1)
 
 
-def _tls_options(args: argparse.Namespace) -> dict:
-    """uvicorn TLS kwargs; a client CA makes a client certificate mandatory (mutual TLS). A partial setup exits instead of serving plain."""
+def _tls_options(args: argparse.Namespace, settings) -> dict:
+    """uvicorn TLS kwargs; a client CA makes a client certificate mandatory (mutual TLS), and allowed URI SANs add a per-connection check. A partial setup exits instead of serving plain."""
+    sans = {*(args.tls_client_san or []), *(san.strip() for san in settings.tls_client_san.split(",") if san.strip())}
     if not (args.tls_cert and args.tls_key):
-        if args.tls_cert or args.tls_key or args.tls_client_ca:
+        if args.tls_cert or args.tls_key or args.tls_client_ca or sans:
             sys.exit("--tls-cert and --tls-key are required together, and before --tls-client-ca")
         return {}
+    if sans and not args.tls_client_ca:
+        sys.exit("--tls-client-san needs --tls-client-ca: without it there is no verified client certificate to check")
     options = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
     if args.tls_client_ca:
         options |= {"ssl_ca_certs": args.tls_client_ca, "ssl_cert_reqs": ssl.CERT_REQUIRED}
+    if sans:
+        options["http"] = san_protocol(sans)
     return options
 
 
 def _serve(args: argparse.Namespace, settings) -> None:
     from citesearch.api import app  # lazy: building the app reads the environment, which other commands need not
 
-    uvicorn.run(app, host=settings.api_host, port=8000, log_level="info", **_tls_options(args))
+    uvicorn.run(app, host=settings.api_host, port=8000, log_level="info", **_tls_options(args, settings))
 
 
 def _auth_init(args: argparse.Namespace, settings) -> None:
@@ -226,6 +232,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument("--tls-cert", help="server certificate (PEM); serves HTTPS")
     serve_parser.add_argument("--tls-key", help="server private key (PEM)")
     serve_parser.add_argument("--tls-client-ca", help="CA (PEM) that client certificates must chain to; turns on mutual TLS")
+    serve_parser.add_argument("--tls-client-san", action="append", help="URI SAN a client certificate must carry (repeatable, or TLS_CLIENT_SAN, comma-separated); needs --tls-client-ca")
     serve_parser.set_defaults(func=_serve)
 
     auth_parser = subparsers.add_parser("auth", help="Manage the bearer tokens the HTTP API checks")

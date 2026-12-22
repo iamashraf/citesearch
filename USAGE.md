@@ -192,6 +192,11 @@ Set `SERVE_MODE=provider` to mount only `/v1/ground`, `/v1/capabilities`,
 `/healthz` and `/readyz`. Everything else, including `/health`, `/ready`,
 `/docs` and `/openapi.json`, returns 404. The default is `full`.
 
+To limit which clients may call, serve with mutual TLS and name the allowed
+URI SANs: `citesearch serve --tls-cert s.pem --tls-key s.key --tls-client-ca ca.pem --tls-client-san spiffe://synapse.internal/knowledge`.
+`--tls-client-san` can repeat, and `TLS_CLIENT_SAN` takes a comma-separated list.
+Any other certificate gets 403 `forbidden`, on every route including `/healthz`.
+
 ## Enable Graph RAG
 
 Graph RAG is off by default, and the `neo4j` service does not start with the

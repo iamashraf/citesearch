@@ -112,6 +112,7 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
+| `TLS_CLIENT_SAN` | empty | Comma-separated URI SANs a client certificate may carry. See TLS and mutual TLS |
 
 The query length limit (300) is fixed.
 
@@ -151,10 +152,21 @@ curl -H "Authorization: Bearer $(cat secrets/app/ground.token)" -H "Content-Type
 | --- | --- |
 | `--tls-cert`, `--tls-key` | Serve HTTPS. Both are required together |
 | `--tls-client-ca` | Also require a client certificate signed by this CA |
+| `--tls-client-san` | URI SAN the client certificate must carry. Repeatable. Needs `--tls-client-ca` |
 
-`citesearch serve --tls-cert s.pem --tls-key s.key --tls-client-ca ca.pem`
+`citesearch serve --tls-cert s.pem --tls-key s.key --tls-client-ca ca.pem --tls-client-san spiffe://synapse.internal/knowledge`
 
-A partial set of flags exits with an error instead of serving plain HTTP. Keep the bearer token on as a second factor. Tests cover the flag wiring. A handshake with throwaway certificates was also checked by hand: a client with a certificate got a response, and one without was reset.
+A partial set of flags exits with an error instead of serving plain HTTP. Keep the bearer token on as a second factor.
+
+The setting `TLS_CLIENT_SAN` (comma-separated) adds to the flags. It also needs `--tls-client-ca`.
+
+With a SAN set, every request on a connection whose verified certificate has none of the allowed URI SANs gets 403 `{"error":"forbidden"}`. `/healthz` and `/readyz` are not exempt: the handshake already needs a client certificate, so a probe needs one anyway.
+
+uvicorn does not give the app the peer certificate. `citesearch.mtls` runs `uvicorn` with an HTTP protocol subclass that reads the certificate once per connection, after the handshake. This forces the h11 HTTP parser in place of httptools when a SAN is set.
+
+A second SAN set (for a future ingest route) would add a path-to-SAN-set map in that protocol. It is not built.
+
+Tests run a real TLS handshake on 127.0.0.1 with throwaway certificates: an allowed SAN gets 200, another SAN or none gets 403, and no certificate is reset at the handshake.
 
 ## Logging
 
