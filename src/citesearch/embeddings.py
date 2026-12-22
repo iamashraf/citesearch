@@ -9,7 +9,7 @@ from langchain_core.embeddings import Embeddings
 from sentence_transformers import SentenceTransformer
 
 from citesearch.config import Settings
-from citesearch.llm import OllamaUnavailableError
+from citesearch.llm import OLLAMA_KEEP_ALIVE, OllamaUnavailableError
 
 OLLAMA_EMBED_TIMEOUT_SECONDS = 30
 # embed_documents sends every text in the batch as one request, so a flat
@@ -39,7 +39,7 @@ class OllamaEmbeddings(Embeddings):
         return response.json()
 
     def embed_query(self, text: str) -> list[float]:
-        data = self._post("/api/embeddings", {"model": self.model, "prompt": text}, OLLAMA_EMBED_TIMEOUT_SECONDS)
+        data = self._post("/api/embeddings", {"model": self.model, "prompt": text, "keep_alive": OLLAMA_KEEP_ALIVE}, OLLAMA_EMBED_TIMEOUT_SECONDS)
         if "embedding" not in data:
             raise ValueError(f"Ollama embeddings response has no 'embedding' key: {str(data)[:200]}")
         return data["embedding"]
@@ -48,7 +48,7 @@ class OllamaEmbeddings(Embeddings):
         if not texts:
             return []
         timeout = OLLAMA_EMBED_BATCH_BASE_TIMEOUT_SECONDS + OLLAMA_EMBED_BATCH_PER_TEXT_TIMEOUT_SECONDS * len(texts)
-        data = self._post("/api/embed", {"model": self.model, "input": texts}, timeout)
+        data = self._post("/api/embed", {"model": self.model, "input": texts, "keep_alive": OLLAMA_KEEP_ALIVE}, timeout)
         if "embeddings" not in data:
             raise ValueError(f"Ollama embed response has no 'embeddings' key: {str(data)[:200]}")
         if len(data["embeddings"]) != len(texts):

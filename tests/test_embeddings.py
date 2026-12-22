@@ -4,7 +4,7 @@ import pytest
 import requests
 
 from citesearch.config import ProviderConfig, Settings
-from citesearch.llm import OllamaUnavailableError
+from citesearch.llm import OLLAMA_KEEP_ALIVE, OllamaUnavailableError
 from citesearch.embeddings import (
     OLLAMA_EMBED_BATCH_BASE_TIMEOUT_SECONDS,
     OLLAMA_EMBED_BATCH_PER_TEXT_TIMEOUT_SECONDS,
@@ -64,7 +64,7 @@ def test_ollama_embeddings_embed_query_calls_api(monkeypatch):
     emb = OllamaEmbeddings(model="nomic-embed-text", base_url="http://localhost:11434")
     assert emb.embed_query("hello") == [0.1, 0.2]
     assert captured["url"] == "http://localhost:11434/api/embeddings"
-    assert captured["json"] == {"model": "nomic-embed-text", "prompt": "hello"}
+    assert captured["json"] == {"model": "nomic-embed-text", "prompt": "hello", "keep_alive": OLLAMA_KEEP_ALIVE}
 
 
 def test_ollama_embeddings_embed_documents_calls_api_once_with_all_texts(monkeypatch):
@@ -80,7 +80,7 @@ def test_ollama_embeddings_embed_documents_calls_api_once_with_all_texts(monkeyp
     emb = OllamaEmbeddings(model="nomic-embed-text", base_url="http://localhost:11434")
     assert emb.embed_documents(["a", "b"]) == [[1.0], [2.0]]
     assert captured["url"] == "http://localhost:11434/api/embed"
-    assert captured["json"] == {"model": "nomic-embed-text", "input": ["a", "b"]}
+    assert captured["json"] == {"model": "nomic-embed-text", "input": ["a", "b"], "keep_alive": OLLAMA_KEEP_ALIVE}
 
 
 def test_ollama_embeddings_embed_documents_of_empty_list_skips_the_request(monkeypatch):
