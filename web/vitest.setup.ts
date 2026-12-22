@@ -1,9 +1,9 @@
 import { cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach } from "vitest";
+import { afterAll, afterEach } from "vitest";
 
 // The proxy routes refuse to call the backend without a token file; give every test one.
 const tokenDir = mkdtempSync(join(tmpdir(), "citesearch-web-tokens-"));
@@ -14,6 +14,10 @@ process.env.WRITE_TOKEN_FILE = join(tokenDir, "write");
 
 afterEach(() => {
   cleanup();
+});
+
+afterAll(() => {
+  rmSync(tokenDir, { recursive: true, force: true });
 });
 
 // jsdom doesn't implement scrollIntoView at all -- stub it globally so
