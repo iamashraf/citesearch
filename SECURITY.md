@@ -40,6 +40,25 @@ yet.
   applies out of the box. Use the Ollama setup in `.env.example` if it matters.
 - Model mistakes, such as a wrong or incomplete answer.
 
+## Web UI request guard
+
+The web server adds the API or WRITE token to each call it forwards. A page on
+another site could send the browser a form or `text/plain` POST to `/api/*` with
+no CORS preflight, and the web server would forward it with a token. `web/proxy.ts`
+runs before every `/api` route and answers `403 {"error":"forbidden"}` to any
+POST, PUT, PATCH or DELETE unless both hold:
+
+- The `Content-Type` is `application/json`. A charset is fine. The UI sends it on every POST.
+- `Sec-Fetch-Site` is `same-origin` or `none`. A client that sends no `Sec-Fetch-Site`
+  (curl, a server) passes when it sends no `Origin`, or an `Origin` whose host equals `Host`.
+
+Limits: this does not sign anyone in, because the UI has no login. Any process on
+the machine, and any local user who can reach port 3000, can still call the routes.
+It does not stop DNS rebinding: a rebound page is same-origin to itself and sends
+`Sec-Fetch-Site: same-origin`. Compose publishes the port on `127.0.0.1` only.
+Tested with unit tests of `proxy.ts` and the route handlers. Not tested in a
+browser or a built image.
+
 ## Security checks
 
 Run these before a release. Results are from 2026-12-22 on branch `decouple-http`.

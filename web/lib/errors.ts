@@ -6,6 +6,7 @@ const MESSAGES: Record<string, string> = {
   model_unavailable: "The language model is not available. The server log says why: a missing or rejected credential, a rate limit or an unreachable provider.",
   internal: "The citesearch backend hit an unexpected error. The server log has the details.",
   unsupported_media_type: "The request body must be JSON.",
+  forbidden: "The web server refused this request. Reload the page and try again.",
   queue_unavailable: "The ingestion queue is not available. Try again in a moment.",
   overloaded: "The backend is busy. Try again in a moment.",
   path_not_allowed: "That path is outside the folders citesearch may read.",

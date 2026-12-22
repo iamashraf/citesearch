@@ -39,6 +39,19 @@ describe("IngestPage", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/jobs/job-1");
   });
 
+  test("re-index posts with a JSON content type, which the web proxy requires on every POST", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ jobs: [] }))
+      .mockResolvedValueOnce(jsonResponse({ error: "queue_unavailable" }, 503));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<IngestPage />);
+    await userEvent.click(screen.getByRole("button", { name: /re-index everything/i }));
+
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/index", { method: "POST", headers: { "Content-Type": "application/json" } });
+  });
+
   test("shows a visible error when the initial ingest request fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ error: "Unsupported file type" }, 400)));
 

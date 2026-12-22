@@ -4,7 +4,7 @@ import { errorMessage, GENERIC_ERROR } from "../lib/errors";
 
 describe("errorMessage", () => {
   test("maps each known code to its own message", () => {
-    for (const code of ["unauthorized", "unavailable", "model_unavailable", "internal", "unsupported_media_type", "queue_unavailable", "overloaded", "path_not_allowed", "url_not_allowed", "unsupported_type", "not_found", "method_not_allowed"]) {
+    for (const code of ["unauthorized", "unavailable", "model_unavailable", "internal", "unsupported_media_type", "forbidden", "queue_unavailable", "overloaded", "path_not_allowed", "url_not_allowed", "unsupported_type", "not_found", "method_not_allowed"]) {
       const message = errorMessage({ error: code });
       expect(message).not.toBe(GENERIC_ERROR);
       expect(message).not.toContain(code);

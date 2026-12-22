@@ -127,7 +127,7 @@ export default function IngestPage() {
     setReindexLoading(true);
     setReindexStatus(null);
     try {
-      const res = await fetch("/api/index", { method: "POST" });
+      const res = await fetch("/api/index", { method: "POST", headers: { "Content-Type": "application/json" } });
       const data = await res.json();
       if (!res.ok) {
         setReindexStatus({ kind: "error", text: data.error });
