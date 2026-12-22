@@ -33,3 +33,6 @@ graphify-out/
 data/index-*/
 
 audit/
+
+# local session notes
+.vibe-wise/
