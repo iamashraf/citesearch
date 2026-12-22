@@ -29,5 +29,6 @@ data/documents/*
 
 graphify-out/
 .archify/
+data/index-*/
 
 audit/
