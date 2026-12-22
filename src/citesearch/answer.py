@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from pathlib import Path
 from typing import Literal
 
@@ -108,16 +109,18 @@ def parse_structured_answer(data: dict) -> StructuredAnswer:
         raise StructuredOutputError(f"Ollama's response didn't match the requested schema: {data!r}") from exc
 
 
-PROMPT_TAG_PATTERN = re.compile(r"<\s*/?\s*(?:documents|question|user_request)\b[^>]*>", re.IGNORECASE)
+PROMPT_TAG_PATTERN = re.compile(r"<\s*/?\s*(?:documents|question|user_request)\b[^>]*>?", re.IGNORECASE)  # the closing > is optional: a lenient reader accepts a tag without it
+LINE_BREAKS = re.compile("\r\n|[\r\x0b\x0c\x1c-\x1e\x85" + chr(0x2028) + chr(0x2029) + "]")
 
 
 CHUNK_HEADER_PATTERN = re.compile(r"^([ \t]*)\[(\s*\d+\s*\]\s*\(\s*source\s*:)", re.IGNORECASE | re.MULTILINE)
 
 
 def _neutralize_prompt_tags(text: str) -> str:
-    """Stops document text from closing the <documents> block, posing as instructions, or forging a "[n] (source:" chunk header."""
+    """Stops document text from closing the <documents> block, posing as instructions, or forging a "[n] (source:" chunk header. The text is NFKC-normalised and every line break becomes a newline."""
+    text = LINE_BREAKS.sub("\n", unicodedata.normalize("NFKC", text))  # fullwidth and no-break forms fold to the ASCII a reader sees
     text = CHUNK_HEADER_PATTERN.sub(r"\1\\[\2", text)
-    return PROMPT_TAG_PATTERN.sub(lambda match: f"&lt;{match.group(0)[1:-1]}&gt;", text)
+    return PROMPT_TAG_PATTERN.sub(lambda match: "&lt;" + match.group(0)[1:].replace(">", "&gt;"), text)
 
 
 def format_context(chunks: list[Document], docs_dir: Path | None = None) -> str:
