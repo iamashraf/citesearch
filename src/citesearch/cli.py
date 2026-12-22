@@ -15,7 +15,8 @@ from citesearch.index import build_index, prune_missing_docs_sources
 from citesearch.ingest import dispatch, dispatch_all_under_docs_dir
 from citesearch.retrieval_eval import retrieval_metrics, retrieval_report, run_retrieval_eval
 from citesearch.routing_eval import routing_report, run_routing_eval
-from citesearch.token_files import write_token_files
+from citesearch.security import Role
+from citesearch.token_files import check_token_files, token_paths, write_token_files
 
 GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
 SECRETS_DIR = Path("secrets")
@@ -142,6 +143,21 @@ def _auth_init(args: argparse.Namespace, settings) -> None:
         print(f"{role.value.upper()}_TOKEN_FILE={path}")
 
 
+def _auth_check(args: argparse.Namespace, settings) -> None:
+    if args.dir:
+        layout = token_paths(args.dir)
+        files = {f"{service}/{role.value}.token": path for service, paths in layout.items() for role, path in paths.items()}
+        copies = {f"web/{role.value}.token": f"app/{role.value}.token" for role in layout["web"]}
+    else:
+        roles = Role if settings.serve_mode == "full" else [Role.GROUND]
+        files = {f"{role.name}_TOKEN_FILE": getattr(settings, f"{role.value}_token_file") for role in roles}
+        copies = {}
+    lines, ok = check_token_files(files, copies)
+    print("\n".join(lines))
+    if not ok:
+        raise SystemExit(1)
+
+
 def _worker(args: argparse.Namespace, settings) -> None:
     import asyncio
 
@@ -213,12 +229,18 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.set_defaults(func=_serve)
 
     auth_parser = subparsers.add_parser("auth", help="Manage the bearer tokens the HTTP API checks")
-    auth_init_parser = auth_parser.add_subparsers(dest="auth_command", required=True).add_parser(
+    auth_commands = auth_parser.add_subparsers(dest="auth_command", required=True)
+    auth_init_parser = auth_commands.add_parser(
         "init", help="Write the token files for the app and web services and print the app's *_TOKEN_FILE settings"
     )
     auth_init_parser.add_argument("--dir", type=Path, default=SECRETS_DIR, help="where to write the token files")
     auth_init_parser.add_argument("--force", action="store_true", help="replace token files that already exist")
     auth_init_parser.set_defaults(func=_auth_init)
+    auth_check_parser = auth_commands.add_parser(
+        "check", help="Report whether each token file exists, can be read by this user, is not blank, and differs from the others"
+    )
+    auth_check_parser.add_argument("--dir", type=Path, help="a directory made by auth init; default: the *_TOKEN_FILE settings, as a container sees them")
+    auth_check_parser.set_defaults(func=_auth_check)
 
     worker_parser = subparsers.add_parser("worker", help="Run the async ingestion worker, consuming jobs from NATS")
     worker_parser.set_defaults(func=_worker)

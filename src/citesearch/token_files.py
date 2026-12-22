@@ -4,7 +4,7 @@ import os
 import secrets
 from pathlib import Path
 
-from citesearch.security import Role
+from citesearch.security import Role, read_token
 
 WEB_ROLES = (Role.API, Role.WRITE)
 
@@ -36,6 +36,29 @@ def write_token_files(directory: Path, force: bool) -> dict[Role, Path]:
             path.parent.mkdir(parents=True, exist_ok=True)
             _write_private(path, tokens[role])
     return layout["app"]
+
+
+def check_token_files(files: dict[str, Path | None], copies: dict[str, str] | None = None) -> tuple[list[str], bool]:
+    """One line per file, `<label>: ok` or what is wrong, then a line per shared secret or drifted copy. Never a token."""
+    copies = copies or {}
+    lines, tokens = [], {}
+    for label, path in files.items():
+        token, state = (None, "unset") if path is None else read_token(path)
+        lines.append(f"{label}: {state}")
+        if token is not None:
+            tokens[label] = token
+    problems = sum(not line.endswith(": ok") for line in lines)
+    independent = [label for label in tokens if label not in copies]
+    for i, first in enumerate(independent):
+        for second in independent[i + 1 :]:
+            if tokens[first] == tokens[second]:
+                lines.append(f"{first} and {second} hold the same secret")
+                problems += 1
+    for copy, original in copies.items():
+        if copy in tokens and original in tokens and tokens[copy] != tokens[original]:
+            lines.append(f"{copy} differs from {original}")
+            problems += 1
+    return lines, problems == 0
 
 
 def _write_private(path: Path, token: str) -> None:
