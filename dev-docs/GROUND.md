@@ -88,7 +88,7 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 | `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
 | `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
 
-`index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true), `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
+`index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true) and `include_superseded` becomes false: a superseded document is tombstoned and its text deleted, so a request with `include_superseded` still returns only current documents, `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
 
 ## The label rule
 

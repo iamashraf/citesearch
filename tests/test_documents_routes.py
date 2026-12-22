@@ -422,7 +422,7 @@ def test_capabilities_declare_contract_0_3_with_the_ingest_keys_when_the_token_i
     body = caps(settings)
 
     assert body["contract"] == "0.3"
-    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True}
+    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": False, "tags": False, "ingest": True, "ingest_async": True}
     assert body["limits"]["max_document_bytes"] == 65536
     assert body["limits"]["max_documents"] == 1000
     assert body["limits"]["max_ingest_body_bytes"] == 6 * 65536 + 16384
@@ -578,3 +578,17 @@ def test_a_newline_in_a_path_id_cannot_forge_a_second_audit_line(client, caplog)
     lines = [record.getMessage() for record in caplog.records if record.getMessage().startswith("document.write")]
     assert len(lines) == 1 and "\n" not in lines[0]
     assert " id=invalid " in lines[0] and "forged" not in lines[0]
+
+
+def test_a_superseded_document_is_gone_even_with_include_superseded_and_the_capability_says_so(client, settings):
+    put(client, "old-fees")
+    commit(settings)
+    put(client, "new-fees", supersedes=["old-fees"])
+    commit(settings)
+    ground = TestClient(client.app, headers={"Authorization": f"Bearer {GROUND}"})
+    body = {**BODY, "query": "late payment fee", "labels": ["public", "verified"], "max_items": 5, "include_superseded": True}
+
+    shown = {item["document_id"] for item in ground.post("/v1/ground", json=body).json()["evidence"]}
+
+    assert shown == {"new-fees"}
+    assert ground.get("/v1/capabilities").json()["supports"]["include_superseded"] is False

@@ -165,7 +165,7 @@ def _ingest_capabilities(settings: Settings) -> dict:
         return {}
     extra = {"ingest_labels": sorted(allowed)} if (allowed := allowed_labels(settings)) else {}
     return {
-        "supports": {"ingest": True, "ingest_async": True},
+        "supports": {"ingest": True, "ingest_async": True, "include_superseded": False},  # a superseded document is tombstoned and its text deleted, so there is nothing to return
         "limits": {
             "max_document_bytes": settings.max_document_bytes,
             "max_documents": settings.max_documents,
