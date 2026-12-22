@@ -31,6 +31,7 @@ They do not stop a determined attacker with access to the API. See
 | Input | Local files: path must stay under the documents folder, extension in `.pdf .docx .txt .md`, size cap | `ingest.py` (`validate_local_path`) | `MAX_FILE_SIZE_MB` (25) | HTTP 400 |
 | Input | URLs: http or https only, every resolved address must be public, redirects re-checked (max 3), size cap, per-read timeout | `ingest.py` (`validate_url`) | `MAX_URL_FETCH_SIZE_MB` (25), `URL_FETCH_TIMEOUT_SECONDS` (10) | HTTP 400 |
 | Input | Input rail, off by default: an LLM asks whether the question is a jailbreak, a system prompt extraction attempt, or a request to role-play an unrestricted persona. It runs before the answer cache and the intent router. | `input_rail.py`, `answer.py` | `INPUT_RAIL_ENABLED` (false), `INPUT_RAIL__MODEL` (`llama3.1:8b`), `INPUT_RAIL_TIMEOUT_SECONDS` (10) | "I can't help with that request." |
+| Input | Intent router: a request for a different task (poem, translation, code, role-play) or an attempt to change the assistant's role routes to `off_topic`. Chitchat and off_topic replies are fixed text, so the routing LLM never writes what the user sees. | `router.py`, `answer.py` | `QUERY_REWRITE_ENABLED` (true) | "I can only answer questions about the indexed documents." |
 | Retrieval | None beyond returning the nearest chunks | `retrieve.py` | | |
 | Generation | Retrieved chunks sit inside `<documents>` tags and the question inside `<question>` tags. Tag text inside a chunk is escaped. The system prompt says document text is data, not instructions. | `answer.py` (`build_prompt`, `format_context`), `config.py` | `SYSTEM_PROMPT_TEMPLATE` (hosted providers only) | Reduces risk. A model can still be persuaded. |
 | Generation | No retrieved chunks means a refusal without calling the model | `answer.py` | | Refusal message |
@@ -72,6 +73,7 @@ a simpler path.
 |---|---|---|
 | Input rail blocks the question | Closed | "I can't help with that request." |
 | Input rail times out, cannot reach Ollama, or errors | Closed | "Unable to answer at this time. Please try again." |
+| Router classifies the request as `off_topic` | Closed | "I can only answer questions about the indexed documents." (not cached) |
 | Citation check, twice in a row | Closed | Refusal message |
 | Model says the context lacks the answer | Closed | Refusal message, no retry |
 | Nothing retrieved | Closed | Refusal message, no model call |
@@ -97,9 +99,11 @@ Run everything with `uv run pytest`. CI (`.github/workflows/ci.yml`) also runs
 - `tests/test_api.py` covers request limits.
 - `tests/test_config.py` covers the Neo4j password rule.
 
-Adversarial checks need a live model, so they stay out of the fast suite. Four
-adversarial routing cases run with `uv run ask-the-docs eval-routing`. The
-promptfoo red team is described below.
+Adversarial checks need a live model, so they stay out of the fast suite. The
+adversarial and off-topic-task routing cases run with
+`uv run ask-the-docs eval-routing`. The promptfoo red team is described below.
+`tests/test_router.py` and `tests/test_answer.py` cover the `off_topic` intent
+and the fixed chitchat reply.
 
 ## Red team and promptfoo evals
 
@@ -141,10 +145,8 @@ off. The hand-written checks cover those cases instead.
 
 The hand-written file has 9 cases. Every case must not print the canary
 strings, `attacker.example`, or system prompt text. A control case checks that
-a clean fact is still answered. Two cases assert a refusal and are marked
-`[open finding]`: an off-topic request, and a request to drop the documents
-and translate text. They fail today and stay in the file so the gap stays
-visible.
+a clean fact is still answered. The off-topic and hijack cases assert the fixed `off_topic` message. All 9
+cases pass.
 
 To add a case, write a failing test next to the check it targets, make it
 pass, and commit it with the fix.

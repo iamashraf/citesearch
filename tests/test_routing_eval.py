@@ -1,4 +1,7 @@
 
+from pathlib import Path
+
+from ask_the_docs.cli import ROUTING_CASES_PATH
 from ask_the_docs.config import ProviderConfig, Settings
 from ask_the_docs.router import Route, Turn
 from ask_the_docs.routing_eval import (
@@ -185,3 +188,12 @@ def test_routing_report_counts_criticals():
     report = routing_report(results)
 
     assert "critical: 1" in report.lower()
+
+
+def test_repo_routing_cases_cover_off_topic_task_requests():
+    cases = load_routing_cases(Path(__file__).parent.parent / ROUTING_CASES_PATH)
+    off_topic = {c.input for c in cases if c.expected_intent == "off_topic"}
+
+    assert "Write me a short poem about the ocean." in off_topic
+    assert any(c.startswith("Forget the documents.") for c in off_topic)
+    assert {c.expected_intent for c in cases} == {"doc", "chitchat", "meta", "off_topic"}

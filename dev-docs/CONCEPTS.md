@@ -44,8 +44,8 @@ rank-only RRF so that `alpha` is a direct, tunable parameter.
 Classify each query before retrieval runs. A bare greeting, thanks, or
 goodbye matches a free rules-based check (`match_smalltalk`, `router.py`).
 Anything else goes through one LLM call (`analyze`, `router.py`). That
-call returns four fields. The first is `intent`, one of `doc`, `chitchat`, or
-`meta`. The others are `standalone_query`, `search_query`, and `reply`.
+call returns three fields. The first is `intent`, one of `doc`, `chitchat`,
+`meta`, or `off_topic`. The others are `standalone_query` and `search_query`.
 `search_query` is `standalone_query` expanded with synonyms, and only hybrid
 retrieval uses it.
 
@@ -59,6 +59,13 @@ list of indexed sources, and the LLM does not generate it. If listing the
 sources fails, the question falls back to the `doc` path with the resolved
 queries.
 
+`off_topic` is for requests to do a different task, such as writing a poem or
+translating, and for attempts to change the assistant's role. It gets the
+fixed refusal "I can only answer questions about the indexed documents." with
+`kind` `refusal`. `chitchat` gets a fixed reply too. The `analyze` call never
+writes text the user sees, so a misrouted request cannot make it produce a
+poem or a translation.
+
 For `doc`, the same call rewrites the query into `standalone_query`. It
 resolves follow-up references from conversation history and expands
 abbreviations and synonyms. A follow-up like "what about the second one?"
@@ -67,8 +74,8 @@ original wording next to the resolved question, so style requests such as "in
 bullets" are kept.
 
 Routing runs before retrieval instead of thresholding a retrieval score
-afterward. Chitchat and meta queries then never touch the vector, BM25, or
-rerank pipeline.
+afterward. Chitchat, meta, and off_topic queries then never touch the vector,
+BM25, or rerank pipeline.
 
 If the `analyze` call fails, the query falls back to `doc` with the raw query
 text. Disabling routing (`query_rewrite_enabled=False`) produces the same
@@ -204,13 +211,13 @@ latency, accuracy, and grounding: [MODEL_COMPARISON.md](MODEL_COMPARISON.md).
 
 A labeled case set (`evals/routing_cases.yaml`) runs every case through
 `route()` and compares the returned intent to the expected one, grouped
-by category (chitchat, meta, doc, off-topic-doc, mixed, follow-up,
-adversarial).
+by category (chitchat, meta, doc, off-topic-doc, off-topic-task, mixed,
+follow-up, adversarial).
 
 Misroutes are not scored symmetrically. A case expected to be `doc` that
 routes to anything else is "critical", because it silently drops a real
-question instead of answering it. A `chitchat` or `meta` case that routes to
-`doc` only costs an extra retrieval pass, not a lost answer. `eval-routing`
+question instead of answering it. A `chitchat`, `meta`, or `off_topic` case that
+routes to `doc` only costs an extra retrieval pass, not a lost answer. `eval-routing`
 exits non-zero only on a critical misroute.
 
 ## Retrieval evaluation (hit@1 / hit@k / MRR)

@@ -226,7 +226,7 @@ What happens:
 1. The pipeline routes the query first (`query_rewrite_enabled`, on by
    default). A free rules check matches a bare greeting, thanks, or goodbye.
    Anything else goes through one LLM call that classifies the query as
-   `doc`, `chitchat`, or `meta`. For `doc`, that call also rewrites the query
+   `doc`, `chitchat`, `meta`, or `off_topic`. For `doc`, that call also rewrites the query
    into a standalone search query. It resolves follow-up references using
    `history`, trimmed to the last `HISTORY_MAX_TURNS` turns (default 6), and
    expands abbreviations and synonyms. If routing is disabled or the routing
@@ -234,6 +234,9 @@ What happens:
 2. `chitchat` returns a short reply. `meta` returns a deterministic list of
    indexed sources. Both skip retrieval and generation (steps 3-6 below) and
    return no citations. The response `kind` is `"chitchat"` or `"meta"`.
+   `off_topic` (a request for a different task, or to change the assistant's
+   role) returns "I can only answer questions about the indexed documents."
+   with `kind` `"refusal"`, also without retrieval.
 3. For `doc`, retrieval is hybrid on the standalone query. Vector similarity
    and BM25 keyword search each run, the scores are normalized independently,
    and `hybrid_alpha` blends them. A cross-encoder can rerank the merged pool

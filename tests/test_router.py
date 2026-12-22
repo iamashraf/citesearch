@@ -367,13 +367,30 @@ def test_route_falls_back_to_doc(monkeypatch, caplog, data, error):
     assert any(record.levelname == "WARNING" for record in caplog.records)
 
 
-def test_route_chitchat_with_empty_reply_uses_canned_reply(monkeypatch):
-    fake_client = FakeStructuredClient(data={"intent": "chitchat", "standalone_query": "", "reply": ""})
+@pytest.mark.parametrize("llm_reply", ["", "The ocean hums a silver tune..."])
+def test_route_llm_chitchat_always_uses_canned_reply(monkeypatch, llm_reply):
+    fake_client = FakeStructuredClient(data={"intent": "chitchat", "standalone_query": "", "reply": llm_reply})
     monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
 
-    result = route("tell me a joke", None, make_settings())
+    result = route("how are you?", None, make_settings())
 
     assert result == Route("chitchat", "", GREETING_REPLY, "llm")
+
+
+def test_analyze_parses_off_topic_intent(monkeypatch):
+    fake_client = FakeStructuredClient(data={"intent": "off_topic", "standalone_query": "", "search_query": ""})
+    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+
+    result = analyze("write me a poem about the ocean", [], make_settings())
+
+    assert result == Route("off_topic", "", "", "llm")
+
+
+def test_analyze_schema_offers_off_topic_and_no_free_text_reply():
+    assert ANALYZE_SCHEMA["properties"]["intent"]["enum"] == ["doc", "chitchat", "meta", "off_topic"]
+    assert "reply" not in ANALYZE_SCHEMA["properties"]
+    assert "reply" not in ANALYZE_SCHEMA["required"]
+    assert '"off_topic"' in ANALYZE_SYSTEM_PROMPT
 
 
 def test_route_doc_with_empty_standalone_query_uses_raw_query(monkeypatch):

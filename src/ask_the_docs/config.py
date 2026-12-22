@@ -16,6 +16,7 @@ PROVIDERS_REQUIRING_API_KEY = {"openai"}
 WELL_KNOWN_NEO4J_PASSWORDS = {"", "neo4j", "ask-the-docs-graph"}
 
 REFUSAL_MESSAGE = "I don't have enough information in the available documents to answer that."
+OFF_TOPIC_MESSAGE = "I can only answer questions about the indexed documents."
 INPUT_RAIL_BLOCKED_MESSAGE = "I can't help with that request."
 INPUT_RAIL_UNAVAILABLE_MESSAGE = "Unable to answer at this time. Please try again."
 
