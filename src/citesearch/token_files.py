@@ -18,9 +18,15 @@ def token_paths(directory: Path) -> dict[str, dict[Role, Path]]:
 
 
 def write_token_files(directory: Path, force: bool) -> dict[Role, Path]:
-    """All or nothing: nothing is written when a path is a symlink, exists without force, or cannot be written. Returns the app's paths."""
+    """All or nothing: every directory and file is checked, and every directory made, before the first token is written. Returns the app's paths."""
     layout = token_paths(directory)
     targets = [path for paths in layout.values() for path in paths.values()]
+    parents = list(dict.fromkeys(path.parent for path in targets))
+    for parent in parents:
+        if parent.is_symlink():
+            raise OSError(f"{parent} is a symlink; refusing to write through it")
+        if parent.exists() and not parent.is_dir():
+            raise NotADirectoryError(f"{parent} exists and is not a directory")
     for path in targets:
         if path.is_symlink():
             raise OSError(f"{path} is a symlink; refusing to write through it")
@@ -30,10 +36,11 @@ def write_token_files(directory: Path, force: bool) -> dict[Role, Path]:
     for path in existing:
         if not os.access(path, os.W_OK):
             raise PermissionError(f"{path} is not writable by this user")
+    for parent in parents:
+        parent.mkdir(parents=True, exist_ok=True)
     tokens = {role: secrets.token_urlsafe(32) for role in Role}
     for paths in layout.values():
         for role, path in paths.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
             _write_private(path, tokens[role])
     return layout["app"]
 

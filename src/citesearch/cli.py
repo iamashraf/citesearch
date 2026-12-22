@@ -136,7 +136,7 @@ def _auth_init(args: argparse.Namespace, settings) -> None:
     try:
         paths = write_token_files(args.dir, args.force)
     except FileExistsError as exc:
-        raise SystemExit(f"{exc} already exists; pass --force to replace the tokens") from exc
+        raise SystemExit(f"{exc} already exists" + ("" if args.force else "; pass --force to replace the tokens")) from exc
     except OSError as exc:
         raise SystemExit(f"nothing written: {exc}") from exc
     for role, path in paths.items():

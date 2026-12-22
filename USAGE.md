@@ -139,7 +139,8 @@ mounts. The `web` files are copies of the `api` and `write` tokens, and
 `--force` rewrites every copy.
 
 The command refuses to overwrite existing files without `--force`, and refuses
-to write through a symlink. It prints the `app` `*_TOKEN_FILE` lines but never
+to write through a symlink, including a symlinked `app` or `web` directory. It
+checks every path before it writes the first token, so a refusal changes nothing. It prints the `app` `*_TOKEN_FILE` lines but never
 the tokens. Run it before the first `compose up`: compose stops when
 `secrets/app` or `secrets/web` is missing. If an older checkout kept tokens in
 `data/secrets`, run `auth init`, then delete `data/secrets`.

@@ -152,3 +152,42 @@ def test_force_changes_nothing_when_one_existing_file_cannot_be_written(tmp_path
         run("--dir", str(tmp_path), "--force")
 
     assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("force", [[], ["--force"]])
+def test_a_file_where_a_service_directory_belongs_stops_the_run_before_any_write(tmp_path, force):
+    (tmp_path / "web").write_text("keep")
+
+    with pytest.raises(SystemExit, match="not a directory"):
+        run("--dir", str(tmp_path), *force)
+
+    assert snapshot(tmp_path) == {"web": "keep"}
+    assert not (tmp_path / "app").exists()
+
+
+def test_a_symlinked_service_directory_is_refused_and_its_target_left_alone(tmp_path):
+    secrets_dir, elsewhere = tmp_path / "secrets", tmp_path / "elsewhere"
+    secrets_dir.mkdir()
+    elsewhere.mkdir()
+    (secrets_dir / "web").symlink_to(elsewhere, target_is_directory=True)
+
+    with pytest.raises(SystemExit, match="symlink"):
+        run("--dir", str(secrets_dir))
+
+    assert list(elsewhere.iterdir()) == []
+    assert not (secrets_dir / "app").exists()
+
+
+def test_the_hint_does_not_ask_for_force_when_force_was_given(tmp_path, monkeypatch):
+    def refuse(directory, force):
+        raise FileExistsError(tmp_path / "web" / "api.token")
+
+    monkeypatch.setattr("citesearch.cli.write_token_files", refuse)
+
+    with pytest.raises(SystemExit) as with_force:
+        run("--dir", str(tmp_path), "--force")
+    with pytest.raises(SystemExit) as without:
+        run("--dir", str(tmp_path))
+
+    assert "--force" not in str(with_force.value)
+    assert "--force" in str(without.value)
