@@ -33,7 +33,7 @@ ERROR_CODES = {
     JobStoreError: (503, "unavailable"),
     LLMUnavailableError: (503, "model_unavailable"),
 }
-FIXED_TEXT = (JobStoreError, LLMUnavailableError, QueuePublishError)  # messages we wrote: no paths, URLs or caller input
+FIXED_TEXT = (JobStoreError, LLMUnavailableError, QueuePublishError)  # messages we wrote: no caller input; a URL in them has its user and password stripped before logging
 STATUS_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 

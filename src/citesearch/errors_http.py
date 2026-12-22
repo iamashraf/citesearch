@@ -1,6 +1,7 @@
 """The one error body every route returns, plus a per-request id."""
 
 import logging
+import re
 import uuid
 from http import HTTPStatus
 
@@ -66,9 +67,13 @@ async def validation_error_handler(request: Request, error: Exception) -> JSONRe
     return error_response(422, "invalid", request_id(request), field)
 
 
+_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/\s@]*@", re.IGNORECASE)
+
+
 def log_failure(request: Request, error: BaseException, detail: str | None = None) -> None:
-    """One WARNING per refusal the body hides: the route template (never the caller's path), the exception class and the request id; detail only from a fixed-text error."""
+    """One WARNING per refusal the body hides: the route template (never the caller's path), the exception class and the request id; detail only from a fixed-text error, with any user and password in a URL removed."""
     route = getattr(request.scope.get("route"), "path", "-")
+    detail = _USERINFO.sub(r"\1", detail) if detail else detail
     logger.warning("%s on %s request_id=%s%s", type(error).__name__, route, request_id(request), f": {detail}" if detail else "")
 
 

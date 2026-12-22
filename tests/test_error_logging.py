@@ -47,6 +47,21 @@ def test_a_model_failure_is_logged_with_its_route_class_and_request_id(app, capl
     assert "Anthropic rejected the credentials." in line
 
 
+def test_a_url_in_the_logged_text_loses_its_user_and_password(app, caplog):
+    def refuse(*args, **kwargs):
+        raise LLMUnavailableError("Could not reach Ollama at http://svc-user:hunter2@ollama.lan:11434. Is it running?")
+
+    app.dependency_overrides[get_settings] = lambda: Settings()
+    app.dependency_overrides[get_answerer] = lambda: refuse
+
+    TestClient(app).post("/v1/ask", json={"query": "hi"})
+
+    [line] = warnings(caplog)
+    assert "http://ollama.lan:11434. Is it running?" in line
+    assert "svc-user" not in line
+    assert "hunter2" not in line
+
+
 def test_the_log_names_the_route_template_never_the_caller_supplied_path(app, caplog):
     app.dependency_overrides[get_job_store] = BrokenStore
 
