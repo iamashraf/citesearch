@@ -2,13 +2,15 @@ import logging
 import uuid
 
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from citesearch.answer import AnswerResult
 from citesearch.app import create_app
 from citesearch.config import Settings
 from citesearch.deps import get_answerer, get_evaluator, get_job_store, get_publisher, get_source_validator
-from citesearch.security import Role, assert_distinct_tokens
+from citesearch.routes import ask, ground, ingest
+from citesearch.security import Role, assert_distinct_tokens, require
 from tests.test_ingest_routes import FakePublisher, FakeStore
 
 JOB = f"/v1/jobs/{uuid.uuid4()}"
@@ -24,6 +26,39 @@ ROUTES = [
 ]
 APP_ROUTES = [route for route in ROUTES if route[2] is not Role.GROUND]
 QUERY = "zebra-quartz-secret"
+ROLES_BY_ROUTE = {  # the table in USAGE.md
+    ("POST", "/v1/ask"): Role.API,
+    ("POST", "/v1/evaluate"): Role.API,
+    ("GET", "/v1/jobs"): Role.API,
+    ("GET", "/v1/jobs/{job_id}"): Role.API,
+    ("POST", "/v1/ingest"): Role.WRITE,
+    ("POST", "/v1/index"): Role.WRITE,
+    ("POST", "/v1/ground"): Role.GROUND,
+    ("GET", "/v1/capabilities"): Role.GROUND,
+}
+
+
+def guard_roles() -> dict[tuple[str, str], list[Role]]:
+    """The require(role) checks each route of the three route modules carries."""
+    checks = {require(role): role for role in Role}
+    return {
+        (method, route.path): [checks[d.call] for d in route.dependant.dependencies if d.call in checks]
+        for router in (ask.router, ingest.router, ground.router)
+        for route in router.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+
+
+@pytest.mark.parametrize("serve_mode", ["full", "provider"])
+def test_every_v1_route_the_app_mounts_carries_exactly_its_documented_role(serve_mode):
+    app = create_app(Settings(serve_mode=serve_mode))
+    mounted = {(method.upper(), path) for path, item in app.openapi()["paths"].items() if path.startswith("/v1/") for method in item}
+    guards = guard_roles()
+
+    assert mounted <= guards.keys()
+    assert {route: guards[route] for route in mounted} == {route: [ROLES_BY_ROUTE[route]] for route in mounted}
+    assert mounted == (set(ROLES_BY_ROUTE) if serve_mode == "full" else {r for r, role in ROLES_BY_ROUTE.items() if role is Role.GROUND})
 
 
 class Secured:
