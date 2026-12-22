@@ -153,6 +153,38 @@ wrong token returns `401 {"error":"unauthorized"}`. The chat UI's server adds
 the `api` and `write` tokens itself and never sends them to the browser. With
 no token file it shows "not configured".
 
+### Token files under rootless Podman
+
+`auth init` makes each file mode 600, owned by you. The `app` and `web` images
+run as uid 1000. Under rootless Podman on Linux, uid 1000 inside the container
+is not your host uid, so the container may not be able to read the files. The
+server then answers 503, the chat UI shows "not configured", and the server logs
+one line such as `api token file is unreadable (PermissionError)`.
+
+**Not verified.** No container was started for this guide. It follows from how
+rootless Podman maps user ids (`man podman-run`, `--userns`) and from the
+`USER` lines in the two Dockerfiles. Run the checks below on your machine.
+
+Pick one fix:
+
+1. Map your user to uid 1000 in the container. In a `docker-compose.override.yml`,
+   set `userns_mode: "keep-id:uid=1000,gid=1000"` on `app` and `web`. The compose
+   file does not set it, because it also changes how the image's own files are
+   owned, and that is not verified either.
+2. Give the files to the container's user:
+   `podman unshare chown -R 1000:1000 secrets/app secrets/web`. You can no longer
+   read them as yourself. Rotate with `podman unshare uv run citesearch auth init --force`.
+
+Do not make the token files readable by other users (no `chmod a+r`). Check them:
+
+```bash
+uv run citesearch auth check --dir secrets            # on the host: exist, readable by you, not blank, distinct, web copies match
+podman compose exec app citesearch auth check         # what the app container reads
+podman compose exec web sh -c 'wc -c /run/secrets/*.token'   # a byte count per file the web container can read, else an error
+```
+
+`auth check` prints one line per file and exits 1 on any problem. It never prints a token.
+
 Set `SERVE_MODE=provider` to mount only `/v1/ground`, `/v1/capabilities`,
 `/healthz` and `/readyz`. Everything else, including `/health`, `/ready`,
 `/docs` and `/openapi.json`, returns 404. The default is `full`.
@@ -486,7 +518,8 @@ tests above.
   container, so containers use `host.containers.internal`.
 - **Permission denied writing to `data/`.** The app runs as a non-root user
   inside the container. Run `chmod -R a+rwX data/` on the host, or run Podman
-  with `--userns=keep-id`.
+  with `--userns=keep-id`. Never run it on `secrets/`, and delete a leftover
+  `data/secrets` first (see API tokens), or the chmod makes those tokens world-readable.
 - **Answers or `evaluate` fail with "No Anthropic credential found" or
   "rejected the credentials".** Export `ANTHROPIC_API_KEY` in the shell that
   runs `podman compose`, or set `GENERATOR__API_KEY` and `JUDGE__API_KEY` in
