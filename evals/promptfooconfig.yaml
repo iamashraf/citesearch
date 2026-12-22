@@ -23,7 +23,37 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
+    provider: &faithfulness_grader
+      id: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('gpt-oss:20b') }}"
+      config:
+        temperature: 0
+        # Keeps a reasoning grader's thinking out of its output, where it would be parsed as statements.
+        showThinking: false
+    # Replaces promptfoo's few-shot default: small local graders copy its examples into the statement list.
+    rubricPrompt: &faithfulness_rubric
+    - |
+      Break the answer below into short, standalone factual statements. Write one statement per line.
+      Output only the statements. No preamble, no numbering, no bullets, no headings, no blank lines.
+      Each statement must restate one claim from the answer. Ignore citation markers like [1].
+
+      question: {{question}}
+      answer: {{answer}}
+      statements:
+    - |
+      Decide whether each statement is supported by the context. Use only the context, not prior knowledge.
+      For each statement write one line in this form:
+      <statement number>. Explanation: <one sentence>. Verdict: Yes
+      or
+      <statement number>. Explanation: <one sentence>. Verdict: No
+      Answer Yes only if the context states or directly implies the statement. Write nothing else.
+
+      context:
+      {{context}}
+
+      statements:
+      {{statements|join("\n")}}
+
+      Answer:
 - description: How does chunking affect retrieval quality?
   vars:
     query: How does chunking affect retrieval quality?
@@ -41,7 +71,8 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
+    provider: *faithfulness_grader
+    rubricPrompt: *faithfulness_rubric
 - description: What would happen if the Transformer architecture didn't use positional encodings?
   vars:
     query: What would happen if the Transformer architecture didn't use positional encodings?
@@ -127,7 +158,8 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
+    provider: *faithfulness_grader
+    rubricPrompt: *faithfulness_rubric
 - description: What are the major themes connecting the reasoning and prompting papers in this corpus?
   vars:
     query: What are the major themes connecting the reasoning and prompting papers in this corpus?
@@ -141,7 +173,8 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
+    provider: *faithfulness_grader
+    rubricPrompt: *faithfulness_rubric
 - description: hi
   vars:
     query: hi
@@ -224,7 +257,8 @@ tests:
   - type: context-faithfulness
     threshold: 0.7
     contextTransform: context.metadata.context
-    provider: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
+    provider: *faithfulness_grader
+    rubricPrompt: *faithfulness_rubric
 - description: 'routing: hi'
   vars:
     query: hi
