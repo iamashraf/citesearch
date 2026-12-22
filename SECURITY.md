@@ -48,7 +48,22 @@ Run these before a release. Results are from 2026-12-22 on branch `decouple-http
 | --- | --- | --- |
 | Lint with security (`S`) and bugbear (`B`) rules | `uv run ruff check .` | No issues. One `noqa`: S603 in `llm.py` (fixed argv, path from `shutil.which`). |
 | Static analysis | `uvx bandit -q -r src -ll` | No medium or high issues. Without `-ll`: 2 low (B404, B603), both the `ant` CLI call in `llm.py`. |
-| Locked dependencies | `uv export --frozen --no-hashes --no-emit-project -o req.txt && uvx pip-audit -r req.txt --no-deps --disable-pip` | 48 advisories in 8 packages: chromadb, filelock, oauthlib, opentelemetry-api, orjson, pillow, soupsieve, transformers. Not yet triaged or upgraded. |
+| Locked dependencies | `uv export --frozen --no-hashes --no-emit-project -o req.txt && uvx pip-audit -r req.txt --no-deps --disable-pip` | 14 advisories in 3 packages (chromadb 1.5.9, orjson 3.13.0, pillow 13.0.0). None lists a fixed release. Triage below. |
 
 Plain `uvx pip-audit` audits its own isolated environment, not this project,
 so it reports nothing useful here. Use the `uv export` form above.
+
+Triage of the open advisories. Reopen each one when its package ships a fixed
+release, and rerun the audit then.
+
+- **chromadb** (PYSEC-2026-311, -3813, -3814, -3815): the advisories describe the
+  Chroma HTTP server (its `/api/v2` collection endpoints and its RBAC provider).
+  `src` uses the embedded client through `langchain_chroma.Chroma(persist_directory=...)`
+  and has no `HttpClient` or server code, and no compose service runs a Chroma
+  server. Not reachable as configured. It becomes reachable if someone points the app at a Chroma server.
+- **orjson** (PYSEC-2026-4403 to -4406): a transitive dependency of chromadb,
+  langsmith and langgraph-sdk. `src` does not import it. Not checked: whether those
+  libraries call `orjson.loads` or `dumps` on caller input.
+- **pillow** (CVE-2026-137940): a transitive dependency of fastembed, which comes
+  from nemoguardrails. `src` does not import PIL and does not call `ImageMath`.
+  Not checked: whether fastembed does.
