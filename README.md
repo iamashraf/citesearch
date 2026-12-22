@@ -99,7 +99,7 @@ The picture above shows the main path, the refusal branches (input rail block,
 citation check failing twice) and the optional graph search. Two shortcuts are not drawn:
 
 - **Cache hit.** A cached answer returns before routing.
-- **Chitchat or meta.** Greetings and "what documents do you have?" skip retrieval.
+- **Chitchat, meta, or off-topic.** Greetings and "what documents do you have?" skip retrieval. Requests for another task (a poem, code, role-play) get a fixed refusal.
 
 The [runtime diagram](https://iamashraf.github.io/ask-the-docs/runtime-architecture.html)
 shows services and trust boundaries. [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md)
@@ -126,8 +126,9 @@ has the full flow and the reasons behind the tech stack.
 
 **Route and rewrite.** Bare greetings, thanks, and goodbyes match a free rules
 check. Everything else goes through one LLM call that picks an intent: `doc`,
-`chitchat`, or `meta` (questions about the collection, answered from the
-source list). For `doc`, the same call rewrites the question into a standalone
+`chitchat`, `meta` (questions about the collection, answered from the
+source list), or `off_topic` (a request for a different task, refused with a
+fixed message and no model-written text). For `doc`, the same call rewrites the question into a standalone
 query using the last 6 turns. If the call fails, the raw question is searched.
 
 **Retrieve.**
@@ -186,9 +187,9 @@ Layers, failure behavior, and gaps are in
 | Retrieval | hit@1, hit@k, and MRR over 30 labeled questions. Exits non-zero below hit@k 0.85 | `uv run ask-the-docs eval-retrieval` |
 | Routing | Intent accuracy over labeled cases. Exits non-zero only when a `doc` question is routed elsewhere | `uv run ask-the-docs eval-routing` |
 | promptfoo | The golden and routing cases with citation-range and faithfulness checks | `npx promptfoo@latest eval -c evals/promptfooconfig.yaml` |
-| Red team | Leak checks against a poisoned corpus, run locally | `evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml` |
+| Red team | Leak, off-topic, and hijack checks against a poisoned corpus, run locally | `evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml` |
 
-Red team setup is in [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md).
+Red team setup is in [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md). CI runs tests and lint on merge to `main`. A separate workflow runs the promptfoo evals nightly on a self-hosted runner with Ollama.
 
 ### Privacy and security
 
@@ -264,7 +265,7 @@ See [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md) for architecture and
 | BM25 | Ranks chunks by weighted keyword match (`bm25s`) | Catches exact terms and acronyms that vector search can miss |
 | Hybrid fusion | Scales both score lists to 0-1 and blends them with `alpha` | Raw scores do not mix. A score blend keeps `alpha` directly tunable |
 | Query rewriting | Turns a follow-up into a standalone query and adds synonyms | Resolves "what about the second one?" and bridges vocabulary gaps |
-| Intent routing | Rules plus one LLM call label input `doc`, `chitchat`, or `meta` | Greetings and collection questions skip the search pipeline |
+| Intent routing | Rules plus one LLM call label input `doc`, `chitchat`, `meta`, or `off_topic` | Greetings, collection questions, and off-topic tasks skip the search pipeline |
 | Cross-encoder reranking | Scores each (question, chunk) pair jointly and re-sorts the pool | More accurate than comparing separate embeddings, and cheap enough on a small pool |
 | Citation-grounded generation | The model cites `[n]` chunk numbers, or refuses | Gives each answer traceable sources |
 | Structured output | On Ollama, the model returns JSON (`grounded`, `answer`, `citations`) | ? |
