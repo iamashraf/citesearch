@@ -1,6 +1,7 @@
 """Command-line entry point: ingest, index, ask, evaluate."""
 
 import argparse
+import ssl
 import sys
 from pathlib import Path
 
@@ -111,8 +112,20 @@ def _eval_retrieval(args: argparse.Namespace, settings) -> None:
         sys.exit(1)
 
 
+def _tls_options(args: argparse.Namespace) -> dict:
+    """uvicorn TLS kwargs; a client CA makes a client certificate mandatory (mutual TLS). A partial setup exits instead of serving plain."""
+    if not (args.tls_cert and args.tls_key):
+        if args.tls_cert or args.tls_key or args.tls_client_ca:
+            sys.exit("--tls-cert and --tls-key are required together, and before --tls-client-ca")
+        return {}
+    options = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
+    if args.tls_client_ca:
+        options |= {"ssl_ca_certs": args.tls_client_ca, "ssl_cert_reqs": ssl.CERT_REQUIRED}
+    return options
+
+
 def _serve(args: argparse.Namespace, settings) -> None:
-    uvicorn.run(api_app, host=settings.api_host, port=8000, log_level="info")
+    uvicorn.run(api_app, host=settings.api_host, port=8000, log_level="info", **_tls_options(args))
 
 
 def _worker(args: argparse.Namespace, settings) -> None:
@@ -180,6 +193,9 @@ def build_parser() -> argparse.ArgumentParser:
     eval_retrieval_parser.set_defaults(func=_eval_retrieval)
 
     serve_parser = subparsers.add_parser("serve", help="Run the long-running HTTP API server")
+    serve_parser.add_argument("--tls-cert", help="server certificate (PEM); serves HTTPS")
+    serve_parser.add_argument("--tls-key", help="server private key (PEM)")
+    serve_parser.add_argument("--tls-client-ca", help="CA (PEM) that client certificates must chain to; turns on mutual TLS")
     serve_parser.set_defaults(func=_serve)
 
     worker_parser = subparsers.add_parser("worker", help="Run the async ingestion worker, consuming jobs from NATS")

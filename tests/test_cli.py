@@ -1,3 +1,5 @@
+import ssl
+
 import pytest
 from pydantic import ValidationError
 
@@ -429,6 +431,48 @@ def test_serve_uses_the_configured_api_host(monkeypatch):
     args.func(args, make_settings(api_host="192.0.2.1"))
 
     assert captured["host"] == "192.0.2.1"
+
+
+def _serve_kwargs(monkeypatch, *argv):
+    captured = {}
+    monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: captured.update(kwargs))
+    args = build_parser().parse_args(["serve", *argv])
+    args.func(args, make_settings())
+    return captured
+
+
+def test_serve_without_tls_flags_passes_no_tls_options(monkeypatch):
+    captured = _serve_kwargs(monkeypatch)
+
+    assert not [key for key in captured if key.startswith("ssl_")]
+
+
+def test_serve_tls_cert_and_key_enable_tls_without_requiring_client_certs(monkeypatch):
+    captured = _serve_kwargs(monkeypatch, "--tls-cert", "s.pem", "--tls-key", "s.key")
+
+    assert captured["ssl_certfile"] == "s.pem"
+    assert captured["ssl_keyfile"] == "s.key"
+    assert "ssl_ca_certs" not in captured
+    assert "ssl_cert_reqs" not in captured
+
+
+def test_serve_client_ca_requires_a_client_certificate(monkeypatch):
+    captured = _serve_kwargs(monkeypatch, "--tls-cert", "s.pem", "--tls-key", "s.key", "--tls-client-ca", "ca.pem")
+
+    assert captured["ssl_ca_certs"] == "ca.pem"
+    assert captured["ssl_cert_reqs"] == ssl.CERT_REQUIRED
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--tls-cert", "s.pem"], ["--tls-key", "s.key"], ["--tls-client-ca", "ca.pem"], ["--tls-key", "s.key", "--tls-client-ca", "ca.pem"]],
+)
+def test_serve_refuses_a_partial_tls_setup_instead_of_starting_without_it(monkeypatch, argv):
+    monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: pytest.fail("must not start"))
+    args = build_parser().parse_args(["serve", *argv])
+
+    with pytest.raises(SystemExit):
+        args.func(args, make_settings())
 
 
 def test_worker_runs_the_worker_loop(monkeypatch):
