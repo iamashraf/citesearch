@@ -123,3 +123,11 @@ def test_make_source_doc_id_is_short_hex():
     doc_id = make_source_doc_id("a.pdf")
     assert len(doc_id) == 12
     assert all(c in "0123456789abcdef" for c in doc_id)
+
+
+@pytest.mark.parametrize("address", ["100.64.0.1", "100.100.100.200", "100.127.255.254"])
+def test_validate_url_rejects_the_shared_address_space_used_by_cloud_metadata(monkeypatch, address):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 80))])
+
+    with pytest.raises(UrlSecurityError):
+        validate_url("http://metadata.example/")
