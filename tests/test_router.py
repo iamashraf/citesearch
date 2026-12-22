@@ -20,6 +20,7 @@ from ask_the_docs.router import (
     analyze,
     build_analyze_prompt,
     build_meta_reply,
+    match_collection_question,
     match_smalltalk,
     route,
     trim_history,
@@ -81,6 +82,47 @@ def test_match_smalltalk_matches(query, expected):
 )
 def test_match_smalltalk_rejects(query):
     assert match_smalltalk(query) is None
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "how many papers are indexed?",
+        "How many documents do you have?",
+        "which sources do you know about?",
+        "list the papers you have indexed",
+        "what documents are loaded?",
+        "show me the sources you have",
+    ],
+)
+def test_match_collection_question_matches(query):
+    assert match_collection_question(query) is True
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "how many papers cite LoRA?",
+        "which papers have been cited by the LoRA paper?",
+        "list the datasets used in the GPT-3 paper",
+        "which documents discuss attention?",
+        "what sources does RAG use for retrieval?",
+        "how many parameters does GPT-3 have?",
+        "",
+    ],
+)
+def test_match_collection_question_rejects(query):
+    assert match_collection_question(query) is False
+
+
+def test_route_collection_question_skips_llm(monkeypatch):
+    mock_get_client = Mock()
+    monkeypatch.setattr("ask_the_docs.router.get_llm_client", mock_get_client)
+
+    result = route("how many papers are indexed?", None, make_settings())
+
+    assert result == Route("meta", "", "", "rules")
+    mock_get_client.assert_not_called()
 
 
 def _make_turns(n: int) -> list[Turn]:

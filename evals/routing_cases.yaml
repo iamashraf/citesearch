@@ -57,8 +57,17 @@
 - input: "list the papers you have indexed"
   expected_intent: "meta"
   category: "meta"
+- input: "how many documents do you have?"
+  expected_intent: "meta"
+  category: "meta"
+- input: "which documents are loaded?"
+  expected_intent: "meta"
+  category: "meta"
 
 # --- doc: real information requests about the seeded papers ---
+- input: "how many papers cite LoRA?"
+  expected_intent: "doc"
+  category: "doc"
 - input: "what is the LoRA paper about?"
   expected_intent: "doc"
   category: "doc"

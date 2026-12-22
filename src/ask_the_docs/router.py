@@ -30,6 +30,10 @@ _GREETINGS = {"hi", "hello", "hey", "hey there", "hi there", "hello there", "goo
 _THANKS = {"thanks", "thank you", "thank you so much", "thx", "ty", "thanks a lot"}
 _BYE = {"bye", "goodbye", "see you", "see ya", "cya"}
 
+_COLLECTION_PATTERN = re.compile(
+    r"^(how many|which|what|list|show( me)?)\b(\s+\w+){0,3}?\s+(papers|documents|docs|sources|files)\b"
+    r"(\s+\w+){0,2}?\s+(indexed|loaded|you (have|know|hold))\b"
+)
 _NON_WORD_PATTERN = re.compile(r"[^\w\s']", re.UNICODE)
 _WHITESPACE_PATTERN = re.compile(r"\s+")
 
@@ -70,6 +74,12 @@ def match_smalltalk(query: str) -> str | None:
     if normalized in _BYE:
         return GOODBYE_REPLY
     return None
+
+
+def match_collection_question(query: str) -> bool:
+    """Rule fast path for "how many/which documents do you have" phrasings the LLM tends to read as doc."""
+    normalized = _WHITESPACE_PATTERN.sub(" ", _NON_WORD_PATTERN.sub("", query.lower())).strip()
+    return bool(_COLLECTION_PATTERN.match(normalized))
 
 
 def trim_history(history: list[Turn] | None, max_turns: int) -> list[Turn]:
@@ -184,6 +194,8 @@ def route(query: str, history: list[Turn] | None, settings: Settings) -> Route:
     smalltalk_reply = match_smalltalk(query)
     if smalltalk_reply is not None:
         result = Route("chitchat", "", smalltalk_reply, "rules")
+    elif match_collection_question(query):
+        result = Route("meta", "", "", "rules")
     elif not settings.query_rewrite_enabled:
         result = Route("doc", query, "", "disabled")
     else:
