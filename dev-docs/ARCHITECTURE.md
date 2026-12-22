@@ -206,7 +206,8 @@ from the same Pydantic model.
 `errors_http.py` builds the one error body every route returns, `{error, field?,
 retry_after_ms?, request_id?}`. `error` is a fixed code. `app.py` maps the domain
 exceptions (path, URL and file-type refusals, a missing file, the job store, the
-model) to codes, and `errors_http.py` turns validation failures into `invalid`
+model) to codes and logs one warning for each, with the exception class, the
+route template and the request id, and `errors_http.py` turns validation failures into `invalid`
 with the first failing field and no submitted values. The web proxy in
 `web/lib/errors.ts` is the one place a code becomes a message for the user.
 

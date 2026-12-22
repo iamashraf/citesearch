@@ -264,7 +264,7 @@ def test_ask_returns_503_when_hosted_llm_unavailable(app, monkeypatch, dependenc
     response = TestClient(app).post("/v1/ask", json={"query": "hi"})
 
     assert response.status_code == 503
-    assert response.json()["error"] == "unavailable"
+    assert response.json()["error"] == "model_unavailable"
     assert response.headers["Retry-After"] == "1"
     assert "rate limited" not in response.text
 

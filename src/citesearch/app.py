@@ -11,12 +11,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import Settings, get_settings
-from citesearch.errors_http import HttpError, error_response, http_error_handler, request_id, validation_error_handler
+from citesearch.errors_http import HttpError, error_response, http_error_handler, log_failure, request_id, validation_error_handler
 from citesearch.index import load_index
 from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
 from citesearch.jobs import JobStoreError, close_async_cache_client
 from citesearch.llm import LLMUnavailableError
-from citesearch.queue import close_publisher
+from citesearch.queue import QueuePublishError, close_publisher
 from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
 from citesearch.routes import ask, ground, health, ingest
 from citesearch.security import assert_distinct_tokens
@@ -32,8 +32,9 @@ ERROR_CODES = {
     UnsupportedFileTypeError: (400, "unsupported_type"),
     FileNotFoundError: (404, "not_found"),
     JobStoreError: (503, "unavailable"),
-    LLMUnavailableError: (503, "unavailable"),
+    LLMUnavailableError: (503, "model_unavailable"),
 }
+FIXED_TEXT = (JobStoreError, LLMUnavailableError, QueuePublishError)  # messages we wrote: no paths, URLs or caller input
 STATUS_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 
@@ -74,6 +75,7 @@ def _lifespan(settings: Settings):
 
 def _coded(status: int, code: str):
     async def handler(request: Request, exc: Exception) -> JSONResponse:
+        log_failure(request, exc, str(exc) if isinstance(exc, FIXED_TEXT) else None)
         return error_response(status, code, request_id(request))
 
     return handler

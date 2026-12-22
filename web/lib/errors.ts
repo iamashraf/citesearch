@@ -3,6 +3,7 @@
 const MESSAGES: Record<string, string> = {
   unauthorized: "The backend rejected this app's token. Check the API and WRITE token files.",
   unavailable: "The citesearch backend is not available, or its token is not configured.",
+  model_unavailable: "The language model is not available. The server log says why: a missing or rejected credential, a rate limit or an unreachable provider.",
   queue_unavailable: "The ingestion queue is not available. Try again in a moment.",
   overloaded: "The backend is busy. Try again in a moment.",
   path_not_allowed: "That path is outside the folders citesearch may read.",

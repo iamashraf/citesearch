@@ -1,9 +1,12 @@
 """The one error body every route returns, plus a per-request id."""
 
+import logging
 import uuid
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
 
 RETRY_MS = 1000
 
@@ -45,6 +48,12 @@ async def validation_error_handler(request: Request, error: Exception) -> JSONRe
     loc = error.errors()[0]["loc"]
     field = ".".join(map(str, loc[1:])) or str(loc[0])
     return error_response(422, "invalid", request_id(request), field)
+
+
+def log_failure(request: Request, error: BaseException, detail: str | None = None) -> None:
+    """One WARNING per refusal the body hides: the route template (never the caller's path), the exception class and the request id; detail only from a fixed-text error."""
+    route = getattr(request.scope.get("route"), "path", "-")
+    logger.warning("%s on %s request_id=%s%s", type(error).__name__, route, request_id(request), f": {detail}" if detail else "")
 
 
 def request_id(request: Request) -> str:

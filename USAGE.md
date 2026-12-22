@@ -443,7 +443,11 @@ request or the server's exception text. A 429 or 503 also sets `Retry-After: 1`.
 | Wrong HTTP method | 405 | `method_not_allowed` |
 | Empty `source`/`query`, `query` over 4000 characters, `k` outside 1 to 50, a malformed `history` turn, or bad JSON | 422 | `invalid`, with `field` naming the first bad field |
 | The job queue cannot accept the job | 503 | `queue_unavailable` |
-| Ollama or the hosted model unreachable, the job store down, or the role's token file unset | 503 | `unavailable` |
+| Ollama or the hosted model unreachable or refusing the call (credential, rate limit) | 503 | `model_unavailable` |
+| The job store down, or the role's token file unset | 503 | `unavailable` |
+
+The body hides the cause. The server log keeps it: one WARNING per refused call
+with the exception class, the route template and the `request_id` from the body.
 
 `GET /healthz` (and `/health` in full mode) always returns `200 {"status": "ok"}`,
 whatever the Settings or Ollama state. It reports only whether the process is
@@ -529,8 +533,9 @@ tests above.
   inside the container. Run `chmod -R a+rwX data/` on the host, or run Podman
   with `--userns=keep-id`. Never run it on `secrets/`, and delete a leftover
   `data/secrets` first (see API tokens), or the chmod makes those tokens world-readable.
-- **Answers or `evaluate` fail with "No Anthropic credential found" or
-  "rejected the credentials".** Export `ANTHROPIC_API_KEY` in the shell that
+- **Answers or `evaluate` return `model_unavailable` (the UI says the language
+  model is not available), and the server log shows "No Anthropic credential
+  found" or "rejected the credentials".** Export `ANTHROPIC_API_KEY` in the shell that
   runs `podman compose`, or set `GENERATOR__API_KEY` and `JUDGE__API_KEY` in
   `.env.local`. Containers cannot use the `ant auth login` session.
 - **Another machine or phone cannot reach the API or the chat UI.** Compose

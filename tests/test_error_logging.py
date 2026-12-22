@@ -1,0 +1,76 @@
+"""A mapped error body hides the cause from the caller, so the server log must keep it, with the route template and the request id."""
+
+import logging
+
+import pytest
+from fastapi.testclient import TestClient
+
+from citesearch.config import Settings, get_settings
+from citesearch.deps import get_answerer, get_job_store, get_publisher, get_source_validator
+from citesearch.jobs import JobStoreError
+from citesearch.llm import LLMUnavailableError
+from citesearch.queue import QueuePublishError
+
+pytestmark = pytest.mark.usefixtures("open_roles")
+
+JOB = "6f1c1a3e-6c0e-4a43-9d57-3a7f1f2b9a11"
+
+
+class BrokenStore:
+    async def get(self, job_id):
+        raise JobStoreError("Failed to read job")
+
+    async def create(self, job_id, kind, source):
+        return None
+
+    async def update(self, job_id, *, status, error=None):
+        return None
+
+
+def warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_a_model_failure_is_logged_with_its_route_class_and_request_id(app, caplog):
+    def refuse(*args, **kwargs):
+        raise LLMUnavailableError("Anthropic rejected the credentials.")
+
+    app.dependency_overrides[get_settings] = lambda: Settings()
+    app.dependency_overrides[get_answerer] = lambda: refuse
+
+    response = TestClient(app).post("/v1/ask", json={"query": "hi"})
+
+    [line] = warnings(caplog)
+    assert "LLMUnavailableError" in line
+    assert "/v1/ask" in line
+    assert response.json()["request_id"] in line
+    assert "Anthropic rejected the credentials." in line
+
+
+def test_the_log_names_the_route_template_never_the_caller_supplied_path(app, caplog):
+    app.dependency_overrides[get_job_store] = BrokenStore
+
+    response = TestClient(app).get(f"/v1/jobs/{JOB}")
+
+    [line] = warnings(caplog)
+    assert "/v1/jobs/{job_id}" in line
+    assert JOB not in line
+    assert "JobStoreError" in line
+    assert response.json()["request_id"] in line
+
+
+def test_a_failed_publish_is_logged_too(app, caplog):
+    async def publish(settings, job_id, kind, source):
+        raise QueuePublishError("Failed to publish job to the queue")
+
+    app.dependency_overrides[get_job_store] = BrokenStore
+    app.dependency_overrides[get_publisher] = lambda: publish
+    app.dependency_overrides[get_source_validator] = lambda: lambda source: None
+
+    response = TestClient(app).post("/v1/ingest", json={"source": "a.md"})
+
+    [line] = warnings(caplog)
+    assert response.json()["error"] == "queue_unavailable"
+    assert "QueuePublishError" in line
+    assert "/v1/ingest" in line
+    assert response.json()["request_id"] in line

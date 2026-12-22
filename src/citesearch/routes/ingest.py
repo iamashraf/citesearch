@@ -2,13 +2,13 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_job_store, get_publisher, get_source_validator, body_docs, json_body
 from citesearch.enqueue import Publisher, enqueue_job
-from citesearch.errors_http import HttpError
+from citesearch.errors_http import HttpError, log_failure
 from citesearch.jobs import JobStore
 from citesearch.queue import QueuePublishError
 from citesearch.security import Role, require
@@ -46,16 +46,20 @@ class JobListResponse(BaseModel):
     jobs: list[JobListItem]
 
 
-async def _accept(store: JobStore, publish: Publisher, settings: Settings, kind: str, source: str | None) -> JobAcceptedResponse:
+async def _accept(
+    request: Request, store: JobStore, publish: Publisher, settings: Settings, kind: str, source: str | None
+) -> JobAcceptedResponse:
     try:
         job_id = await enqueue_job(store, publish, settings, kind, source)
     except QueuePublishError as exc:
+        log_failure(request, exc, str(exc))
         raise HttpError(503, "queue_unavailable") from exc
     return JobAcceptedResponse(job_id=job_id, status="queued")
 
 
 @router.post("/v1/ingest", status_code=202, dependencies=[Depends(require(Role.WRITE))], openapi_extra=body_docs(IngestRequest))
 async def ingest(
+    http_request: Request,
     request: IngestRequest = Depends(ingest_body),
     settings: Settings = Depends(get_settings),
     store: JobStore = Depends(get_job_store),
@@ -63,17 +67,18 @@ async def ingest(
     validate=Depends(get_source_validator),
 ) -> JobAcceptedResponse:
     validate(request.source)
-    return await _accept(store, publish, settings, "ingest", request.source)
+    return await _accept(http_request, store, publish, settings, "ingest", request.source)
 
 
 @router.post("/v1/index", status_code=202, dependencies=[Depends(require(Role.WRITE))])
 async def index(
+    request: Request,
     settings: Settings = Depends(get_settings),
     store: JobStore = Depends(get_job_store),
     publish: Publisher = Depends(get_publisher),
 ) -> JobAcceptedResponse:
     """Enqueues a bulk re-index of everything under docs_dir; the worker discovers and dispatches the files."""
-    return await _accept(store, publish, settings, "index", None)
+    return await _accept(request, store, publish, settings, "index", None)
 
 
 @router.get("/v1/jobs", dependencies=[Depends(require(Role.API))])
