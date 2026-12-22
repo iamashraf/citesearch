@@ -1,9 +1,11 @@
-"""The host-side rules of the grounding contract, checked against a real tiny index."""
+"""The rules of the grounding contract (v0.2 CASES.md provider checks), checked against a real tiny index."""
 
 import asyncio
 import hashlib
 import logging
+import re
 import threading
+import time
 import unicodedata
 from pathlib import Path
 
@@ -15,11 +17,13 @@ from langchain_core.documents import Document
 from citesearch import ground
 from citesearch.api import app
 from citesearch.index import build_index
+from citesearch.ingest import make_source_doc_id
 from citesearch.retrieve import RetrievedChunks
-from tests.test_ground import AUTH, BODY, TOKEN, chunk, error_body, make_settings
+from tests.test_ground import AUTH, BODY, FINAL_REASONS, ID_PATTERN, TOKEN, TRACE_ID, TRACEPARENT, TRANSIENT_REASONS, call_logs, chunk, error_body, make_settings
 from tests.test_ground_index import HashEmbeddings
 from tests.test_retrieve import FakeCache
 
+ERROR_KEYS = {"error", "field", "retry_after_ms", "request_id"}
 SECRET_QUERY = "zebra-quartz-secret refunds paid days"
 SOURCES = {
     "pub": ("public", "# Policy\n\n## Refunds\n\nRefunds are paid within 14 days.", {"effective_date": "2026-01-15"}),
@@ -204,6 +208,116 @@ async def test_over_capacity_is_429_with_retry_after(indexed, monkeypatch):
 
         assert response.status_code == 429
         assert int(response.headers["Retry-After"]) >= 1
+        assert set(response.json()) <= ERROR_KEYS
         gate.set()
         assert (await first).status_code == 200
     ground._slots.cache_clear()
+
+
+def test_b1_unknown_fields_are_ignored_and_an_unsupported_narrowing_field_is_422(client):
+    assert ground_call(client, ["public"], future_field={"x": 1}).status_code == 200
+
+    response = ground_call(client, ["public"], as_of="2026-01-01")
+
+    assert response.status_code == 422
+    assert error_body(response) == {"error": "unsupported_field", "field": "as_of"}
+    assert client.get("/v1/capabilities").json()["supports"]["as_of"] is False
+
+
+def test_b3_status_is_closed_and_every_none_has_a_reason_from_a_contract_class(client):
+    replies = [ground_call(client, ["public"]).json(), ground_call(client, ["no-such-label"]).json()]
+
+    assert {r["status"] for r in replies} == {"found", "none"}
+    assert all(r["reason"] in FINAL_REASONS | TRANSIENT_REASONS for r in replies if r["status"] == "none")
+    assert all("reason" not in r for r in replies if r["status"] == "found")
+
+
+def test_b4_ids_match_the_pattern_are_unique_and_stable_across_a_rebuild(client, indexed):
+    ids = [i["id"] for i in ground_call(client, ["public", "hr", "eu"]).json()["evidence"]]
+    build_index(
+        [Document(page_content=text, metadata={"source": f"{n}.md", "source_doc_id": n, "labels": labels, "content_format": "markdown", **meta}) for n, (labels, text, meta) in SOURCES.items()],
+        indexed,
+    )
+
+    assert len(ids) == len(set(ids)) > 1
+    assert all(re.fullmatch(ID_PATTERN, i) for i in ids)
+    assert sorted(i["id"] for i in ground_call(client, ["public", "hr", "eu"]).json()["evidence"]) == sorted(ids)
+
+
+def test_b4_same_file_name_in_two_directories_gives_two_ids(indexed):
+    ids = {
+        ground._evidence(chunk(doc_id=make_source_doc_id(path)), None, indexed)["id"]
+        for path in ("cards/fees.md", "loans/fees.md")
+    }
+
+    assert len(ids) == 2
+
+
+def test_b5_contract_is_major_dot_minor_and_the_path_is_v1(client):
+    caps = client.get("/v1/capabilities")
+
+    assert re.fullmatch(r"\d+\.\d+", caps.json()["contract"])
+    assert caps.json()["contract"] == "0.2"
+    assert client.post("/v2/ground", json=BODY).status_code == 404
+
+
+def test_s1_error_bodies_match_the_schema_and_use_a_listed_status(client, indexed):
+    listed = {400, 401, 403, 404, 413, 415, 422, 429, 500, 502, 503, 504}
+    unauthorised = client.post("/v1/ground", json=BODY, headers={"Authorization": "Bearer wrong"})
+    invalid = ground_call(client, ["public"], deadline_ms=0)
+    indexed.ground_token_file = None
+    unavailable = ground_call(client, ["public"])
+
+    for response in (unauthorised, invalid, unavailable):
+        assert response.status_code in listed
+        assert set(response.json()) <= ERROR_KEYS
+        assert isinstance(response.json()["error"], str)
+    assert int(unavailable.headers["Retry-After"]) >= 1
+
+
+def test_s2_max_items_above_the_limit_is_clamped_never_rejected(client, indexed):
+    indexed.ground_max_items = 2
+
+    response = ground_call(client, ["public"], max_items=500)
+
+    assert response.status_code == 200
+    assert len(response.json()["evidence"]) <= client.get("/v1/capabilities").json()["limits"]["max_items"] == 2
+    assert "truncated" in response.json()["notes"]
+
+
+def test_s3_capabilities_and_replies_carry_index_version_and_supports(client):
+    caps = client.get("/v1/capabilities").json()
+
+    assert caps["index_version"] == ground_call(client, ["public"]).json()["index_version"]
+    assert caps["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False}
+
+
+def test_s8_notes_is_a_list_of_strings_and_a_skipped_rerank_is_noted(client):
+    notes = ground_call(client, ["public"]).json()["notes"]
+
+    assert notes == ["rerank_skipped"]
+    assert all(isinstance(n, str) for n in notes)
+
+
+async def test_s9_a_longer_deadline_is_clamped_and_the_reply_arrives_by_it(indexed, monkeypatch):
+    indexed.ground_max_deadline_ms = 50
+    gate = threading.Event()
+    monkeypatch.setattr("citesearch.ground.retrieve", lambda *a, **k: gate.wait(5) and RetrievedChunks([]))
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=AUTH) as aclient:
+        started = time.monotonic()
+        response = await aclient.post("/v1/ground", json={**BODY, "deadline_ms": 600_000})
+
+    gate.set()
+    assert time.monotonic() - started < 2
+    assert (response.status_code, response.json()["status"], response.json()["reason"]) == (200, "none", "deadline")
+    assert ground._capabilities(indexed)["limits"]["max_deadline_ms"] == 50
+
+
+def test_s10_trace_id_reaches_the_log_and_request_id_the_reply(client, caplog):
+    caplog.set_level(logging.INFO)
+
+    body = client.post("/v1/ground", json=BODY, headers={"traceparent": TRACEPARENT}).json()
+
+    assert TRACE_ID in call_logs(caplog)[0]
+    assert body["request_id"] in call_logs(caplog)[0]
