@@ -108,12 +108,12 @@ def parse_structured_answer(data: dict) -> StructuredAnswer:
         raise StructuredOutputError(f"Ollama's response didn't match the requested schema: {data!r}") from exc
 
 
-PROMPT_TAG_PATTERN = re.compile(r"<(/?(?:documents|question|user_request))>", re.IGNORECASE)
+PROMPT_TAG_PATTERN = re.compile(r"<\s*/?\s*(?:documents|question|user_request)\b[^>]*>", re.IGNORECASE)
 
 
 def _neutralize_prompt_tags(text: str) -> str:
     """Stops document text from closing the <documents> block and posing as instructions."""
-    return PROMPT_TAG_PATTERN.sub(r"&lt;\1&gt;", text)
+    return PROMPT_TAG_PATTERN.sub(lambda match: f"&lt;{match.group(0)[1:-1]}&gt;", text)
 
 
 def format_context(chunks: list[Document], docs_dir: Path | None = None) -> str:
@@ -129,7 +129,7 @@ def build_prompt(query: str, context: str, original_query: str | None = None) ->
     """User-turn content only -- grounding/citation/refusal instructions
     live in the system prompt (settings.system_prompt_template) instead.
     original_query carries the user's own wording (style asks like "in bullets") the resolved question drops."""
-    prompt = f"<documents>\n{context}\n</documents>\n\n<question>{query}</question>"
+    prompt = f"<documents>\n{context}\n</documents>\n\n<question>{_neutralize_prompt_tags(query)}</question>"
     if original_query is not None and original_query != query:
         prompt += f"\n\n<user_request>{_neutralize_prompt_tags(original_query)}</user_request>"
     return prompt
