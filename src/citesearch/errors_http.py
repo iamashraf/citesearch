@@ -1,4 +1,4 @@
-"""The one HTTP error body every router returns, plus a per-request id."""
+"""The error body for auth and grounding, plus a per-request id. The ask, ingest and jobs routes still return FastAPI's {detail}."""
 
 import uuid
 
