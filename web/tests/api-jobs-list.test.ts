@@ -16,7 +16,7 @@ describe("GET /api/jobs", () => {
 
     expect(res.status).toBe(200);
     expect((await res.json()).jobs).toHaveLength(1);
-    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/v1/jobs", { method: "GET" });
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/v1/jobs", { method: "GET", headers: expect.any(Headers) });
   });
 
   test("passes through a limit query param", async () => {
@@ -25,7 +25,7 @@ describe("GET /api/jobs", () => {
 
     await GET(new Request("http://localhost/api/jobs?limit=5"));
 
-    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/v1/jobs?limit=5", { method: "GET" });
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/v1/jobs?limit=5", { method: "GET", headers: expect.any(Headers) });
   });
 
   test("surfaces a backend error", async () => {

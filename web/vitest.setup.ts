@@ -1,6 +1,16 @@
 import { cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach } from "vitest";
+
+// The proxy routes refuse to call the backend without a token file; give every test one.
+const tokenDir = mkdtempSync(join(tmpdir(), "citesearch-web-tokens-"));
+writeFileSync(join(tokenDir, "api"), "test-api-token");
+writeFileSync(join(tokenDir, "write"), "test-write-token");
+process.env.API_TOKEN_FILE = join(tokenDir, "api");
+process.env.WRITE_TOKEN_FILE = join(tokenDir, "write");
 
 afterEach(() => {
   cleanup();
