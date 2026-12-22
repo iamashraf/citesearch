@@ -1,12 +1,10 @@
 import time
 import uuid
 
-import requests
-
 from conftest import wait_for_job
 
 
-def test_reingesting_an_unchanged_source_does_not_invalidate_the_answer_cache(base_url, docs_dir):
+def test_reingesting_an_unchanged_source_does_not_invalidate_the_answer_cache(base_url, docs_dir, api, write):
     """Raw ingest latency is too fast and noisy on this stack (~0.15-0.25s
     for a one-sentence doc either way) to tell a dedup skip apart from a
     real re-embed -- an earlier version of this test used a 2.0s threshold
@@ -23,23 +21,23 @@ def test_reingesting_an_unchanged_source_does_not_invalidate_the_answer_cache(ba
     )
     query = f"In what year was the fictional Kethrin-{marker} protocol invented?"
     try:
-        first_ingest = requests.post(f"{base_url}/v1/ingest", json={"source": fixture_path.name}, timeout=60)
+        first_ingest = write.post(f"{base_url}/v1/ingest", json={"source": fixture_path.name}, timeout=60)
         assert first_ingest.status_code == 202
-        assert wait_for_job(base_url, first_ingest.json()["job_id"])["status"] == "done"
+        assert wait_for_job(api, base_url, first_ingest.json()["job_id"])["status"] == "done"
 
         # Primes the answer cache -- a real LLM call, several seconds.
-        first = requests.post(f"{base_url}/v1/ask", json={"query": query}, timeout=60)
+        first = api.post(f"{base_url}/v1/ask", json={"query": query}, timeout=60)
         assert first.status_code == 200
         assert "3042" in first.json()["answer"]
 
         # Unchanged re-ingest: dedup must skip it entirely, so the index
         # generation (part of the answer cache key) must not bump.
-        second_ingest = requests.post(f"{base_url}/v1/ingest", json={"source": fixture_path.name}, timeout=60)
+        second_ingest = write.post(f"{base_url}/v1/ingest", json={"source": fixture_path.name}, timeout=60)
         assert second_ingest.status_code == 202
-        assert wait_for_job(base_url, second_ingest.json()["job_id"])["status"] == "done"
+        assert wait_for_job(api, base_url, second_ingest.json()["job_id"])["status"] == "done"
 
         start = time.monotonic()
-        second = requests.post(f"{base_url}/v1/ask", json={"query": query}, timeout=60)
+        second = api.post(f"{base_url}/v1/ask", json={"query": query}, timeout=60)
         elapsed = time.monotonic() - start
 
         assert second.status_code == 200

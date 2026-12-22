@@ -92,6 +92,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./evals:/app/evals
+      - ./data/secrets:/run/secrets:ro
     env_file:
       - .env.local
     environment:
@@ -100,6 +101,10 @@ services:
       - API_HOST=0.0.0.0
       - OLLAMA_BASE_URL=http://host.containers.internal:11434
       - NATS_URL=nats://nats:4222
+      # One token per role, written by `citesearch auth init` (see README quickstart).
+      - GROUND_TOKEN_FILE=/run/secrets/ground_token
+      - API_TOKEN_FILE=/run/secrets/api_token
+      - WRITE_TOKEN_FILE=/run/secrets/write_token
       # Read from the host shell; blank means the app falls back to GENERATOR__API_KEY.
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
     ports:
@@ -151,7 +156,14 @@ services:
     build: ./web
     environment:
       - BACKEND_URL=http://app:8000
+      # The web server adds these bearer tokens to its calls; it never sends them to the browser.
+      - API_TOKEN_FILE=/run/secrets/api_token
+      - WRITE_TOKEN_FILE=/run/secrets/write_token
       - OTEL_EXPORTER_ENDPOINT=http://otel-collector:4318/v1/traces
+    volumes:
+      # Only the two tokens the web server needs, not the ground token.
+      - ./data/secrets/api_token:/run/secrets/api_token:ro
+      - ./data/secrets/write_token:/run/secrets/write_token:ro
     ports:
       - "127.0.0.1:3000:3000"
     logging:
