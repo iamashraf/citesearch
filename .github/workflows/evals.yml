@@ -33,8 +33,8 @@ jobs:
       OLLAMA_BASE_URL: http://localhost:11434
       GENERATOR__PROVIDER: ollama
       # Fail the run when the pass rate (percent) is below this value.
-      # Placeholder: tune from the first full-run numbers.
-      PROMPTFOO_PASS_RATE_THRESHOLD: "50"
+      # Full runs on llama3.1:8b scored 88% (54/61) and 92% (56/61).
+      PROMPTFOO_PASS_RATE_THRESHOLD: "85"
     steps:
       # clean: false keeps the prebuilt, gitignored data/index on the runner.
       - uses: actions/checkout@v4
