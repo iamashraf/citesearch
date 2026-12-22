@@ -1626,7 +1626,7 @@ def test_answer_passes_structured_system_prompt_for_ollama(monkeypatch):
 def test_structured_answer_passes_requires_grounded_and_citations():
     assert (
         structured_answer_passes(
-            StructuredAnswer(grounded=True, answer="x", citations=[1]),
+            StructuredAnswer(grounded=True, answer="x [1]", citations=[1]),
             num_chunks=3,
         )
         is True
@@ -2078,3 +2078,15 @@ def test_format_context_keeps_a_source_name_on_one_line_so_it_cannot_forge_a_chu
     context = format_context([Document(page_content="body", metadata={"source": source})])
 
     assert len(re.findall(r"^\[\d+\] \(source:", context, flags=re.MULTILINE)) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "citations"),
+    [("x [9]", [1]), ("x [1][9]", [1]), ("x [0]", [1]), ("no marker at all", [1]), ("x [99999999999999999999999999]", [1])],
+)
+def test_structured_answer_needs_in_range_markers_in_the_text_not_only_in_the_citations_list(text, citations):
+    assert not structured_answer_passes(StructuredAnswer(grounded=True, answer=text, citations=citations), num_chunks=2)
+
+
+def test_structured_answer_with_markers_in_range_still_passes():
+    assert structured_answer_passes(StructuredAnswer(grounded=True, answer="a [1] and b [2]", citations=[1, 2]), num_chunks=2)

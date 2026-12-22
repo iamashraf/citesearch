@@ -156,7 +156,7 @@ def structured_answer_passes(result: StructuredAnswer, num_chunks: int) -> bool:
     """Structured-output counterpart to citation_guardrail_passes."""
     if not result.grounded or not result.citations or not result.answer.strip():
         return False
-    return all(1 <= c <= num_chunks for c in result.citations)
+    return all(1 <= c <= num_chunks for c in result.citations) and citation_guardrail_passes(result.answer, num_chunks)
 
 
 def _structured_retry_feedback(result: StructuredAnswer | None) -> str:
