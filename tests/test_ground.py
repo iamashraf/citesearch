@@ -16,7 +16,7 @@ from langchain_core.documents import Document
 from citesearch import ground
 from citesearch.api import app
 from citesearch.bm25_index import ChromaReadError
-from citesearch.config import ProviderConfig, Settings
+from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.retrieve import RetrievedChunks
 
 ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
@@ -50,13 +50,13 @@ def chunk(text="Refunds are paid within 14 days.", doc_id="abc", index=0, **meta
 
 
 @pytest.fixture
-def use_settings(monkeypatch, tmp_path):
+def use_settings(monkeypatch, tmp_path, dependency_overrides):
     token_file = tmp_path / "token"
     token_file.write_text(TOKEN + "\n")
 
     def use(**overrides) -> Settings:
         s = make_settings(docs_dir=Path("/srv/docs"), ground_token_file=token_file, **overrides)
-        monkeypatch.setattr("citesearch.ground.get_settings", lambda: s)
+        dependency_overrides[get_settings] = lambda: s
         return s
 
     monkeypatch.setattr("citesearch.ground.get_index_generation", lambda settings: 7)

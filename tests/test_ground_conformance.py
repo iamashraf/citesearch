@@ -16,6 +16,7 @@ from langchain_core.documents import Document
 
 from citesearch import ground
 from citesearch.api import app
+from citesearch.config import get_settings
 from citesearch.index import build_index
 from citesearch.ingest import make_source_doc_id
 from citesearch.retrieve import RetrievedChunks
@@ -35,7 +36,7 @@ SOURCES = {
 
 
 @pytest.fixture
-def indexed(tmp_path, monkeypatch):
+def indexed(tmp_path, monkeypatch, dependency_overrides):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: HashEmbeddings())
     monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     token_file = tmp_path / "token"
@@ -43,7 +44,7 @@ def indexed(tmp_path, monkeypatch):
     settings = make_settings(
         index_dir=tmp_path / "index", rerank_enabled=False, docs_dir=tmp_path, ground_token_file=token_file
     )
-    monkeypatch.setattr("citesearch.ground.get_settings", lambda: settings)
+    dependency_overrides[get_settings] = lambda: settings
     ground._slots.cache_clear()
     build_index(
         [

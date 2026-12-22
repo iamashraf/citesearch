@@ -2,7 +2,6 @@
 
 import asyncio
 import hashlib
-import hmac
 import logging
 import re
 import threading
@@ -13,8 +12,9 @@ from datetime import date
 from functools import lru_cache, partial
 from importlib.metadata import version
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from langchain_core.documents import Document
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
@@ -22,18 +22,17 @@ from pydantic_core import PydanticCustomError
 from citesearch.access import caller_labels
 from citesearch.config import Settings, get_settings
 from citesearch.embeddings import get_embeddings
-from citesearch.errors_http import error_response, request_id
+from citesearch.errors_http import HttpError, error_response, request_id
 from citesearch.index import CHUNK_SIZE, get_chunk_count, get_index_generation, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
 from citesearch.retrieve import retrieve
+from citesearch.security import Role, require
 
 logger = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 300
 PROVIDER = {"name": "citesearch", "version": version("citesearch")}
 TRACEPARENT = re.compile(r"(?!ff)[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
-
-router = APIRouter()
 
 
 class Unavailable(Exception):
@@ -165,17 +164,6 @@ def _read_token(settings: Settings) -> bytes | None:
     return token or None
 
 
-def _refuse(http_request: Request, settings: Settings, request_id: str) -> JSONResponse | None:
-    """Fails closed: with no usable token the routes are 503, never open."""
-    token = _read_token(settings)
-    if token is None:
-        return error_response(503, "unavailable", request_id)
-    scheme, _, given = http_request.headers.get("Authorization", "").partition(" ")
-    if scheme.lower() == "bearer" and hmac.compare_digest(given.encode(), token):
-        return None
-    return error_response(401, "unauthorized", request_id, headers={"WWW-Authenticate": "Bearer"})
-
-
 def _invalid(error: ValidationError, request_id: str) -> JSONResponse:
     """A fixed body: pydantic's own would echo the query text."""
     errors = error.errors()
@@ -190,33 +178,41 @@ def _trace_id(http_request: Request) -> str | None:
     return match[1] if match and match[1] != "0" * 32 else None
 
 
-async def _logged(route: str, http_request: Request, handler: Callable[[Request, str], Awaitable[JSONResponse]]) -> JSONResponse:
+class LoggedRoute(APIRoute):
     """One log line per call: status, request id, trace id and time. Never the query or the token."""
-    rid, started = request_id(http_request), time.monotonic()
-    response = await handler(http_request, rid)
-    logger.info(
-        "%s status=%d request_id=%s trace=%s ms=%d",
-        route, response.status_code, rid, _trace_id(http_request) or "-", (time.monotonic() - started) * 1000,
-    )  # fmt: skip
-    return response
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        handler = super().get_route_handler()
+
+        async def logged(http_request: Request) -> Response:
+            started = time.monotonic()
+            try:
+                response = await handler(http_request)
+            except HttpError as error:
+                response = error.response(http_request)
+            logger.info(
+                "%s status=%d request_id=%s trace=%s ms=%d",
+                self.name, response.status_code, request_id(http_request), _trace_id(http_request) or "-", (time.monotonic() - started) * 1000,
+            )  # fmt: skip
+            return response
+
+        return logged
+
+
+router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.GROUND))])
+probes = APIRouter()
 
 
 @router.post("/v1/ground")
-async def ground(http_request: Request) -> JSONResponse:
-    return await _logged("ground", http_request, _ground_route)
-
-
-async def _ground_route(http_request: Request, request_id: str) -> JSONResponse:
-    settings = get_settings()
-    if refused := _refuse(http_request, settings, request_id):
-        return refused
+async def ground(http_request: Request, settings: Settings = Depends(get_settings)) -> JSONResponse:
+    rid = request_id(http_request)
     try:
         request = GroundRequest.model_validate_json(await http_request.body())
     except ValidationError as error:
-        return _invalid(error, request_id)
+        return _invalid(error, rid)
     slots = _slots(settings.ground_max_concurrency)
     if not slots.acquire(blocking=False):
-        return error_response(429, "overloaded", request_id)
+        return error_response(429, "overloaded", rid)
     work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings))
     work.add_done_callback(partial(_release, slots))
     try:
@@ -225,8 +221,8 @@ async def _ground_route(http_request: Request, request_id: str) -> JSONResponse:
         body = _response(settings, request, "none", [], "deadline")
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
-        return error_response(503, "unavailable", request_id)
-    return JSONResponse({**body, "request_id": request_id})
+        return error_response(503, "unavailable", rid)
+    return JSONResponse({**body, "request_id": rid})
 
 
 def _capabilities(settings: Settings) -> dict:
@@ -249,22 +245,15 @@ def _capabilities(settings: Settings) -> dict:
 
 
 @router.get("/v1/capabilities")
-async def capabilities(http_request: Request) -> JSONResponse:
-    return await _logged("capabilities", http_request, _capabilities_route)
-
-
-async def _capabilities_route(http_request: Request, request_id: str) -> JSONResponse:
-    settings = get_settings()
-    if refused := _refuse(http_request, settings, request_id):
-        return refused
+async def capabilities(http_request: Request, settings: Settings = Depends(get_settings)) -> JSONResponse:
     try:
         return JSONResponse(await asyncio.to_thread(_capabilities, settings))
     except Exception as error:
         logger.warning("capabilities unavailable: %s", type(error).__name__)
-        return error_response(503, "unavailable", request_id)
+        return error_response(503, "unavailable", request_id(http_request))
 
 
-@router.get("/healthz")
+@probes.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
@@ -274,11 +263,11 @@ def _probe(settings: Settings) -> None:
     get_embeddings(settings).embed_query("ready")
 
 
-@router.get("/readyz")
-async def readyz() -> JSONResponse:
+@probes.get("/readyz")
+async def readyz(settings: Settings = Depends(get_settings)) -> JSONResponse:
     """Open, and a real probe: the index answers a count and the embedding backend embeds."""
     try:
-        await asyncio.to_thread(_probe, get_settings())
+        await asyncio.to_thread(_probe, settings)
     except Exception as error:
         logger.warning("not ready: %s", type(error).__name__)
         return error_response(503, "unavailable")

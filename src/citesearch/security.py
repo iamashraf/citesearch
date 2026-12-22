@@ -1,0 +1,51 @@
+"""Bearer-token authorisation: one role per credential file, and a token never opens another role's routes."""
+
+import hmac
+from collections.abc import Callable
+from enum import Enum
+from functools import cache
+from pathlib import Path
+
+from fastapi import Depends, Request
+
+from citesearch.config import Settings, get_settings
+from citesearch.errors_http import HttpError
+
+
+class Role(Enum):
+    """Each member needs a `<value>_token_file` setting."""
+
+    GROUND = "ground"
+
+
+class TokenSource:
+    """Reads the token file on every call, so rotating it needs no restart; blank or missing means unconfigured."""
+
+    def __init__(self, path: Path | None):
+        self._path = path
+
+    def read(self) -> bytes | None:
+        try:
+            token = self._path.read_bytes().strip() if self._path else b""
+        except OSError:
+            return None
+        return token or None
+
+
+def token_source(settings: Settings, role: Role) -> TokenSource:
+    return TokenSource(getattr(settings, f"{role.value}_token_file"))
+
+
+@cache
+def require(role: Role) -> Callable[..., None]:
+    """A dependency that fails closed: no usable token is 503, a missing or wrong one is 401."""
+
+    def check(request: Request, settings: Settings = Depends(get_settings)) -> None:
+        token = token_source(settings, role).read()
+        if token is None:
+            raise HttpError(503, "unavailable")
+        scheme, _, given = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), token):
+            raise HttpError(401, "unauthorized", {"WWW-Authenticate": "Bearer"})
+
+    return check

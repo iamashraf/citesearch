@@ -4,6 +4,7 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
 from citesearch.api import app
+from citesearch.config import get_settings
 from citesearch.index import build_index
 from tests.test_ground import AUTH, BODY, TOKEN, make_settings
 from tests.test_retrieve import FakeCache
@@ -25,13 +26,13 @@ def _doc(text, doc_id, labels, **meta):
 
 
 @pytest.fixture
-def indexed(tmp_path, monkeypatch):
+def indexed(tmp_path, monkeypatch, dependency_overrides):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: HashEmbeddings())
     monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     token_file = tmp_path / "token"
     token_file.write_text(TOKEN)
     settings = make_settings(index_dir=tmp_path / "index", rerank_enabled=False, docs_dir=tmp_path, ground_token_file=token_file)
-    monkeypatch.setattr("citesearch.ground.get_settings", lambda: settings)
+    dependency_overrides[get_settings] = lambda: settings
     build_index(
         [
             _doc("# Policy\n\n## Refunds\n\nRefunds are paid within 14 days.", "pub", "public", effective_date="2026-01-15"),

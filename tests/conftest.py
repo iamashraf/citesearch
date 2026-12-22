@@ -19,6 +19,15 @@ def _clear_process_local_index_caches():
     clear()
 
 
+@pytest.fixture
+def dependency_overrides():
+    """The app's dependency overrides, cleared after the test."""
+    from citesearch.api import app
+
+    yield app.dependency_overrides
+    app.dependency_overrides.clear()
+
+
 class FakeCache:
     def __init__(self):
         self.store = {}

@@ -25,6 +25,21 @@ def error_response(
     return JSONResponse(status_code=status, content=body, headers=headers)
 
 
+class HttpError(Exception):
+    """Raised by a dependency to refuse a call with the standard error body."""
+
+    def __init__(self, status: int, error: str, headers: dict[str, str] | None = None):
+        super().__init__(error)
+        self.status, self.error, self.headers = status, error, headers
+
+    def response(self, request: Request) -> JSONResponse:
+        return error_response(self.status, self.error, request_id(request), headers=self.headers)
+
+
+async def http_error_handler(request: Request, error: Exception) -> JSONResponse:
+    return error.response(request)
+
+
 def request_id(request: Request) -> str:
     """Made on first use and kept on the request, so a refusal, the reply and the log line share one id."""
     if not hasattr(request.state, "request_id"):
