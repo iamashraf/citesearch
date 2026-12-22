@@ -14,10 +14,8 @@ from pydantic import ValidationError
 from citesearch import ground_service
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_retriever
-from citesearch.embeddings import get_embeddings
 from citesearch.errors_http import HttpError, error_response, request_id
 from citesearch.ground_service import GroundRequest, Overloaded, Retriever
-from citesearch.index import get_chunk_count
 from citesearch.security import Role, require
 
 logger = logging.getLogger(__name__)
@@ -60,7 +58,6 @@ class LoggedRoute(APIRoute):
 
 
 router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.GROUND))])
-probes = APIRouter()
 
 
 router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.GROUND))])
@@ -93,24 +90,3 @@ async def capabilities(http_request: Request, settings: Settings = Depends(get_s
     except Exception as error:
         logger.warning("capabilities unavailable: %s", type(error).__name__)
         return error_response(503, "unavailable", request_id(http_request))
-
-
-@probes.get("/healthz")
-def healthz() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-def _probe(settings: Settings) -> None:
-    get_chunk_count(settings)
-    get_embeddings(settings).embed_query("ready")
-
-
-@probes.get("/readyz")
-async def readyz(settings: Settings = Depends(get_settings)) -> JSONResponse:
-    """Open, and a real probe: the index answers a count and the embedding backend embeds."""
-    try:
-        await asyncio.to_thread(_probe, settings)
-    except Exception as error:
-        logger.warning("not ready: %s", type(error).__name__)
-        return error_response(503, "unavailable")
-    return JSONResponse({"status": "ready"})

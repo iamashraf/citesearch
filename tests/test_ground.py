@@ -674,36 +674,6 @@ def test_no_usable_token_fails_closed_with_503(bare_client, fake_retrieve, use_s
     assert fake_retrieve.calls == []
 
 
-def test_health_and_ready_are_open(bare_client, use_settings, monkeypatch):
-    s = use_settings()
-    s.ground_token_file = None
-    monkeypatch.setattr("citesearch.routes.ground.get_chunk_count", lambda settings: 3)
-    monkeypatch.setattr("citesearch.routes.ground.get_embeddings", lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})())
-
-    assert bare_client.get("/healthz").json() == {"status": "ok"}
-    assert bare_client.get("/readyz").status_code == 200
-
-
-@pytest.mark.parametrize("broken", ["index", "embeddings"])
-def test_readyz_is_503_when_the_index_or_embedding_backend_is_unusable(bare_client, use_settings, monkeypatch, broken):
-    use_settings()
-
-    def down(*args):
-        raise ConnectionError("down")
-
-    class Embeddings:
-        def embed_query(self, text):
-            raise ConnectionError("ollama down")
-
-    monkeypatch.setattr("citesearch.routes.ground.get_chunk_count", down if broken == "index" else lambda settings: 3)
-    monkeypatch.setattr("citesearch.routes.ground.get_embeddings", (lambda settings: Embeddings()) if broken == "embeddings" else (lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})()))
-
-    response = bare_client.get("/readyz")
-
-    assert response.status_code == 503
-    assert error_body(response) == {"error": "unavailable"}
-
-
 def test_capabilities_describe_the_provider_honestly(client, use_settings, monkeypatch):
     use_settings(ground_max_items=7, ground_max_concurrency=2)
     monkeypatch.setattr("citesearch.ground_service.list_labels", lambda settings: ["hr", "public"])

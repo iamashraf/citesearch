@@ -6,14 +6,12 @@ as before) then enqueue a job and return 202 -- the real dispatch/
 build_index work happens in the separate worker process (worker.py),
 never during a request."""
 
-import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-import requests
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
@@ -26,9 +24,9 @@ from citesearch.bm25_index import get_bm25_index
 from citesearch.config import get_settings
 from citesearch.evaluate import run_evaluation, summarize
 from citesearch.errors_http import HttpError, http_error_handler
-from citesearch.routes.ground import probes as probes_router
+from citesearch.routes.health import router as health_router
 from citesearch.routes.ground import router as ground_router
-from citesearch.index import get_chunk_count, load_index
+from citesearch.index import load_index
 from citesearch.ingest import (
     PathSecurityError,
     UnsupportedFileTypeError,
@@ -52,8 +50,6 @@ from citesearch.seed import seed_if_needed
 from citesearch.tracing import configure_logging, configure_metrics, configure_tracing
 
 logger = logging.getLogger(__name__)
-
-READY_OLLAMA_TIMEOUT_SECONDS = 5
 
 # uvicorn only configures its own loggers (uvicorn, uvicorn.access), never
 # arbitrary app loggers -- without this, seed.py's INFO-level progress logs
@@ -96,7 +92,7 @@ GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
 
 app = FastAPI(title="citesearch", lifespan=lifespan)
 app.include_router(ground_router)
-app.include_router(probes_router)
+app.include_router(health_router)
 app.add_exception_handler(HttpError, http_error_handler)
 
 FastAPIInstrumentor.instrument_app(app)
@@ -118,51 +114,6 @@ def _not_found_handler(request: Request, exc: Exception) -> JSONResponse:
 @app.exception_handler(LLMUnavailableError)
 def _service_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": str(exc)})
-
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    """No dependency on Settings/Ollama/anything external -- the compose
-    healthcheck gates on this, so it must reflect only "is the process up"."""
-    return {"status": "ok"}
-
-
-@app.get("/ready")
-async def ready() -> JSONResponse:
-    """Checks each dependency independently so a 503 body says which one is down."""
-    settings = get_settings()
-    dependencies = {}
-
-    try:
-        # Not load_index(settings) -- that's resident (Task 1), so after
-        # one success it never touches Chroma again and would report "ok"
-        # forever even if Chroma died later. get_chunk_count() runs a real
-        # count() query against the resident client's backing store every
-        # single call.
-        get_chunk_count(settings)
-        dependencies["chroma"] = "ok"
-    except Exception:
-        dependencies["chroma"] = "unreachable"
-
-    try:
-        await get_async_cache_client(settings).ping()
-        dependencies["redis"] = "ok"
-    except Exception:
-        dependencies["redis"] = "unreachable"
-
-    try:
-        response = await asyncio.to_thread(
-            requests.get,
-            f"{settings.ollama_base_url}/api/tags",
-            timeout=READY_OLLAMA_TIMEOUT_SECONDS,
-        )
-        response.raise_for_status()
-        dependencies["ollama"] = "ok"
-    except Exception:
-        dependencies["ollama"] = "unreachable"
-
-    status_code = 200 if all(status == "ok" for status in dependencies.values()) else 503
-    return JSONResponse(status_code=status_code, content=dependencies)
 
 
 class IngestRequest(BaseModel):

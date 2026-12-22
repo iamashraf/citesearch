@@ -2,7 +2,6 @@ import logging
 import uuid
 
 import pytest
-import requests
 from fastapi.testclient import TestClient
 
 from citesearch.answer import AnswerResult
@@ -183,13 +182,6 @@ def test_startup_configures_logging_and_metrics_alongside_tracing(monkeypatch):
         ("logging", "citesearch-app"),
         ("metrics", "citesearch-app"),
     ]
-
-
-def test_health_returns_ok():
-    client = TestClient(app)
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
 
 
 def test_ingest_returns_202_with_a_job_id(monkeypatch):
@@ -849,51 +841,3 @@ def test_package_logger_configured_for_info_with_a_handler():
     package_logger = logging.getLogger("citesearch")
     assert package_logger.getEffectiveLevel() <= logging.INFO
     assert len(package_logger.handlers) >= 1
-
-
-class _FakeAsyncRedisClient:
-    async def ping(self):
-        return True
-
-
-def test_ready_reports_each_dependency_independently(monkeypatch):
-    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
-
-    def failing_get_chunk_count(settings):
-        raise RuntimeError("chroma down")
-
-    monkeypatch.setattr("citesearch.api.get_chunk_count", failing_get_chunk_count)
-    monkeypatch.setattr(
-        "citesearch.api.get_async_cache_client", lambda settings: _FakeAsyncRedisClient()
-    )
-
-    def fake_get(url, timeout):
-        return type("FakeResponse", (), {"raise_for_status": lambda self: None})()
-
-    monkeypatch.setattr(requests, "get", fake_get)
-
-    response = TestClient(app).get("/ready")
-
-    assert response.status_code == 503
-    body = response.json()
-    assert body["chroma"] == "unreachable"
-    assert body["redis"] == "ok"
-    assert body["ollama"] == "ok"
-
-
-def test_ready_returns_200_when_all_dependencies_are_reachable(monkeypatch):
-    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
-    monkeypatch.setattr("citesearch.api.get_chunk_count", lambda settings: 0)
-    monkeypatch.setattr(
-        "citesearch.api.get_async_cache_client", lambda settings: _FakeAsyncRedisClient()
-    )
-
-    def fake_get(url, timeout):
-        return type("FakeResponse", (), {"raise_for_status": lambda self: None})()
-
-    monkeypatch.setattr(requests, "get", fake_get)
-
-    response = TestClient(app).get("/ready")
-
-    assert response.status_code == 200
-    assert response.json() == {"chroma": "ok", "redis": "ok", "ollama": "ok"}
