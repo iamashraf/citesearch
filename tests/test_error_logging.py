@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from citesearch.config import Settings, get_settings
-from citesearch.deps import get_answerer, get_job_store, get_publisher, get_source_validator
+from citesearch.deps import get_answerer, get_evaluator, get_job_store, get_publisher, get_source_validator
 from citesearch.jobs import JobStoreError
 from citesearch.llm import LLMUnavailableError
 from citesearch.queue import QueuePublishError
@@ -77,6 +77,29 @@ def test_an_unexpected_exception_is_a_json_500_that_never_shows_its_text(app, ca
     assert "/v1/ask" in line
     assert response.json()["request_id"] in line
     assert "secret" not in line
+
+
+def test_a_missing_file_is_the_callers_fault_only_on_ingest(app, caplog):
+    def missing(source):
+        raise FileNotFoundError(source)
+
+    def no_golden_file(settings, path):
+        raise FileNotFoundError(path)
+
+    app.dependency_overrides[get_job_store] = BrokenStore
+    app.dependency_overrides[get_source_validator] = lambda: missing
+    app.dependency_overrides[get_evaluator] = lambda: no_golden_file
+    client = TestClient(app, raise_server_exceptions=False)
+
+    ingest = client.post("/v1/ingest", json={"source": "/docs/nope.md"})
+    evaluate = client.post("/v1/evaluate", json={})
+
+    assert (ingest.status_code, ingest.json()["error"]) == (404, "not_found")
+    assert (evaluate.status_code, evaluate.json()["error"]) == (500, "internal")
+    ingest_line, evaluate_line = warnings(caplog)
+    assert "FileNotFoundError" in ingest_line and "/v1/ingest" in ingest_line
+    assert "nope.md" not in ingest_line
+    assert "FileNotFoundError" in evaluate_line and "/v1/evaluate" in evaluate_line
 
 
 def test_a_failed_publish_is_logged_too(app, caplog):

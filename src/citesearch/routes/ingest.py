@@ -66,7 +66,11 @@ async def ingest(
     publish: Publisher = Depends(get_publisher),
     validate=Depends(get_source_validator),
 ) -> JobAcceptedResponse:
-    validate(request.source)
+    try:
+        validate(request.source)
+    except FileNotFoundError as exc:  # only here is a missing file the caller's mistake; elsewhere it is a server fault
+        log_failure(http_request, exc)
+        raise HttpError(404, "not_found") from exc
     return await _accept(http_request, store, publish, settings, "ingest", request.source)
 
 

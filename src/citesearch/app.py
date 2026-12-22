@@ -30,7 +30,6 @@ ERROR_CODES = {
     PathSecurityError: (400, "path_not_allowed"),
     UrlSecurityError: (400, "url_not_allowed"),
     UnsupportedFileTypeError: (400, "unsupported_type"),
-    FileNotFoundError: (404, "not_found"),
     JobStoreError: (503, "unavailable"),
     LLMUnavailableError: (503, "model_unavailable"),
 }
