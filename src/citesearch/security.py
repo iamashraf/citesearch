@@ -14,6 +14,7 @@ from citesearch.errors_http import HttpError
 
 logger = logging.getLogger(__name__)
 _warned: set[tuple["Role", str]] = set()
+SHARED = "shares a secret with another role"
 
 
 class Role(Enum):
@@ -43,6 +44,11 @@ def _warn_once(role: Role, problem: str) -> None:
         logger.warning("%s token file %s; the role answers 503", role.value, problem)
 
 
+def _recovered(role: "Role", shared: bool) -> None:
+    """Forgets a role's logged problems of one kind, so a later relapse is logged again."""
+    _warned.difference_update({key for key in _warned if key[0] is role and (key[1] == SHARED) == shared})
+
+
 class TokenSource:
     """Reads the token file on every call, so rotating it needs no restart; blank or missing means unconfigured."""
 
@@ -53,8 +59,10 @@ class TokenSource:
         if self._path is None:
             return None
         token, state = read_token(self._path)
-        if token is None and self._role:
+        if self._role and token is None:
             _warn_once(self._role, f"is {state}")
+        elif self._role:
+            _recovered(self._role, shared=False)
         return token
 
 
@@ -82,11 +90,13 @@ def require(role: Role) -> Callable[..., None]:
         token = token_source(settings, role).read()
         if token is None:
             raise HttpError(503, "unavailable")
-        if any(token_source(settings, other).read() == token for other in Role if other is not role):
-            _warn_once(role, "shares a secret with another role")  # tokens rotate live, so the startup check is not enough
-            raise HttpError(503, "unavailable")
         scheme, _, given = request.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), token):
             raise HttpError(401, "unauthorized", {"WWW-Authenticate": "Bearer"})
+        # After the credential check, so a caller without the token cannot learn that two roles share a secret.
+        if any(token_source(settings, other).read() == token for other in Role if other is not role):
+            _warn_once(role, SHARED)  # tokens rotate live, so the startup check is not enough
+            raise HttpError(503, "unavailable")
+        _recovered(role, shared=True)
 
     return check

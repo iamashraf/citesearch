@@ -230,3 +230,14 @@ def test_unconfigured_roles_do_not_count_as_equal(secured):
     secured.unconfigure(Role.WRITE)
 
     assert_distinct_tokens(secured.settings)
+
+
+@pytest.mark.parametrize("credential", [None, "not-the-token"])
+def test_a_caller_without_the_token_cannot_learn_that_two_roles_share_a_secret(secured, caplog, credential):
+    shared = secured.tokens[Role.API]
+    secured.files["ground_token_file"].write_text(shared)
+
+    response = secured.call("get", "/v1/jobs", credential)
+
+    assert response.status_code == 401
+    assert "shares a secret" not in caplog.text

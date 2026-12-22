@@ -133,3 +133,34 @@ def test_nothing_secret_reaches_the_logs(tmp_path, caplog):
     client.get("/guarded", headers={"Authorization": f"Bearer {TOKEN}"})
     assert "wrong-guess" not in caplog.text
     assert TOKEN not in caplog.text
+
+
+def test_a_role_that_recovers_and_fails_again_is_logged_again(tmp_path, caplog):
+    client, settings = make_client(tmp_path, None)
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    client.get("/guarded", headers=headers)
+    settings.ground_token_file.write_text(TOKEN)
+    assert client.get("/guarded", headers=headers).status_code == 200
+    settings.ground_token_file.unlink()
+    client.get("/guarded", headers=headers)
+
+    assert warnings(caplog) == ["ground token file is missing; the role answers 503"] * 2
+
+
+def test_a_shared_secret_is_logged_once_per_episode_and_again_after_a_fix(tmp_path, caplog):
+    client, settings = make_client(tmp_path)
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    settings.api_token_file = tmp_path / "api_token"
+
+    def clash(on: bool) -> None:
+        settings.api_token_file.write_text(TOKEN if on else "another-secret")
+
+    clash(True)
+    client.get("/guarded", headers=headers)
+    client.get("/guarded", headers=headers)
+    clash(False)
+    assert client.get("/guarded", headers=headers).status_code == 200
+    clash(True)
+    client.get("/guarded", headers=headers)
+
+    assert len(warnings(caplog)) == 2
