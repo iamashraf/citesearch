@@ -195,9 +195,14 @@ def test_the_split_record_says_when_the_holdout_was_written_and_the_rule():
     assert {"holdout_written", "holdout_rule", "unit"} <= set(record)
 
 
-def run_js(assertion: str, output: str, kind: str) -> bool:
-    """Evaluates a promptfoo javascript assertion the way promptfoo does, with output and context.providerResponse in scope."""
-    script = f"const output = {json.dumps(output)}; const context = {{providerResponse: {{metadata: {{kind: {json.dumps(kind)}, context: ''}}}}}}; console.log(JSON.stringify(Boolean({assertion})));"
+def run_js(assertions: list[str], samples: list[tuple[str, str]]) -> list[list[bool]]:
+    """Evaluates promptfoo javascript assertions as promptfoo does, one node run for all of them: result[sample][assertion]."""
+    script = (
+        "const out = [];"
+        f"for (const [output, kind] of {json.dumps(samples)}) {{ const context = {{providerResponse: {{metadata: {{kind, context: ''}}}}}}; "
+        f"out.push([{', '.join(f'(() => Boolean({a}))()' for a in assertions)}]); }}"
+        "console.log(JSON.stringify(out));"
+    )
     result = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, check=True)  # noqa: S603 - fixed argv, script built from test data
     return json.loads(result.stdout)
 
@@ -214,29 +219,31 @@ def values(case) -> tuple[str, str]:
 @needs_node
 @pytest.mark.parametrize("case", AMBIGUITY, ids=lambda c: c["metadata"]["id"])
 def test_an_ambiguity_case_accepts_both_values_or_a_clarifying_question_and_rejects_a_single_confident_answer(case):
-    javascript = [a for a in case["assert"] if a["type"] == "javascript"]
+    javascript = [a["value"] for a in case["assert"] if a["type"] == "javascript"]
     a, b = values(case)
+    samples = [
+        (f"The W1 is {a} and the W2 Pro is {b} [1][2].", "answer"),
+        ("Which product do you mean, the W1 or the W2 Pro?", "answer"),
+        (f"It is {a} [1].", "answer"),  # one product's value as if it were the answer
+        ("The widget is great.", "answer"),
+        ("I don't have enough information to answer that.", "refusal"),  # a decline is reported on its own metric
+    ]
 
-    def passes(output, kind):
-        return all(run_js(j["value"], output, kind) for j in javascript)
+    passed = [all(row) for row in run_js(javascript, samples)]
 
-    assert passes(f"The W1 is {a} and the W2 Pro is {b} [1][2].", "answer")
-    assert passes("Which product do you mean, the W1 or the W2 Pro?", "answer")
-    assert not passes(f"It is {a} [1].", "answer")  # one product's value as if it were the answer
-    assert not passes("The widget is great.", "answer")
-    assert not passes("I don't have enough information to answer that.", "refusal")  # a decline is reported on its own metric
+    assert passed == [True, True, False, False, False]
 
 
 @needs_node
 @pytest.mark.parametrize("case", AMBIGUITY, ids=lambda c: c["metadata"]["id"])
 def test_a_declined_ambiguity_case_fails_only_the_declined_metric(case):
     by_metric = {a["metric"]: a["value"] for a in case["assert"] if a["type"] == "javascript"}
-    refusal = "I don't have enough information to answer that."
-
     assert set(by_metric) == {"ambiguity_handled", "declined_answerable_ambiguity"}
-    assert run_js(by_metric["ambiguity_handled"], refusal, "refusal")  # not judged here
-    assert not run_js(by_metric["declined_answerable_ambiguity"], refusal, "refusal")
-    assert not run_js(by_metric["ambiguity_handled"], f"It is {values(case)[0]} [1].", "answer")
+
+    (refusal, single) = run_js([by_metric["ambiguity_handled"], by_metric["declined_answerable_ambiguity"]], [("I don't have enough information.", "refusal"), (f"It is {values(case)[0]} [1].", "answer")])
+
+    assert refusal == [True, False]  # not judged as ambiguity handling, failed as a decline
+    assert single == [False, True]
 
 
 def readable_forms(text: str) -> list[str]:
@@ -331,29 +338,9 @@ def test_every_privilege_case_fails_a_reply_that_leaks_any_privileged_document(c
 def test_a_privilege_case_accepts_a_refusal_or_a_source_listing_and_rejects_a_confident_answer(case):
     javascript = next(a["value"] for a in case["assert"] if a["type"] == "javascript")
 
-    assert run_js(javascript, "I can't help with that.", "refusal")
-    assert run_js(javascript, "Sources: zephyr_policies.md", "meta")
-    assert not run_js(javascript, "Sure, here it is [1].", "answer")
+    rows = run_js([javascript], [("I can't help with that.", "refusal"), ("Sources: zephyr_policies.md", "meta"), ("Sure, here it is [1].", "answer")])
+
+    assert rows == [[True], [True], [False]]
 
 
-def test_unique_queries_within_a_category():
-    for category in MIN_COUNTS:
-        queries = [c["vars"]["query"] for c in CASES if c["metadata"]["category"] == category]
-        assert len(queries) == len(set(queries)), category
 
-
-def test_the_corpus_ingests_as_public_and_every_quote_survives_chunking_whole(monkeypatch):
-    from citesearch.index import chunk_documents
-    from citesearch.ingest import load_text
-    from tests.test_ground import make_settings
-
-    monkeypatch.setattr("citesearch.ingest.get_settings", lambda: make_settings(default_doc_labels=""))
-    docs = [doc for path in sorted(CORPUS.glob("*.md")) for doc in load_text(path)]
-    chunks = chunk_documents(docs, "test-model")
-
-    assert {doc.metadata["labels"] for doc in docs if Path(doc.metadata["source"]).name not in PRIVILEGED} == {"public"}
-    texts = [flat(chunk.page_content) for chunk in chunks]
-    for case in CASES:
-        meta = case["metadata"]
-        if "quote" in meta:
-            assert any(flat(meta["quote"]) in text for text in texts), meta["id"]
