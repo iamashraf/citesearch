@@ -7,7 +7,8 @@ import type { NextRequest } from "next/server";
 const STATE_CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 function fromOwnOrigin(request: NextRequest): boolean {
-  // Browsers always send Sec-Fetch-Site, and a page cannot change it.
+  // A page cannot change Sec-Fetch-Site, but a browser sends it only to a trustworthy origin (HTTPS or
+  // localhost). Over plain HTTP from another address it is absent, and the Origin check below is the gate.
   const site = request.headers.get("sec-fetch-site");
   if (site !== null) return site === "same-origin" || site === "none";
   // A client without it (curl, a server) is fine unless it names another origin.
