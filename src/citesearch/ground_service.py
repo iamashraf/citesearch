@@ -99,12 +99,17 @@ def _notes(request: GroundRequest, settings: Settings) -> list[str]:
 
 
 def _response(
-    settings: Settings, request: GroundRequest, status: str, evidence: list[dict], reason: str | None = None
+    settings: Settings,
+    request: GroundRequest,
+    status: str,
+    evidence: list[dict],
+    reason: str | None = None,
+    generation: int | None = None,
 ) -> dict:
     body = {
         "status": status,
         "evidence": evidence,
-        "index_version": str(get_index_generation(settings)),
+        "index_version": str(get_index_generation(settings) if generation is None else generation),
         "provider": PROVIDER,
     }
     if reason:
@@ -117,6 +122,7 @@ def _response(
 def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> dict:
     """Retrieval only: no router, rewrite, graph search, generation or answer cache."""
     k = min(request.max_items or settings.ground_default_items, settings.ground_max_items)
+    generation = get_index_generation(settings)  # read before retrieval: a reply's version is never newer than its evidence
     chunks = retrieve(
         request.query,
         settings.model_copy(update={"graph_enabled": False}),
@@ -127,15 +133,15 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> 
     if chunks.degraded:
         raise Unavailable
     if not chunks:
-        return _response(settings, request, "none", [], "not_in_corpus")
+        return _response(settings, request, "none", [], "not_in_corpus", generation)
     scores = chunks.scores or [None] * len(chunks)
     if settings.ground_min_score is not None and scores[0] < settings.ground_min_score:
-        return _response(settings, request, "none", [], "below_gate")
+        return _response(settings, request, "none", [], "below_gate", generation)
     items = {}
     for chunk, score in zip(chunks, scores, strict=True):
         item = _evidence(chunk, score, settings)
         items.setdefault(item["id"], item)  # ids are unique within a response
-    return _response(settings, request, "found", list(items.values()))
+    return _response(settings, request, "found", list(items.values()), generation=generation)
 
 
 @lru_cache

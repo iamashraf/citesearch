@@ -703,3 +703,18 @@ def test_capabilities_is_503_when_the_index_cannot_be_read(client, use_settings,
     monkeypatch.setattr("citesearch.ground_service.list_labels", down)
 
     assert error_body(client.get("/v1/capabilities")) == {"error": "unavailable"}
+
+
+def test_index_version_is_read_once_before_retrieval_so_it_is_never_newer_than_the_evidence(client, fake_retrieve, monkeypatch):
+    generation = {"value": 7}
+    monkeypatch.setattr("citesearch.ground_service.get_index_generation", lambda settings: generation["value"])
+    original = fake_retrieve.result["chunks"]
+
+    def writer_lands_mid_request(*args, **kwargs):
+        generation["value"] += 1
+        return original
+
+    app_override = client.app.dependency_overrides
+    app_override[get_retriever] = lambda: writer_lands_mid_request
+
+    assert post(client).json()["index_version"] == "7"
