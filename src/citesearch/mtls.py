@@ -16,15 +16,29 @@ async def _forbidden(scope, receive, send) -> None:
     await error_response(403, "forbidden")(scope, receive, send)
 
 
-def san_protocol(allowed_sans) -> type[H11Protocol]:
-    """A connection whose certificate has none of the allowed URI SANs gets 403 on every request; healthz and readyz too, as the handshake already needs a certificate."""
+def _is_documents(path: str) -> bool:
+    return path == "/v1/documents" or path.startswith("/v1/documents/")
+
+
+def san_protocol(read_sans, ingest_sans=()) -> type[H11Protocol]:
+    """Peer SANs are read once per connection, the route group is judged per request. Documents routes need an ingest SAN, probes either, everything else a read SAN. Anything else gets 403, healthz too, as the handshake already needs a certificate."""
 
     class SanProtocol(H11Protocol):
-        allowed = frozenset(allowed_sans)
+        allowed = frozenset(read_sans)
+        ingest_allowed = frozenset(ingest_sans)
 
         def connection_made(self, transport) -> None:  # type: ignore[override]
             super().connection_made(transport)
-            if peer_uri_sans(transport).isdisjoint(self.allowed):
-                self.app = _forbidden
+            peer, app = peer_uri_sans(transport), self.app
+
+            async def checked(scope, receive, send) -> None:
+                path = scope["path"]
+                if path in ("/healthz", "/readyz"):
+                    allowed = self.allowed | self.ingest_allowed
+                else:
+                    allowed = self.ingest_allowed if _is_documents(path) else self.allowed
+                await (app if not peer.isdisjoint(allowed) else _forbidden)(scope, receive, send)
+
+            self.app = checked
 
     return SanProtocol

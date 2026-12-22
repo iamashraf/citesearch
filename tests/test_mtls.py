@@ -18,6 +18,7 @@ from starlette.routing import Route
 from citesearch.mtls import san_protocol
 
 ALLOWED = "spiffe://synapse.internal/knowledge"
+INGEST = "spiffe://synapse.internal/ingest"
 OTHER = "spiffe://synapse.internal/other"
 
 
@@ -59,7 +60,7 @@ def pki(tmp_path):
     files = {"ca": _write(tmp_path, "ca", ca_key, ca)[0]}
     server_sans = [x509.DNSName("localhost"), x509.IPAddress(ip_address("127.0.0.1"))]
     files["server"] = _write(tmp_path, "server", *_issue("server", ca.subject, ca_key, server_sans))
-    for name, uri in (("allowed", ALLOWED), ("other", OTHER)):
+    for name, uri in (("allowed", ALLOWED), ("ingest", INGEST), ("other", OTHER)):
         files[name] = _write(tmp_path, name, *_issue(name, ca.subject, ca_key, [x509.UniformResourceIdentifier(uri)]))
     files["nosan"] = _write(tmp_path, "nosan", *_issue("nosan", ca.subject, ca_key, []))
     return files
@@ -73,13 +74,14 @@ def serve(pki):
     async def probe(request):
         return JSONResponse({"ok": True})
 
-    app = Starlette(routes=[Route("/healthz", probe), Route("/v1/ground", probe, methods=["POST"])])
+    routes = [Route(path, probe) for path in ("/healthz", "/readyz", "/v1/capabilities", "/v1/documents", "/v1/documents/abc", "/v1/documentsx", "/v1/unknown")]
+    app = Starlette(routes=[*routes, Route("/v1/ground", probe, methods=["POST"])])
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     certfile, keyfile = pki["server"]
     config = uvicorn.Config(
         app, ssl_certfile=certfile, ssl_keyfile=keyfile, ssl_ca_certs=pki["ca"], ssl_cert_reqs=ssl.CERT_REQUIRED,
-        http=san_protocol(frozenset({ALLOWED})), log_level="warning",
+        http=san_protocol(frozenset({ALLOWED}), frozenset({INGEST})), log_level="warning",
     )
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
@@ -127,3 +129,39 @@ def test_a_client_without_a_certificate_is_reset_at_the_handshake(serve, pki):
 def test_a_second_request_on_the_same_connection_is_checked_too(serve, pki):
     with _client(pki, "other") as client:
         assert [client.get(f"{serve}/healthz").status_code for _ in range(2)] == [403, 403]
+
+
+READ_PATHS = ["/v1/ground", "/v1/capabilities", "/v1/unknown", "/v1/documentsx"]
+DOCUMENT_PATHS = ["/v1/documents", "/v1/documents/abc"]
+PROBES = ["/healthz", "/readyz"]
+
+
+def _status(client, base, path):
+    return (client.post if path == "/v1/ground" else client.get)(f"{base}{path}").status_code
+
+
+@pytest.mark.allow_network
+@pytest.mark.parametrize(
+    ("who", "expected"),
+    [
+        ("allowed", {"read": 200, "documents": 403, "probes": 200}),
+        ("ingest", {"read": 403, "documents": 200, "probes": 200}),
+        ("other", {"read": 403, "documents": 403, "probes": 403}),
+        ("nosan", {"read": 403, "documents": 403, "probes": 403}),
+    ],
+)
+def test_each_route_group_admits_only_its_own_identity(serve, pki, who, expected):
+    with _client(pki, who) as client:
+        assert {_status(client, serve, p) for p in READ_PATHS} == {expected["read"]}
+        assert {_status(client, serve, p) for p in DOCUMENT_PATHS} == {expected["documents"]}
+        assert {_status(client, serve, p) for p in PROBES} == {expected["probes"]}
+
+
+@pytest.mark.allow_network
+def test_a_keep_alive_connection_is_checked_per_request_not_per_connection(serve, pki):
+    with _client(pki, "ingest") as client:
+        order = ["/v1/documents", "/v1/ground", "/healthz", "/v1/documents/abc", "/v1/capabilities", "/readyz"]
+        assert [_status(client, serve, p) for p in order] == [200, 403, 200, 200, 403, 200]
+    with _client(pki, "allowed") as client:
+        order = ["/v1/ground", "/v1/documents", "/readyz", "/v1/capabilities", "/v1/documents/abc"]
+        assert [_status(client, serve, p) for p in order] == [200, 403, 200, 200, 403]
