@@ -567,3 +567,14 @@ def test_a_supersedes_of_unknown_ids_past_the_cap_is_refused_before_anything_is_
     assert (refused.status_code, error(refused)) == (413, {"error": "too_large", "field": "supersedes"})
     assert put(client, supersedes=["a-1", "b-1", "c-1"]).status_code == 202
     assert put(client, "other-doc", supersedes=["e-1"]).status_code == 413  # the pending supersedes already hold the three places
+
+
+def test_a_newline_in_a_path_id_cannot_forge_a_second_audit_line(client, caplog):
+    caplog.set_level(logging.INFO, logger="citesearch.routes.documents")
+
+    response = client.delete("/v1/documents/evil%0Adocument.write%20op=put%20id=forged")
+
+    assert response.status_code == 422
+    lines = [record.getMessage() for record in caplog.records if record.getMessage().startswith("document.write")]
+    assert len(lines) == 1 and "\n" not in lines[0]
+    assert " id=invalid " in lines[0] and "forged" not in lines[0]
