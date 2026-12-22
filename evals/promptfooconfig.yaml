@@ -24,7 +24,7 @@ tests:
     threshold: 0.7
     contextTransform: context.metadata.context
     provider: &faithfulness_grader
-      id: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('llama3.1:8b') }}"
+      id: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL | default('gpt-oss:20b') }}"
       config:
         temperature: 0
         # Keeps a reasoning grader's thinking out of its output, where it would be parsed as statements.

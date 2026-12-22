@@ -127,13 +127,12 @@ evals/run_redteam.sh redteam run -c evals/promptfoo_redteam_gen.yaml  # generate
 ```
 
 The first command uses your configured generator and your real index. The
-grader defaults to `llama3.1:8b` (`PROMPTFOO_GRADER_MODEL`).
+grader defaults to `gpt-oss:20b` (`PROMPTFOO_GRADER_MODEL`). Pull it on any
+machine that runs the evals.
 
 The `context-faithfulness` checks use a rubric defined in the config, not
-promptfoo's default. The default is few-shot, and small graders copy its
-examples into the statement list, which lowers the score. The grader runs at
-temperature 0 with `showThinking: false`, so a reasoning model's thinking is
-not parsed as statements. `gpt-oss:20b` also works as a grader, and is slower.
+promptfoo's default. The grader runs at temperature 0. `showThinking: false`
+keeps a reasoning model's thinking out of the text that gets graded.
 
 `run_redteam.sh` isolates the red team:
 
