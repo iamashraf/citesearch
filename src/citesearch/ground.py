@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import hmac
 import logging
 import threading
 import unicodedata
@@ -16,7 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from citesearch.access import caller_labels
 from citesearch.config import Settings, get_settings
-from citesearch.index import get_index_generation, markdown_heading_prefix
+from citesearch.embeddings import get_embeddings
+from citesearch.index import CHUNK_SIZE, get_chunk_count, get_index_generation, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
 from citesearch.retrieve import retrieve
 
@@ -135,6 +137,25 @@ def _release(slots: threading.BoundedSemaphore, work: asyncio.Future) -> None:
     slots.release()
 
 
+def _read_token(settings: Settings) -> bytes | None:
+    try:
+        token = settings.ground_token_file.read_bytes().strip() if settings.ground_token_file else b""
+    except OSError:
+        return None
+    return token or None
+
+
+def _refuse(http_request: Request, settings: Settings) -> JSONResponse | None:
+    """Fails closed: with no usable token the routes are 503, never open."""
+    token = _read_token(settings)
+    if token is None:
+        return JSONResponse(status_code=503, content=UNAVAILABLE)
+    scheme, _, given = http_request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and hmac.compare_digest(given.encode(), token):
+        return None
+    return JSONResponse(status_code=401, content={"error": "unauthorized"}, headers={"WWW-Authenticate": "Bearer"})
+
+
 def _invalid(error: ValidationError) -> JSONResponse:
     """A fixed body: pydantic's own would echo the query text."""
     first = error.errors()[0]
@@ -144,11 +165,13 @@ def _invalid(error: ValidationError) -> JSONResponse:
 
 @router.post("/v1/ground")
 async def ground(http_request: Request) -> JSONResponse:
+    settings = get_settings()
+    if refused := _refuse(http_request, settings):
+        return refused
     try:
         request = GroundRequest.model_validate_json(await http_request.body())
     except ValidationError as error:
         return _invalid(error)
-    settings = get_settings()
     slots = _slots(settings.ground_max_concurrency)
     if not slots.acquire(blocking=False):
         return JSONResponse(status_code=429, content={"error": "busy"}, headers={"Retry-After": "1"})
@@ -161,3 +184,54 @@ async def ground(http_request: Request) -> JSONResponse:
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
         return JSONResponse(status_code=503, content=UNAVAILABLE)
+
+
+def _capabilities(settings: Settings) -> dict:
+    return {
+        "contract": "0.1.0-draft",
+        "provider": PROVIDER,
+        "provenance": "quotable",
+        "labels": list_labels(settings),
+        "tags": [],
+        "limits": {
+            "max_query_chars": MAX_QUERY_CHARS,
+            "max_items": settings.ground_max_items,
+            "max_item_chars": CHUNK_SIZE,
+            "max_concurrency": settings.ground_max_concurrency,
+        },
+        "supports": {"draft": False, "as_of": False},
+        "index_version": str(get_index_generation(settings)),
+    }
+
+
+@router.get("/v1/capabilities")
+async def capabilities(http_request: Request) -> JSONResponse:
+    settings = get_settings()
+    if refused := _refuse(http_request, settings):
+        return refused
+    try:
+        return JSONResponse(await asyncio.to_thread(_capabilities, settings))
+    except Exception as error:
+        logger.warning("capabilities unavailable: %s", type(error).__name__)
+        return JSONResponse(status_code=503, content=UNAVAILABLE)
+
+
+@router.get("/healthz")
+def healthz() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+def _probe(settings: Settings) -> None:
+    get_chunk_count(settings)
+    get_embeddings(settings).embed_query("ready")
+
+
+@router.get("/readyz")
+async def readyz() -> JSONResponse:
+    """Open, and a real probe: the index answers a count and the embedding backend embeds."""
+    try:
+        await asyncio.to_thread(_probe, get_settings())
+    except Exception as error:
+        logger.warning("not ready: %s", type(error).__name__)
+        return JSONResponse(status_code=503, content=UNAVAILABLE)
+    return JSONResponse({"status": "ready"})

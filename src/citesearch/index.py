@@ -17,7 +17,7 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
-from citesearch.access import visible
+from citesearch.access import chunk_labels, visible
 from citesearch.community import run_community_detection, summarize_communities
 from citesearch.config import Settings
 from citesearch.embeddings import get_embeddings
@@ -457,6 +457,12 @@ def list_sources(
             if labels is None or visible(Document(page_content="", metadata=metadata), labels, include_superseded)
         }
     )
+
+
+def list_labels(settings: Settings) -> list[str]:
+    """Distinct labels across every chunk in the index."""
+    result = load_index(settings).get(include=["metadatas"])
+    return sorted(set().union(*(chunk_labels(Document(page_content="", metadata=m)) for m in result["metadatas"])))
 
 
 def get_chunks_by_refs(settings: Settings, refs: list[str]) -> list[Document]:

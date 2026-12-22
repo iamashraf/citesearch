@@ -19,6 +19,8 @@ from citesearch.retrieve import RetrievedChunks
 
 QUERY = "what is the refund window"
 BODY = {"query": QUERY, "labels": ["public"], "deadline_ms": 2000}
+TOKEN = "test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 def make_settings(**overrides) -> Settings:
@@ -43,9 +45,12 @@ def chunk(text="Refunds are paid within 14 days.", doc_id="abc", index=0, **meta
 
 
 @pytest.fixture
-def use_settings(monkeypatch):
+def use_settings(monkeypatch, tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text(TOKEN + "\n")
+
     def use(**overrides) -> Settings:
-        s = make_settings(docs_dir=Path("/srv/docs"), **overrides)
+        s = make_settings(docs_dir=Path("/srv/docs"), ground_token_file=token_file, **overrides)
         monkeypatch.setattr("citesearch.ground.get_settings", lambda: s)
         return s
 
@@ -70,7 +75,7 @@ def fake_retrieve(monkeypatch, use_settings):
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return TestClient(app, headers=AUTH)
 
 
 def post(client, **overrides):
@@ -345,6 +350,7 @@ def test_query_over_300_chars_is_422_not_a_200_none(client, fake_retrieve):
 @pytest.fixture
 def slow_retrieve(monkeypatch, use_settings):
     """retrieve blocks until released; started fires when a call is inside it."""
+    use_settings()
     ground._slots.cache_clear()
     gate, started, finished = threading.Event(), threading.Event(), threading.Event()
 
@@ -363,7 +369,7 @@ def slow_retrieve(monkeypatch, use_settings):
 @pytest.fixture
 def aclient():
     """In-process async client: the event loop outlives a timed-out request, as it does under uvicorn."""
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH)
 
 
 async def apost(aclient, **overrides):
@@ -440,3 +446,111 @@ async def test_worker_failure_after_the_deadline_does_not_leak_its_slot(aclient,
     gate.set()
     assert (await until_not_busy(aclient)).status_code == 503
     ground._slots.cache_clear()
+
+
+@pytest.fixture
+def bare_client():
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "Basic " + TOKEN}, {"Authorization": TOKEN}, {"Authorization": "Bearer "}],
+)
+@pytest.mark.parametrize("method, path", [("post", "/v1/ground"), ("get", "/v1/capabilities")])
+def test_missing_or_wrong_token_is_401(bare_client, fake_retrieve, headers, method, path):
+    response = getattr(bare_client, method)(path, headers=headers, **({"json": BODY} if method == "post" else {}))
+
+    assert response.status_code == 401
+    assert response.json() == {"error": "unauthorized"}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert fake_retrieve.calls == []
+
+
+def test_auth_is_checked_before_the_body(bare_client, fake_retrieve):
+    response = bare_client.post("/v1/ground", json={"query": ""}, headers={"Authorization": "Bearer wrong"})
+
+    assert response.status_code == 401
+
+
+def test_token_is_read_from_the_file_each_time_so_rotation_works(bare_client, fake_retrieve, use_settings):
+    s = use_settings()
+
+    assert bare_client.post("/v1/ground", json=BODY, headers={"Authorization": "Bearer rotated"}).status_code == 401
+    s.ground_token_file.write_text("rotated")
+
+    assert bare_client.post("/v1/ground", json=BODY, headers={"Authorization": "Bearer rotated"}).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["missing", "empty", "blank", "unset"])
+@pytest.mark.parametrize("method, route", [("post", "/v1/ground"), ("get", "/v1/capabilities")])
+def test_no_usable_token_fails_closed_with_503(bare_client, fake_retrieve, use_settings, tmp_path, path, method, route):
+    s = use_settings()
+    token_file = {"missing": tmp_path / "nope", "empty": tmp_path / "e", "blank": tmp_path / "b", "unset": None}[path]
+    if path in {"empty", "blank"}:
+        token_file.write_text("" if path == "empty" else " \n")
+    s.ground_token_file = token_file
+
+    for headers in ({}, {"Authorization": "Bearer "}, AUTH):
+        response = getattr(bare_client, method)(route, headers=headers, **({"json": BODY} if method == "post" else {}))
+        assert response.status_code == 503
+        assert response.json() == {"error": "unavailable"}
+    assert fake_retrieve.calls == []
+
+
+def test_health_and_ready_are_open(bare_client, use_settings, monkeypatch):
+    s = use_settings()
+    s.ground_token_file = None
+    monkeypatch.setattr("citesearch.ground.get_chunk_count", lambda settings: 3)
+    monkeypatch.setattr("citesearch.ground.get_embeddings", lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})())
+
+    assert bare_client.get("/healthz").json() == {"status": "ok"}
+    assert bare_client.get("/readyz").status_code == 200
+
+
+@pytest.mark.parametrize("broken", ["index", "embeddings"])
+def test_readyz_is_503_when_the_index_or_embedding_backend_is_unusable(bare_client, use_settings, monkeypatch, broken):
+    use_settings()
+
+    def down(*args):
+        raise ConnectionError("down")
+
+    class Embeddings:
+        def embed_query(self, text):
+            raise ConnectionError("ollama down")
+
+    monkeypatch.setattr("citesearch.ground.get_chunk_count", down if broken == "index" else lambda settings: 3)
+    monkeypatch.setattr("citesearch.ground.get_embeddings", (lambda settings: Embeddings()) if broken == "embeddings" else (lambda settings: type("E", (), {"embed_query": lambda self, text: [0.0]})()))
+
+    response = bare_client.get("/readyz")
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "unavailable"}
+
+
+def test_capabilities_describe_the_provider_honestly(client, use_settings, monkeypatch):
+    use_settings(ground_max_items=7, ground_max_concurrency=2)
+    monkeypatch.setattr("citesearch.ground.list_labels", lambda settings: ["hr", "public"])
+    monkeypatch.setattr("citesearch.ground.get_index_generation", lambda settings: 9)
+
+    body = client.get("/v1/capabilities").json()
+
+    assert body["contract"] == "0.1.0-draft"
+    assert body["provider"]["name"] == "citesearch"
+    assert body["provenance"] == "quotable"
+    assert body["labels"] == ["hr", "public"]
+    assert body["tags"] == []
+    assert body["limits"] == {"max_query_chars": 300, "max_items": 7, "max_item_chars": 512, "max_concurrency": 2}
+    assert body["supports"] == {"draft": False, "as_of": False}
+    assert body["index_version"] == "9"
+
+
+def test_capabilities_is_503_when_the_index_cannot_be_read(client, use_settings, monkeypatch):
+    use_settings()
+
+    def down(settings):
+        raise ConnectionError("chroma down")
+
+    monkeypatch.setattr("citesearch.ground.list_labels", down)
+
+    assert client.get("/v1/capabilities").json() == {"error": "unavailable"}

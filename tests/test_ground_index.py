@@ -5,7 +5,7 @@ from langchain_core.embeddings import Embeddings
 
 from citesearch.api import app
 from citesearch.index import build_index
-from tests.test_ground import BODY, make_settings
+from tests.test_ground import AUTH, BODY, TOKEN, make_settings
 from tests.test_retrieve import FakeCache
 
 
@@ -28,7 +28,9 @@ def _doc(text, doc_id, labels, **meta):
 def indexed(tmp_path, monkeypatch):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: HashEmbeddings())
     monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
-    settings = make_settings(index_dir=tmp_path / "index", rerank_enabled=False, docs_dir=tmp_path)
+    token_file = tmp_path / "token"
+    token_file.write_text(TOKEN)
+    settings = make_settings(index_dir=tmp_path / "index", rerank_enabled=False, docs_dir=tmp_path, ground_token_file=token_file)
     monkeypatch.setattr("citesearch.ground.get_settings", lambda: settings)
     build_index(
         [
@@ -42,7 +44,7 @@ def indexed(tmp_path, monkeypatch):
 
 
 def test_real_index_returns_heading_stripped_evidence_and_hides_the_rest(indexed):
-    body = TestClient(app).post("/v1/ground", json={**BODY, "query": "refunds paid days", "max_items": 5}).json()
+    body = TestClient(app, headers=AUTH).post("/v1/ground", json={**BODY, "query": "refunds paid days", "max_items": 5}).json()
 
     assert body["status"] == "found"
     assert [item["document_id"] for item in body["evidence"]] == ["pub.md"]
@@ -50,4 +52,11 @@ def test_real_index_returns_heading_stripped_evidence_and_hides_the_rest(indexed
     assert item["text"] == "Refunds are paid within 14 days."
     assert item["heading_path"] == "Policy > Refunds"
     assert item["effective_date"] == "2026-01-15"
+    assert body["index_version"] == "1"
+
+
+def test_capabilities_list_the_labels_present_in_the_index(indexed):
+    body = TestClient(app, headers=AUTH).get("/v1/capabilities").json()
+
+    assert body["labels"] == ["hr", "public"]
     assert body["index_version"] == "1"
