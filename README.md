@@ -63,6 +63,7 @@ runs normally, and the OTLP exporters retry and log warnings.
 ```bash
 git clone https://github.com/iamashraf/citesearch.git && cd citesearch
 cp .env.example .env.local        # reference copy -> your local config
+uv run citesearch auth init       # writes the API tokens to data/secrets/
 export ANTHROPIC_API_KEY=sk-ant-...  # compose passes it into app and worker
 ollama pull nomic-embed-text      # needs Ollama installed and running on your machine
 podman compose up -d --build app  # builds if missing, rebuilds if stale, then starts it
@@ -73,10 +74,12 @@ there is content to query:
 
 ```bash
 curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(cat data/secrets/api_token)" \
   -d '{"query": "What is Tree of Thoughts?"}'
 ```
 
-The services listen on `127.0.0.1` only, and the API has no authentication.
+The services listen on `127.0.0.1` only. Every `/v1` route needs a bearer token, and the
+chat UI adds its tokens on the server side.
 [USAGE.md](USAGE.md) covers every command, the HTTP API, evaluation, bulk
 re-indexing, and troubleshooting.
 
@@ -199,8 +202,9 @@ Red team setup is in [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md). CI runs t
   `JUDGE__PROVIDER=ollama`.
 - Data also leaves if you ingest a URL or set a telemetry endpoint.
 - Red teaming uses local generation only.
-- The API has no authentication. Run it on localhost. Ports are loopback-only
-  by default.
+- Every `/v1` route checks a bearer token, one token per role. The tokens are
+  static shared secrets, and traffic is plain HTTP unless you use TLS. Ports are
+  loopback-only by default.
 - Report problems per [SECURITY.md](SECURITY.md).
 
 ## Models and config

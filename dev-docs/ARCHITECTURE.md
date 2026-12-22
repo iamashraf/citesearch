@@ -168,6 +168,41 @@ uses the same label and superseded filtering as `/v1/ask`. It is guarded by
 a bearer token and a concurrency cap, honours a per-call deadline, and
 can be served over mutual TLS. Details are in [GROUND.md](GROUND.md).
 
+## HTTP layers
+
+Each group of routes is its own router. `app.py` builds the app and mounts them.
+`api.py` holds only `app = create_app()`, the target `uvicorn` loads.
+
+| Module | Routes | Token role |
+|---|---|---|
+| `routes/health.py` | `/health`, `/healthz`, `/ready`, `/readyz` | none |
+| `routes/ground.py` | `/v1/ground`, `/v1/capabilities` | `ground` |
+| `routes/ask.py` | `/v1/ask`, `/v1/evaluate` | `api` |
+| `routes/ingest.py` | `/v1/ingest`, `/v1/index` | `write` |
+| `routes/ingest.py` | `/v1/jobs`, `/v1/jobs/{id}` | `api` |
+
+Dependencies point one way: routes call services, and services call the
+infrastructure (index, queue, Valkey, LLM clients). Services never import
+FastAPI. `ground_service.py` holds the grounding logic, and `enqueue.py` records
+and publishes a job.
+
+Routers do not reach for module globals. They receive their collaborators
+through `Depends` providers in `deps.py`: settings, retriever, answerer,
+evaluator, job store, publisher and source validator. A test overrides a
+provider instead of patching a module.
+
+`security.py` is the one auth mechanism. A `Role` names a credential, and
+`require(role)` is the dependency that checks it. The token file named by
+`<role>_token_file` is read on every request. A missing or wrong token is 401. A
+role with no usable token is 503. A token never opens another role. At startup
+`assert_distinct_tokens` refuses to run if two roles hold the same secret.
+`errors_http.py` builds the auth and ground error bodies, `{error, field?,
+retry_after_ms?, request_id?}`. The ask, ingest and jobs routes keep FastAPI's
+`{detail}` body for their own errors.
+
+`SERVE_MODE=provider` mounts only the health, ground and capabilities routers.
+The default, `full`, mounts all four.
+
 ## CLI and API
 
 Both the CLI (`ingest`/`index`/`ask`/`evaluate`/`serve`/`worker`) and the
@@ -324,7 +359,7 @@ judge record no tokens. Neither does a structured answer that fails to parse.
   with the `graph` profile. Leiden community detection runs *in the database*
   via the GDS library on the graph already stored there. This avoids pulling
   the whole graph into Python for a separate algorithm library.
-- **FastAPI.** The HTTP API (`api.py`). Its Pydantic request and response
+- **FastAPI.** The HTTP API (`app.py` and `routes/`, see "HTTP layers"). Its Pydantic request and response
   models reuse the validation approach already used for `Settings`
   (`config.py`), so the project has one validation style.
 - **Anthropic by default, pluggable.** The generator (`claude-haiku-5-5`)

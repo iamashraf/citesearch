@@ -1,7 +1,7 @@
 # Security policy
 
-citesearch is built to run on your own machine. The API has no
-authentication, so do not expose it to a network you do not trust. See
+citesearch is built to run on your own machine. The API checks static bearer
+tokens, one per role, so do not expose it to a network you do not trust. See
 [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md) for what the project checks
 today and what it does not.
 
@@ -29,8 +29,9 @@ yet.
 
 ## What does not count
 
-- Missing authentication on the API. This is a known limit of the local-use
-  design. Run it on localhost, or put your own access control in front of it.
+- Tokens that are shared secrets with no expiry or per-user identity. This is a
+  known limit of the local-use design. Use mutual TLS or your own access control
+  for anything wider.
 - Hosted LLM providers receiving your queries and retrieved text. That is how
   a hosted provider works. Claude is the default generator and judge, so this
   applies out of the box. Use the Ollama setup in `.env.example` if it matters.

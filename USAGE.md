@@ -91,6 +91,7 @@ Once seeding finishes, query any of those papers without a manual `ingest`:
 
 ```bash
 curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(cat data/secrets/api_token)" \
   -d '{"query": "What is Tree of Thoughts and how does it differ from chain-of-thought prompting?"}'
 ```
 
@@ -110,8 +111,40 @@ Inside the `app` container the API listens on `0.0.0.0`, set by `API_HOST`,
 because the port mapping needs that. Outside a container, `API_HOST` defaults
 to `127.0.0.1`.
 
-The API has no authentication. If you publish a port on another interface,
-put your own access control in front of it.
+If you publish a port on another interface, put your own network controls in
+front of it. The API checks bearer tokens, described next.
+
+## API tokens
+
+Each `/v1` route needs a bearer token. There are three roles, and a token opens
+only its own role.
+
+| Role | Setting | Routes |
+|---|---|---|
+| `ground` | `GROUND_TOKEN_FILE` | `POST /v1/ground`, `GET /v1/capabilities` |
+| `api` | `API_TOKEN_FILE` | `POST /v1/ask`, `POST /v1/evaluate`, `GET /v1/jobs`, `GET /v1/jobs/{id}` |
+| `write` | `WRITE_TOKEN_FILE` | `POST /v1/ingest`, `POST /v1/index` |
+
+`/health`, `/healthz`, `/ready` and `/readyz` need no token.
+
+```bash
+uv run citesearch auth init              # writes data/secrets/{ground,api,write}_token, mode 600
+uv run citesearch auth init --force      # replaces them
+```
+
+The command refuses to overwrite existing files without `--force`, and prints the
+`*_TOKEN_FILE` lines but never the tokens. Compose mounts `data/secrets` into
+`app`, and the `api` and `write` files into `web`, and sets the paths. The server reads each file on every request, so you
+can rotate a token without a restart. The app refuses to start if two roles
+hold the same token.
+
+A role with no token file returns `503 {"error":"unavailable"}`. A missing or
+wrong token returns `401 {"error":"unauthorized"}`. The chat UI's server adds
+the `api` and `write` tokens itself and never sends them to the browser. With
+no token file it shows "not configured".
+
+Set `SERVE_MODE=provider` to mount only the ground, capabilities and health
+routes. The other routes then return 404. The default is `full`.
 
 ## Enable Graph RAG
 
@@ -157,6 +190,7 @@ podman compose run app ingest data/documents/some-paper.pdf
 
 # API
 curl -X POST localhost:8000/v1/ingest -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(cat data/secrets/write_token)" \
   -d '{"source": "https://arxiv.org/pdf/2305.10601"}'
 ```
 
@@ -188,7 +222,7 @@ The API runs only step 1 inline, so a bad source gets an immediate `400` or
 steps 2-3. Poll for completion:
 
 ```bash
-curl localhost:8000/v1/jobs/<job_id>
+curl -H "Authorization: Bearer $(cat data/secrets/api_token)" localhost:8000/v1/jobs/<job_id>
 # {"job_id": "...", "status": "done", "result": {"documents_ingested": N}, ...}
 ```
 
@@ -207,6 +241,7 @@ podman compose run app ask "What is Tree of Thoughts and how does it differ from
 
 # API
 curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(cat data/secrets/api_token)" \
   -d '{"query": "What is Tree of Thoughts?", "k": 5, "history": []}'
 ```
 
@@ -274,8 +309,9 @@ podman compose run app evaluate --embeddings huggingface   # compare backends
 podman compose run app evaluate --hybrid-alpha 0.8 --rerank false --query-rewrite false
 
 # API
-curl -X POST localhost:8000/v1/evaluate -H "Content-Type: application/json" -d '{}'
-curl -X POST localhost:8000/v1/evaluate -H "Content-Type: application/json" \
+API="Authorization: Bearer $(cat data/secrets/api_token)"
+curl -X POST localhost:8000/v1/evaluate -H "Content-Type: application/json" -H "$API" -d '{}'
+curl -X POST localhost:8000/v1/evaluate -H "Content-Type: application/json" -H "$API" \
   -d '{"hybrid_alpha": 0.8, "rerank_enabled": false, "query_rewrite_enabled": false}'
 ```
 
@@ -330,7 +366,8 @@ returns per case (default 5).
 podman compose run app index
 
 # API
-curl -X POST localhost:8000/v1/index -H "Content-Type: application/json" -d '{}'
+curl -X POST localhost:8000/v1/index -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(cat data/secrets/write_token)" -d '{}'
 ```
 
 Walks `data/documents/` for files with a supported extension and runs the
@@ -353,7 +390,8 @@ The CLI prints errors as text. The API returns HTTP status codes:
 | Bad/unsafe `source` (path traversal, SSRF, unsupported extension) | 400 |
 | File not found, or `/v1/jobs/{job_id}` with an unknown or non-UUID id | 404 |
 | Empty `source`/`query`, `query` over 4000 characters, `k` outside 1 to 50, or a malformed `history` turn | 422 |
-| Ollama unreachable, or the job queue cannot accept the job | 503 |
+| Missing or wrong bearer token | 401 |
+| Ollama unreachable, the job queue cannot accept the job, or the role's token file is unset | 503 |
 
 `GET /health` always returns `200 {"status": "ok"}`, whatever the Settings or
 Ollama state. It reports only whether the process is running, which is what

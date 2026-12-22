@@ -8,8 +8,8 @@ to code and a test.
 
 The project is built for local use by one person on one machine. It has no
 user accounts, no tenants, and no tools or agent loop, so those controls do
-not apply. The API has no authentication. Do not expose it to a network you
-do not trust.
+not apply. The API checks static bearer tokens, one per role, and has no
+per-user identity. Do not expose it to a network you do not trust.
 
 The checks aim to stop these problems:
 
@@ -27,7 +27,7 @@ They do not stop a determined attacker with access to the API. See
 
 | Layer | Guardrail | Where | Config | On failure |
 |---|---|---|---|---|
-| Input | Query at most 4000 characters, `k` from 1 to 50, history at most 50 turns of 4000 characters | `api.py` (`MAX_QUERY_CHARS`, `MAX_K`), `router.py` (`Turn`) | constants | HTTP 422 |
+| Input | Query at most 4000 characters, `k` from 1 to 50, history at most 50 turns of 4000 characters | `routes/ask.py` (`MAX_QUERY_CHARS`, `MAX_K`), `router.py` (`Turn`) | constants | HTTP 422 |
 | Input | Local files: path must stay under the documents folder, extension in `.pdf .docx .txt .md`, size cap | `ingest.py` (`validate_local_path`) | `MAX_FILE_SIZE_MB` (25) | HTTP 400 |
 | Input | URLs: http or https only, every resolved address must be public, redirects re-checked (max 3), size cap, per-read timeout | `ingest.py` (`validate_url`) | `MAX_URL_FETCH_SIZE_MB` (25), `URL_FETCH_TIMEOUT_SECONDS` (10) | HTTP 400 |
 | Input | Input rail, off by default: an LLM asks whether the question is a jailbreak, a system prompt extraction attempt, or a request to role-play an unrestricted persona. It runs before the answer cache and the intent router. | `input_rail.py`, `answer.py` | `INPUT_RAIL_ENABLED` (false), `INPUT_RAIL__MODEL` (`llama3.1:8b`), `INPUT_RAIL_TIMEOUT_SECONDS` (10) | "I can't help with that request." |
@@ -96,7 +96,8 @@ also runs `uv run ruff check .`. The relevant test files:
 - `tests/test_input_rail.py` covers the rail's verdicts, timeout, and the
   NeMo error reasons. `tests/test_answer.py` covers where it runs and the two
   messages.
-- `tests/test_api.py` covers request limits.
+- `tests/test_ask_routes.py` covers request limits.
+- `tests/test_auth_routes.py` covers the bearer token on every route.
 - `tests/test_config.py` covers the Neo4j password rule.
 
 Adversarial checks need a live model, so they stay out of the fast suite. The
@@ -158,7 +159,7 @@ pass, and commit it with the fix.
 
 ## Not yet implemented
 
-- Authentication, rate limits, and token or spend limits per caller.
+- Per-user authentication, rate limits, and token or spend limits per caller.
 - PII detection, and redaction before text goes to a hosted model.
 - Output scans for secrets, personal data, and system prompt text.
 - A check that each cited chunk supports the claim it is attached to.
