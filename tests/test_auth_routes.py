@@ -90,9 +90,21 @@ def test_a_role_with_no_usable_token_fails_closed_with_503(secured, method, path
     assert {k: v for k, v in response.json().items() if k != "request_id"} == {"error": "unavailable"}
 
 
+EXPECTED = {
+    ("post", "/v1/ask"): (200, {"json": {"query": "q"}}),
+    ("post", "/v1/evaluate"): (200, {"json": {}}),
+    ("get", "/v1/jobs"): (200, {}),
+    ("get", JOB): (404, {}),  # the fake store holds no such job, so a 404 means the check passed
+    ("post", "/v1/ingest"): (202, {"json": {"source": "a.pdf"}}),
+    ("post", "/v1/index"): (202, {}),
+}
+
+
 @pytest.mark.parametrize("method, path, role", APP_ROUTES)
 def test_the_right_token_passes_the_check(secured, method, path, role):
-    assert secured.call(method, path, secured.tokens[role]).status_code not in (401, 503)
+    status, kwargs = EXPECTED[(method, path)]
+
+    assert secured.call(method, path, secured.tokens[role], **kwargs).status_code == status
 
 
 def test_auth_is_checked_before_the_body_is_validated(secured):

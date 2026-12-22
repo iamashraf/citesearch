@@ -47,6 +47,22 @@ def test_an_unconfigured_role_fails_closed_with_503(tmp_path, token):
     assert response.json()["error"] == "unavailable"
 
 
+@pytest.mark.parametrize(
+    "header", ["Bearer ", f"Bearer  {TOKEN}", f"Bearer {TOKEN} ", f"Bearer {TOKEN}x", "Bearer tök".encode(), "Bearer " + "a" * 200_000]
+)
+def test_a_malformed_authorization_header_is_401(tmp_path, header):
+    client, _ = make_client(tmp_path)
+
+    assert client.get("/guarded", headers={"Authorization": header}).status_code == 401
+
+
+@pytest.mark.parametrize("scheme", ["bearer", "BEARER"])
+def test_the_scheme_is_case_insensitive(tmp_path, scheme):
+    client, _ = make_client(tmp_path)
+
+    assert client.get("/guarded", headers={"Authorization": f"{scheme} {TOKEN}"}).status_code == 200
+
+
 def test_a_role_with_no_file_setting_is_unconfigured():
     assert TokenSource(None).read() is None
 
