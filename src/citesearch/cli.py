@@ -9,7 +9,6 @@ import uvicorn
 
 from citesearch.access import caller_labels
 from citesearch.answer import answer
-from citesearch.api import app as api_app
 from citesearch.config import Settings, get_settings
 from citesearch.evaluate import run_evaluation, summarize
 from citesearch.index import build_index, prune_missing_docs_sources
@@ -125,7 +124,9 @@ def _tls_options(args: argparse.Namespace) -> dict:
 
 
 def _serve(args: argparse.Namespace, settings) -> None:
-    uvicorn.run(api_app, host=settings.api_host, port=8000, log_level="info", **_tls_options(args))
+    from citesearch.api import app  # lazy: building the app reads the environment, which other commands need not
+
+    uvicorn.run(app, host=settings.api_host, port=8000, log_level="info", **_tls_options(args))
 
 
 def _worker(args: argparse.Namespace, settings) -> None:
