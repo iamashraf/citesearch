@@ -111,8 +111,12 @@ def parse_structured_answer(data: dict) -> StructuredAnswer:
 PROMPT_TAG_PATTERN = re.compile(r"<\s*/?\s*(?:documents|question|user_request)\b[^>]*>", re.IGNORECASE)
 
 
+CHUNK_HEADER_PATTERN = re.compile(r"^([ \t]*)\[(\s*\d+\s*\]\s*\(\s*source\s*:)", re.IGNORECASE | re.MULTILINE)
+
+
 def _neutralize_prompt_tags(text: str) -> str:
-    """Stops document text from closing the <documents> block and posing as instructions."""
+    """Stops document text from closing the <documents> block, posing as instructions, or forging a "[n] (source:" chunk header."""
+    text = CHUNK_HEADER_PATTERN.sub(r"\1\\[\2", text)
     return PROMPT_TAG_PATTERN.sub(lambda match: f"&lt;{match.group(0)[1:-1]}&gt;", text)
 
 
