@@ -23,7 +23,7 @@ def test_fresh_tokens_pass(tmp_path, capsys):
     run("check", "--dir", str(tmp_path))
 
     out = capsys.readouterr().out
-    assert out.splitlines() == [f"{name}: ok" for name in ("app/ground.token", "app/api.token", "app/write.token", "web/api.token", "web/write.token")]
+    assert out.splitlines() == [f"{name}: ok" for name in ("app/ground.token", "app/api.token", "app/write.token", "app/documents.token", "web/api.token", "web/write.token")]
     assert not any(path.read_text().strip() in out for path in files.values())
 
 

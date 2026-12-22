@@ -125,6 +125,8 @@ def _tls_options(args: argparse.Namespace, settings) -> dict:
         return {}
     if (sans or ingest) and not args.tls_client_ca:
         sys.exit("--tls-client-san and --tls-ingest-san need --tls-client-ca: without it there is no verified client certificate to check")
+    if settings.documents_token_file and args.tls_client_ca and not ingest:
+        sys.exit("DOCUMENTS_TOKEN_FILE with --tls-client-ca needs --tls-ingest-san: mutual TLS with no write identity would leave the documents routes to the read identities")
     if sans & ingest:
         sys.exit(f"the same SAN is in both the read and ingest sets, so the identities are not separate: {', '.join(sorted(sans & ingest))}")
     options = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
@@ -158,7 +160,8 @@ def _auth_check(args: argparse.Namespace, settings) -> None:
         files = {f"{service}/{role.value}.token": path for service, paths in layout.items() for role, path in paths.items()}
         copies = {f"web/{role.value}.token": f"app/{role.value}.token" for role in layout["web"]}
     else:
-        roles = Role if settings.serve_mode == "full" else [Role.GROUND]
+        roles = [role for role in (Role if settings.serve_mode == "full" else [Role.GROUND]) if role is not Role.DOCUMENTS]
+        roles += [Role.DOCUMENTS] if settings.documents_token_file else []
         files = {f"{role.name}_TOKEN_FILE": getattr(settings, f"{role.value}_token_file") for role in roles}
         copies = {}
     lines, ok = check_token_files(files, copies)

@@ -633,3 +633,11 @@ def test_index_rebuild_graph_flag_requests_a_full_graph_rebuild(tmp_path, monkey
         args.func(args, settings)
 
     assert calls == [{"full_graph_rebuild": False}, {"full_graph_rebuild": True}]
+
+
+def test_serve_refuses_a_documents_token_with_a_client_ca_and_no_ingest_san(monkeypatch, tmp_path):
+    monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: pytest.fail("must not start"))
+    args = build_parser().parse_args(["serve", *MTLS, "--tls-client-san", "spiffe://a/x"])
+
+    with pytest.raises(SystemExit, match="ingest"):
+        args.func(args, make_settings(documents_token_file=tmp_path / "documents.token"))

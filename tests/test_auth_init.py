@@ -7,7 +7,7 @@ from citesearch.cli import build_parser
 from citesearch.config import Settings
 from citesearch.security import Role, assert_distinct_tokens
 
-APP = ["ground.token", "api.token", "write.token"]
+APP = ["ground.token", "api.token", "write.token", "documents.token"]
 WEB = ["api.token", "write.token"]
 
 

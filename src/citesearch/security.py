@@ -23,6 +23,7 @@ class Role(Enum):
     GROUND = "ground"
     API = "api"
     WRITE = "write"
+    DOCUMENTS = "documents"
 
 
 def read_token(path: Path) -> tuple[bytes | None, str]:
