@@ -168,9 +168,11 @@ rootless Podman maps user ids (`man podman-run`, `--userns`) and from the
 Pick one fix:
 
 1. Map your user to uid 1000 in the container. In a `docker-compose.override.yml`,
-   set `userns_mode: "keep-id:uid=1000,gid=1000"` on `app` and `web`. The compose
-   file does not set it, because it also changes how the image's own files are
-   owned, and that is not verified either.
+   set `userns_mode: "keep-id:uid=1000,gid=1000"` on `app` and `web`. Plain
+   `keep-id` does not do this: `man podman-run` says it maps your uid to the same
+   uid in the container, not to 1000. The `uid=1000,gid=1000` form is from the
+   same page and was not run. The compose file does not set it, because its effect
+   on the images' own files is not verified.
 2. Give the files to the container's user:
    `podman unshare chown -R 1000:1000 secrets/app secrets/web`. You can no longer
    read them as yourself. Rotate with `podman unshare uv run citesearch auth init --force`.

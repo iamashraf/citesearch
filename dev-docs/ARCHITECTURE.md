@@ -198,6 +198,10 @@ role with no usable token is 503. A token never opens another role. At startup
 role that is unusable (missing, blank, a directory, unreadable, or equal to
 another role's token) is logged once with its state and the exception class,
 never the path or the token.
+The ask, evaluate and ingest routes parse their JSON body in a dependency
+(`json_body` in `deps.py`), after the role check, so a request with no valid
+token is 401 even when its body is not JSON. Their OpenAPI entries therefore
+list no request body.
 `errors_http.py` builds the auth and ground error bodies, `{error, field?,
 retry_after_ms?, request_id?}`. The ask, ingest and jobs routes keep FastAPI's
 `{detail}` body for their own errors.
