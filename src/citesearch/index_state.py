@@ -8,7 +8,7 @@ import os
 import secrets
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -53,6 +53,11 @@ class Draft:
         self.documents: dict[str, dict] = deepcopy(dict(snapshot.documents))
         self.embeddings: dict[str, str] = dict(snapshot.embeddings)
         self.changed = False
+        self._after_commit: list[Callable[[], None]] = []
+
+    def after_commit(self, action: Callable[[], None]) -> None:
+        """Runs once the new file is durable and the lock is still held: the place to delete what the old state alone named."""
+        self._after_commit.append(action)
 
     def mark(self) -> None:
         """A change that readers cannot see yet: the version stays."""
@@ -116,6 +121,8 @@ class StateStore:
                 yield draft
                 if draft.changed:
                     self._commit(draft)
+                    for action in draft._after_commit:
+                        action()
         finally:
             self._thread_lock.release()
 

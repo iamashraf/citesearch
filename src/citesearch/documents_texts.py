@@ -1,7 +1,10 @@
 """The raw PUT text of each accepted revision, kept for a retry and a rebuild. Files are private and named by id and token."""
 
+import logging
 import os
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def text_dir(index_dir: Path) -> Path:
@@ -36,6 +39,21 @@ def stored_tokens(index_dir: Path) -> dict[str, set[str]]:
         document_id, _, token = path.name.removesuffix(".md").rpartition(".")
         found.setdefault(document_id, set()).add(token)
     return found
+
+
+def tidy_on_commit(index_dir: Path, draft, *document_ids: str) -> None:
+    """Once the draft is committed, deletes every text file of these ids that no live or pending record names. A failure is logged and left to the startup sweep."""
+
+    def tidy() -> None:
+        for document_id in document_ids:
+            entry = draft.documents.get(document_id, {})
+            keep = {kind["token"] for kind in (entry.get("live"), entry.get("pending")) if kind}
+            try:
+                remove_texts(index_dir, document_id, keep)
+            except OSError as error:
+                logger.warning("document %s: stale text files kept (%s)", document_id, type(error).__name__)
+
+    draft.after_commit(tidy)
 
 
 def remove_texts(index_dir: Path, document_id: str, keep: set[str]) -> None:

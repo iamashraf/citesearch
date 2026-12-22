@@ -1,6 +1,5 @@
 """Accepting and withdrawing documents: the state-file side of the document API. It never touches the index or the embedder."""
 
-import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -8,13 +7,10 @@ from datetime import UTC, datetime
 
 from citesearch.config import Settings
 from citesearch.documents_record import DocumentRecord, check_id
-from citesearch.documents_texts import remove_texts, write_text
+from citesearch.documents_texts import tidy_on_commit, write_text
 from citesearch.documents_view import describe, document_state
 from citesearch.errors_http import HttpError
 from citesearch.index_state import Busy, Draft, StateStore, get_store
-
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -48,7 +44,6 @@ class DocumentStore:
                 accepted = self._accept(draft, record)
         except Busy:
             raise HttpError(503, "busy") from None
-        self._tidy(record.id, self._state.snapshot().documents.get(record.id, {}))
         return accepted
 
     def _accept(self, draft: Draft, record: DocumentRecord) -> Accepted:
@@ -75,6 +70,7 @@ class DocumentStore:
             "attempts": 0, "next_attempt_at": now.timestamp(),
         }  # fmt: skip
         draft.mark()
+        tidy_on_commit(self._settings.index_dir, draft, record.id)
         return Accepted(202, document_state(record.id, entry, draft.index_version))
 
     def withdraw(self, document_id: str, reason: str) -> dict:
@@ -85,7 +81,6 @@ class DocumentStore:
                 view = self._withdraw(draft, document_id, reason)
         except Busy:
             raise HttpError(503, "busy") from None
-        self._tidy(document_id, self._state.snapshot().documents.get(document_id, {}))
         return view
 
     def _withdraw(self, draft: Draft, document_id: str, reason: str) -> dict:
@@ -100,15 +95,9 @@ class DocumentStore:
             draft.mark()
         if reason == "unrouted":
             draft.documents.pop(document_id, None)
+            tidy_on_commit(self._settings.index_dir, draft, document_id)
             return {"id": document_id, "revision": revision, "state": "unrouted", "index_version": draft.index_version, "updated_at": self._clock().isoformat()}
+        tidy_on_commit(self._settings.index_dir, draft, document_id)
         stamp = self._clock().isoformat()
         draft.documents[document_id] = {"tombstone": {"withdrawn_at": stamp, "withdrawn_index_version": draft.index_version, "revision": revision}}
         return document_state(document_id, draft.documents[document_id], draft.index_version)
-
-    def _tidy(self, document_id: str, entry: dict) -> None:
-        """Drops text files no record names. A failure leaves them for the startup sweep."""
-        keep = {kind["token"] for kind in (entry.get("live"), entry.get("pending")) if kind}
-        try:
-            remove_texts(self._settings.index_dir, document_id, keep)
-        except OSError as error:
-            logger.warning("document %s: stale text files kept (%s)", document_id, type(error).__name__)

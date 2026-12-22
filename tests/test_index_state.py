@@ -241,3 +241,20 @@ def test_without_a_state_file_the_version_is_the_legacy_counter(tmp_path):
     (tmp_path / "index" / ".generation").write_text("5")
 
     assert (get_index_generation(settings), get_index_version(settings)) == (5, "5")
+
+
+def test_after_commit_actions_run_after_the_file_is_durable_and_never_after_a_failure(tmp_path):
+    s = store(tmp_path)
+    seen = []
+    with s.transaction() as draft:
+        draft.bump()
+        draft.after_commit(lambda: seen.append(s.snapshot().generation))
+    with pytest.raises(RuntimeError):
+        with s.transaction() as draft:
+            draft.bump()
+            draft.after_commit(lambda: seen.append("failed run"))
+            raise RuntimeError
+    with s.transaction() as draft:
+        draft.after_commit(lambda: seen.append("unchanged"))
+
+    assert seen == [1]
