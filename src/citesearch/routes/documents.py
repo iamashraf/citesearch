@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from citesearch.config import Settings, get_settings
-from citesearch.documents_record import DocumentPut, build_record, max_ingest_body_bytes
+from citesearch.documents_record import DOCUMENT_ID, DocumentPut, build_record, max_ingest_body_bytes
 from citesearch.documents_store import DocumentStore
 from citesearch.documents_view import POLL_AFTER_MS
 from citesearch.errors_http import HttpError
@@ -34,6 +34,7 @@ def _wake(http_request: Request, document_id: str | None = None) -> None:
 
 def _audit(http_request: Request, op: str, document_id: str, revision: object, content_sha256: str, before: str, after: str, result: str) -> None:
     """One line per write: ids, counts, hashes and codes. Never text, title or label values."""
+    document_id = document_id if DOCUMENT_ID.fullmatch(document_id) else "invalid"  # a path id is caller input: no newline may forge a line
     logger.info(
         "document.write op=%s id=%s revision=%s content_sha256=%s version_before=%s version_after=%s result=%s trace=%s",
         op, document_id, revision, content_sha256[:12] or "-", before, after, result, trace_id(http_request) or "-",

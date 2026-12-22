@@ -292,6 +292,15 @@ def test_pii_digits_in_a_put_never_reach_a_log_line_or_an_error_body(client, set
     assert not any(secret in logged for secret in (*secrets, "belong to the customer"))
 
 
+def test_an_audit_line_cannot_be_forged_through_the_path_id(client, caplog):
+    with caplog.at_level(logging.INFO):
+        client.put("/v1/documents/a%0Adocument.write op=put id=forged result=accepted", json=put_body())
+        client.delete("/v1/documents/a%0Adocument.write op=delete id=forged result=withdrawn")
+
+    audit = [r.getMessage() for r in caplog.records if r.getMessage().startswith("document.write")]
+    assert len(audit) == 2 and all("\n" not in line and "id=invalid" in line for line in audit)
+
+
 # --- capabilities, contract, index_version ---
 
 
