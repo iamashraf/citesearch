@@ -27,9 +27,9 @@ def get_document_store(settings: Settings = Depends(get_settings)) -> DocumentSt
     return DocumentStore(settings)
 
 
-def _wake(http_request: Request) -> None:
+def _wake(http_request: Request, document_id: str | None = None) -> None:
     if runner := getattr(http_request.app.state, "documents_runner", None):
-        runner.wake()
+        runner.wake(document_id)
 
 
 def _audit(http_request: Request, op: str, document_id: str, revision: object, content_sha256: str, before: str, after: str, result: str) -> None:
@@ -90,7 +90,7 @@ async def withdraw_document(
         _audit(http_request, "delete", document_id, "-", "", before, store.index_version(), error.error)
         raise
     _audit(http_request, "delete", document_id, view["revision"], "", before, store.index_version(), view["state"])
-    _wake(http_request)  # the rows of the withdrawn revision are removed in the background
+    _wake(http_request, document_id)  # the committer task removes the withdrawn rows
     return JSONResponse(view)
 
 

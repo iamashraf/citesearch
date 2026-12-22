@@ -213,3 +213,19 @@ def test_the_app_has_no_runner_without_a_documents_token(tmp_path):
 
     with TestClient(app):
         assert not hasattr(app.state, "documents_runner")
+
+
+async def test_wake_with_an_id_cleans_that_documents_rows_when_nothing_is_pending(settings, state, store, embedder):
+    from citesearch.index import load_index
+
+    runner = Runner(settings, Committer(settings, state))
+    await runner.start()
+    try:
+        store.accept(record())
+        runner.wake()
+        await until(lambda: store.get("fees")["state"] == "indexed")
+        store.withdraw("fees", "withdrawn")
+        runner.wake("fees")
+        await until(lambda: load_index(settings).get(where={"doc_id": "fees"})["ids"] == [])
+    finally:
+        await runner.stop()

@@ -146,7 +146,8 @@ The PUT checks the record, stores the raw text and answers 202. The API process 
 - **Revisions.** A PUT is compared with the newest accepted revision, pending or live. `revision` defaults to 1. `content_sha256` is the sha256 of the raw text bytes before any cleaning.
 - **Failures.** Ollama down: the record stays pending and retries after 5 seconds, doubling to a cap of 120. After 6 attempts or 10 minutes it is `failed` with code `unavailable`. A missing or altered text file fails at once as `internal`. A failed new revision never takes down the live one.
 - **Start.** The app creates the state file, records the embeddings backend and model in it, and refuses to start if they change. It skips the seed corpus, so the provider starts empty. A sweep removes rows and texts that no record names and makes every pending record due.
-- **Ownership.** An index with a state file refuses `build_index`, `remove_sources`, prune and seeding, so the CLI and the NATS worker cannot write it. Use a dedicated `INDEX_DIR`.
+- **DELETE.** The state write hides the document at once. The committer task then removes its rows and texts in the background, and the sweep repeats it at the next start if that fails.
+- **Ownership.** The app refuses to claim an `INDEX_DIR` that the CLI, the worker or the seed already wrote (a `.generation` or `.seeded` file). An index with a state file refuses `build_index`, `remove_sources`, prune and seeding, so the CLI and the NATS worker cannot write it. Use a dedicated `INDEX_DIR`. An index without a state file, written by the worker while the API reads, gets a fresh Chroma client when its generation moves, so vector search sees the new rows.
 - **Logs.** Each write logs one `document.write` line with the id, revision, a hash prefix, both index versions, the result and the trace id. It never holds text, titles or label values.
 
 ## Differences from citetrail

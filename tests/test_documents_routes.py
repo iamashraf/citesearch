@@ -485,3 +485,41 @@ def test_capabilities_read_no_rows_and_scan_no_disk_beyond_the_state_file(client
     ground.get("/v1/capabilities")  # may parse once if the cache was cold
 
     assert ground.get("/v1/capabilities").status_code == 200
+
+
+@pytest.mark.usefixtures("startup_stubs")
+@pytest.mark.parametrize("reason", ["withdrawn", "unrouted"])
+def test_a_delete_removes_the_rows_in_the_background_without_a_restart(tmp_path, embedder, reason):
+    from citesearch.index import load_index
+
+    settings = make_settings(tmp_path)
+    app = create_app(settings)
+
+    def wait(check):
+        for _ in range(500):
+            if check():
+                return
+            time.sleep(0.02)
+        pytest.fail("timed out")
+
+    with TestClient(app, headers={"Authorization": f"Bearer {DOCS}"}) as client:
+        put(client)
+        wait(lambda: client.get("/v1/documents/fees-cards-2026").json()["state"] == "indexed")
+        assert load_index(settings).get(where={"doc_id": "fees-cards-2026"})["ids"]
+
+        client.delete(f"/v1/documents/fees-cards-2026?reason={reason}")
+
+        wait(lambda: load_index(settings).get(where={"doc_id": "fees-cards-2026"})["ids"] == [])
+
+
+def test_an_owned_index_never_clears_the_chroma_client_cache_because_it_has_one_writer(client, settings, monkeypatch):
+    monkeypatch.setattr("citesearch.index.SharedSystemClient.clear_system_cache", lambda: pytest.fail("one writer: its own client is never stale"))
+    put(client)
+    commit(settings)
+    ground = TestClient(client.app, headers={"Authorization": f"Bearer {GROUND}"})
+    body = {**BODY, "query": "late payment fee", "labels": ["public", "verified"]}
+
+    assert ground.post("/v1/ground", json=body).json()["status"] == "found"
+    put(client, revision=2, text=TEXT.replace("£12", "£15"), content_sha256=sha(TEXT.replace("£12", "£15")))
+    commit(settings)
+    assert ground.post("/v1/ground", json=body).json()["status"] == "found"

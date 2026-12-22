@@ -99,3 +99,15 @@ def test_startup_with_a_documents_token_claims_the_index_and_does_not_seed(tmp_p
 
     assert get_store(settings.index_dir).snapshot() is not None
     assert not (settings.index_dir / ".seeded").exists()
+
+
+@pytest.mark.parametrize("leftover", [".generation", ".seeded"])
+def test_claiming_an_index_a_full_mode_writer_already_used_is_refused(tmp_path, leftover):
+    settings = settings_for(tmp_path)
+    settings.index_dir.mkdir(parents=True)
+    (settings.index_dir / leftover).write_text("1")
+
+    with pytest.raises(ValueError, match="dedicated INDEX_DIR"):
+        claim_index(settings)
+
+    assert get_store(settings.index_dir).snapshot() is None

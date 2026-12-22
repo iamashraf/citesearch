@@ -450,7 +450,8 @@ def load_index(settings: Settings) -> Chroma:
                 _index_cache.pop(next(iter(_index_cache)))
                 # chromadb keeps one client per path for the process, and that client never sees what another
                 # process wrote after it opened. A new generation means a write happened, so open a fresh one.
-                SharedSystemClient.clear_system_cache()
+                if get_store(settings.index_dir).snapshot() is None:  # an index with a state file has one writer, this process
+                    SharedSystemClient.clear_system_cache()
             _index_cache[key] = Chroma(
                 collection_name=key[0],
                 embedding_function=get_embeddings(settings),

@@ -21,6 +21,7 @@ class Runner:
         self._wake = asyncio.Event()
         self._task: asyncio.Task | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._to_clean: set[str] = set()
 
     async def start(self) -> None:
         """Sweeps first, so the committer starts from a state that names every row and text. A failed sweep is logged and does not stop the start."""
@@ -31,10 +32,15 @@ class Runner:
             logger.warning("document sweep failed: %s", type(error).__name__)
         self._task = asyncio.create_task(self._run())
 
-    def wake(self) -> None:
-        """Safe from any thread: tells the task that a record was accepted or withdrawn."""
+    def wake(self, document_id: str | None = None) -> None:
+        """Safe from any thread: tells the task that a record was accepted or withdrawn. A withdrawn id is named so its rows are removed."""
         if self._loop:
-            self._loop.call_soon_threadsafe(self._wake.set)
+            self._loop.call_soon_threadsafe(self._notify, document_id)
+
+    def _notify(self, document_id: str | None) -> None:
+        if document_id:
+            self._to_clean.add(document_id)
+        self._wake.set()
 
     async def stop(self) -> None:
         if self._task:
@@ -42,9 +48,20 @@ class Runner:
             await asyncio.gather(self._task, return_exceptions=True)
             self._task = None
 
+    async def _clean_rows(self) -> None:
+        """Removes the rows of ids a DELETE named. A failure is logged and the sweep at the next start repeats it."""
+        ids, self._to_clean = self._to_clean, set()
+        if not ids:
+            return
+        try:
+            await asyncio.to_thread(self._committer.clean, *ids)
+        except Exception as error:
+            logger.warning("document row clean-up failed: %s", type(error).__name__)
+
     async def _run(self) -> None:
         while True:
             self._wake.clear()
+            await self._clean_rows()
             try:
                 result = await asyncio.to_thread(self._committer.commit_next)
             except Exception as error:
