@@ -134,6 +134,7 @@ def _tls_options(args: argparse.Namespace, settings) -> dict:
         options |= {"ssl_ca_certs": args.tls_client_ca, "ssl_cert_reqs": ssl.CERT_REQUIRED}
     if sans or ingest:
         options["http"] = san_protocol(sans, ingest)
+        options["ws"] = "none"  # uvicorn builds the WebSocket protocol from the unwrapped app, so an upgrade would skip the SAN check
     return options
 
 

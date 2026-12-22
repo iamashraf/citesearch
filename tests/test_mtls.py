@@ -165,3 +165,59 @@ def test_a_keep_alive_connection_is_checked_per_request_not_per_connection(serve
     with _client(pki, "allowed") as client:
         order = ["/v1/ground", "/v1/documents", "/readyz", "/v1/capabilities", "/v1/documents/abc"]
         assert [_status(client, serve, p) for p in order] == [200, 403, 200, 200, 403]
+
+
+def _upgrade_status(pki, who, base_port, path):
+    """The status line of a raw WebSocket upgrade over TLS with the identity's certificate."""
+    import socket
+
+    context = ssl.create_default_context(cafile=pki["ca"])
+    context.load_cert_chain(*pki[who])
+    with socket.create_connection(("127.0.0.1", base_port), timeout=10) as raw, context.wrap_socket(raw, server_hostname="localhost") as tls:
+        tls.sendall(
+            f"GET {path} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n".encode()
+        )
+        return tls.recv(4096).split(b"\r\n", 1)[0].decode()
+
+
+@pytest.fixture
+def serve_ws(pki):
+    """A WebSocket-capable toy route behind the options 'citesearch serve' builds for mutual TLS with read and ingest SANs."""
+    import socket
+
+    from starlette.routing import WebSocketRoute
+
+    from citesearch.cli import build_parser
+    from tests.test_cli import make_settings
+
+    async def echo(websocket):
+        await websocket.accept()
+        await websocket.close()
+
+    app = Starlette(routes=[WebSocketRoute("/v1/documents/ws", echo)])
+    argv = ["serve", "--tls-cert", pki["server"][0], "--tls-key", pki["server"][1], "--tls-client-ca", pki["ca"], "--tls-client-san", ALLOWED, "--tls-ingest-san", INGEST]
+    from citesearch.cli import _tls_options
+
+    options = _tls_options(build_parser().parse_args(argv), make_settings())
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", **options))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]})
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert server.started
+    yield sock.getsockname()[1]
+    server.should_exit = True
+    thread.join(10)
+    sock.close()
+
+
+@pytest.mark.allow_network
+def test_a_websocket_upgrade_is_judged_by_the_san_like_any_request(serve_ws, pki):
+    # unlisted and wrong-group identities get the 403, and nobody gets 101: the app serves no WebSocket behind a SAN check
+    assert "403" in _upgrade_status(pki, "other", serve_ws, "/v1/documents/ws")
+    assert "403" in _upgrade_status(pki, "allowed", serve_ws, "/v1/documents/ws")
+    assert "101" not in _upgrade_status(pki, "ingest", serve_ws, "/v1/documents/ws")

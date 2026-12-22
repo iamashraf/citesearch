@@ -501,6 +501,11 @@ def test_serve_san_flags_and_the_setting_share_one_allowed_set(monkeypatch):
     assert captured["http"].allowed == {"spiffe://a/x", "spiffe://a/y", "spiffe://a/z"}
 
 
+def test_serve_with_a_san_check_refuses_websocket_upgrades_and_without_one_leaves_them(monkeypatch):
+    assert _serve_kwargs(monkeypatch, *MTLS, "--tls-client-san", "spiffe://a/x")["ws"] == "none"
+    assert "ws" not in _serve_kwargs(monkeypatch, *MTLS)
+
+
 def test_serve_san_from_the_setting_alone_turns_the_check_on(monkeypatch):
     captured = _serve_kwargs(monkeypatch, *MTLS, tls_client_san="spiffe://a/x")
 
