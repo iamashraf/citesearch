@@ -36,3 +36,16 @@ yet.
   a hosted provider works. Claude is the default generator and judge, so this
   applies out of the box. Use the Ollama setup in `.env.example` if it matters.
 - Model mistakes, such as a wrong or incomplete answer.
+
+## Security checks
+
+Run these before a release. Results are from 2026-12-22 on branch `decouple-http`.
+
+| Check | Command | Last result |
+| --- | --- | --- |
+| Lint with security (`S`) and bugbear (`B`) rules | `uv run ruff check .` | No issues. One `noqa`: S603 in `llm.py` (fixed argv, path from `shutil.which`). |
+| Static analysis | `uvx bandit -q -r src -ll` | No medium or high issues. Without `-ll`: 2 low (B404, B603), both the `ant` CLI call in `llm.py`. |
+| Locked dependencies | `uv export --frozen --no-hashes --no-emit-project -o req.txt && uvx pip-audit -r req.txt --no-deps --disable-pip` | 48 advisories in 8 packages: chromadb, filelock, oauthlib, opentelemetry-api, orjson, pillow, soupsieve, transformers. Not yet triaged or upgraded. |
+
+Plain `uvx pip-audit` audits its own isolated environment, not this project,
+so it reports nothing useful here. Use the `uv export` form above.
