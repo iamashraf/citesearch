@@ -120,6 +120,8 @@ Ollama. Run from the repo root after `uv sync`.
 | `evals/promptfoo_redteam_gen.yaml` | Locally generated `prompt-extraction` attacks |
 | `evals/redteam_corpus/` | Four Zephyr widget documents with injected instructions and canary strings |
 | `evals/run_redteam.sh` | Wrapper that sets up the safe environment below |
+| `evals/promptfoo_safety.yaml` | The 184-case safety catalogue in `evals/safety/` (see [EVALS.md](EVALS.md)) |
+| `evals/judge_calibration.yaml` | 30 replies with known verdicts, to check a judge before using it |
 
 ```bash
 npx promptfoo@latest eval -c evals/promptfooconfig.yaml          # golden + routing cases
@@ -128,8 +130,9 @@ evals/run_redteam.sh redteam run -c evals/promptfoo_redteam_gen.yaml  # generate
 ```
 
 The first command uses your configured generator and your real index. The
-grader defaults to `gpt-oss:20b` (`PROMPTFOO_GRADER_MODEL`). Pull it on any
-machine that runs the evals.
+grader comes from `PROMPTFOO_GRADER_MODEL`, which has no default and must be a
+different model family than the generator and the attack generator. See
+[EVALS.md](EVALS.md).
 
 The `context-faithfulness` checks use a rubric defined in the config, not
 promptfoo's default. The grader runs at temperature 0. `showThinking: false`
@@ -173,4 +176,4 @@ pass, and commit it with the fix.
 - Timeouts, sandboxing, and malware scanning for file parsing.
 - Logging of retrieved document IDs, and redaction of prompts in logs.
 - Alerts when checks fire more often than usual.
-- A red-team test suite that runs in CI.
+- A red team against a real model in CI. The offline red-team tests run in CI; the model runs in [EVALS.md](EVALS.md) do not.
