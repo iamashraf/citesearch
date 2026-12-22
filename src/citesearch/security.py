@@ -1,7 +1,4 @@
-"""Bearer-token authorisation: one role per credential file, and a token never opens another role's routes.
-
-Two roles holding the same secret is refused at startup and again on every request, because tokens rotate live.
-"""
+"""Bearer-token authorisation: one role per credential file, and a token never opens another role's routes, even after a live rotation."""
 
 import hmac
 import logging
