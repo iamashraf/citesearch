@@ -134,6 +134,12 @@ No gate value is measured yet, so `GROUND_MIN_SCORE` stays unset and an off-topi
 
 It prints the top rerank score of each question, and a gate just above the highest off-topic score. It also prints how many on-topic questions that gate would turn into `none`. It loads the real models, so run it on the machine that serves the index.
 
+To compare gates, use four question classes in one YAML file: `answerable`, `near_miss` (same product, fact absent), `out_of_scope` and `unanswerable`. `evals/ground_questions.yaml` holds a set written for the Synapse documents.
+
+`uv run python scripts/ground_gate_scan.py --questions evals/ground_questions.yaml --labels public`
+
+It prints min, p10, p50, p90 and max of the top rerank score per class. For false-found budgets of 0%, 5%, 10% and 20% it prints the lowest observed score that stays within the budget over the three negative classes, with the recall on `answerable` at that gate.
+
 ## Run it
 
 1. Run `citesearch auth init`. It writes `secrets/app/ground.token` (mode 600) next to the tokens for the other roles.
