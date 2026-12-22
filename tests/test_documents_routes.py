@@ -523,3 +523,47 @@ def test_an_owned_index_never_clears_the_chroma_client_cache_because_it_has_one_
     put(client, revision=2, text=TEXT.replace("£12", "£15"), content_sha256=sha(TEXT.replace("£12", "£15")))
     commit(settings)
     assert ground.post("/v1/ground", json=body).json()["status"] == "found"
+
+
+@pytest.fixture
+def capped(tmp_path, embedder):
+    """A service that keeps at most three tombstones."""
+    settings = make_settings(tmp_path, max_tombstones=3)
+    claim_index(settings)
+    return settings, TestClient(create_app(settings), headers={"Authorization": f"Bearer {DOCS}"})
+
+
+def _tombstones(settings) -> int:
+    return sum("tombstone" in entry for entry in get_store(settings.index_dir).snapshot().documents.values())
+
+
+def test_deleting_unknown_ids_stops_writing_tombstones_at_the_cap(capped):
+    settings, client = capped
+
+    codes = [client.delete(f"/v1/documents/ghost-{n}").status_code for n in range(300)]
+
+    assert codes == [200] * 3 + [413] * 297
+    assert _tombstones(settings) == 3
+    assert (get_store(settings.index_dir).path.stat().st_size) < 2000
+
+
+def test_at_the_cap_a_repeat_delete_and_a_withdrawn_live_document_still_work(capped):
+    settings, client = capped
+    for n in range(3):
+        assert client.delete(f"/v1/documents/ghost-{n}").status_code == 200
+    put(client)
+    commit(settings)
+
+    assert client.delete("/v1/documents/ghost-0").status_code == 200
+    assert client.delete("/v1/documents/fees-cards-2026").status_code == 200
+    assert client.delete("/v1/documents/ghost-9?reason=unrouted").status_code == 200
+
+
+def test_a_supersedes_of_unknown_ids_past_the_cap_is_refused_before_anything_is_stored(capped):
+    settings, client = capped
+
+    refused = put(client, supersedes=["a-1", "b-1", "c-1", "d-1"])
+
+    assert (refused.status_code, error(refused)) == (413, {"error": "too_large", "field": "supersedes"})
+    assert put(client, supersedes=["a-1", "b-1", "c-1"]).status_code == 202
+    assert put(client, "other-doc", supersedes=["e-1"]).status_code == 413  # the pending supersedes already hold the three places

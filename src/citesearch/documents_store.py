@@ -26,6 +26,12 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _tombstone_load(documents: dict) -> int:
+    """Tombstones in the state plus the unknown ids that pending revisions will tombstone on commit."""
+    reserved = {old for entry in documents.values() for old in (entry.get("pending") or {}).get("supersedes", ()) if old not in documents}
+    return sum("tombstone" in entry for entry in documents.values()) + len(reserved)
+
+
 class DocumentStore:
     def __init__(self, settings: Settings, state: StateStore | None = None, clock: Callable[[], datetime] = _utc_now):
         self._settings = settings
@@ -70,6 +76,9 @@ class DocumentStore:
                 return Accepted(202 if pending else 200, document_state(record.id, entry, index_version), created=False)
         elif sum(1 for other in documents.values() if other.get("live") or other.get("pending")) >= self._settings.max_documents:
             raise HttpError(413, "too_large", field="documents")
+        unknown = {old for old in record.supersedes if old not in documents}
+        if unknown and _tombstone_load(documents) + len(unknown) > self._settings.max_tombstones:
+            raise HttpError(413, "too_large", field="supersedes")
         return None
 
     def dry_run(self, record: DocumentRecord) -> dict:
@@ -126,6 +135,8 @@ class DocumentStore:
         entry = draft.documents.get(document_id, {})
         if reason == "withdrawn" and "tombstone" in entry:
             return document_state(document_id, entry, draft.index_version)
+        if reason == "withdrawn" and not entry and _tombstone_load(draft.documents) >= self._settings.max_tombstones:
+            raise HttpError(413, "too_large", field="documents")
         live = entry.get("live")
         revision = live["revision"] if live else 0
         if live:

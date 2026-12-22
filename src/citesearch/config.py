@@ -99,6 +99,7 @@ class Settings(BaseSettings):
     documents_token_file: Path | None = None  # bearer token for /v1/documents; unset = those routes are not mounted
     max_document_bytes: int = Field(default=65536, ge=1)  # largest PUT text; sized so a commit embeds well inside the fail bound
     max_documents: int = Field(default=1000, ge=1)  # live plus pending documents
+    max_tombstones: int = Field(default=10000, ge=1)  # tombstones for ids that never existed (DELETE, supersedes); each rewrites state.json, so they stay bounded
     ingest_labels: str = ""  # comma-separated allowlist for PUT labels; empty = any label
     ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists
     ground_default_items: int = Field(default=3, ge=1)
