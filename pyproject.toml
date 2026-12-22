@@ -51,6 +51,7 @@ citesearch = "citesearch.cli:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["allow_network: lets the test open real sockets; the default blocks every non-unix connect"]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

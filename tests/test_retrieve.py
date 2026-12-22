@@ -272,7 +272,13 @@ def test_retrieve_uses_raw_query_for_classification_even_with_search_query(tmp_p
         recorded["classify_query"] = query
         return QueryClassification(label="global", entities=[])
 
+    class EmptyIndex:
+        def similarity_search_with_score(self, query, k):
+            return []
+
     monkeypatch.setattr("citesearch.retrieve.classify_query", fake_classify)
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: EmptyIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     retrieve("natural question", settings, k=5, search_query="expanded keywords")

@@ -397,8 +397,13 @@ def test_both_search_sides_down_through_the_real_retrieve_is_503(client, use_set
     def bm25_down(*args, **kwargs):
         raise ChromaReadError
 
+    class PassthroughReranker:
+        def rerank_scored(self, query, candidates, k):
+            return [(c, 0.0) for c in candidates[:k]]
+
     monkeypatch.setattr("citesearch.retrieve.load_index", down)
     monkeypatch.setattr("citesearch.retrieve.bm25_score", bm25_down)
+    monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: PassthroughReranker())
 
     response = post(client)
 

@@ -1,3 +1,5 @@
+import socket
+
 import pytest
 import redis
 
@@ -17,6 +19,31 @@ def _clear_process_local_index_caches():
     clear()
     yield
     clear()
+
+
+@pytest.fixture(autouse=True)
+def _block_network(request, monkeypatch):
+    """Keeps the fast suite network-free: an unfaked boundary fails loudly instead of reaching Ollama, Neo4j or the internet."""
+    if request.node.get_closest_marker("allow_network"):
+        yield
+        return
+    real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+    attempts = []
+
+    def blocked(real):
+        def guard(self, address):
+            if self.family == socket.AF_UNIX:
+                return real(self, address)
+            attempts.append(address)
+            raise RuntimeError(f"{request.node.nodeid} tried to connect to {address!r}; fake that boundary or mark the test allow_network")
+
+        return guard
+
+    monkeypatch.setattr(socket.socket, "connect", blocked(real_connect))
+    monkeypatch.setattr(socket.socket, "connect_ex", blocked(real_connect_ex))
+    yield
+    # code that degrades on errors would swallow the raise above, so the test still fails here
+    assert not attempts, f"network connect attempted: {attempts}"
 
 
 @pytest.fixture(autouse=True)

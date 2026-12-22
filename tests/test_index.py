@@ -1185,7 +1185,11 @@ def test_build_index_completes_vector_indexing_when_graph_extraction_raises(tmp_
     def boom(chunk_text, settings):
         raise OllamaUnavailableError("ollama is down")
 
+    def graph_down(settings):
+        raise ServiceUnavailable("down")
+
     monkeypatch.setattr("citesearch.index.extract_triplets", boom)
+    monkeypatch.setattr("citesearch.index.get_graph_client", graph_down)
     settings = make_settings(tmp_path, graph_enabled=True)
     doc = Document(page_content="word " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
 

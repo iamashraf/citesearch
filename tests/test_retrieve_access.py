@@ -91,6 +91,7 @@ def test_global_classification_falls_through_to_labelled_hybrid(tmp_path, monkey
 
     s = make_settings(tmp_path).model_copy(update={"graph_enabled": True, "neo4j_password": "pw-unique-123"})
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.build_graph", lambda *a, **k: "skipped")
     monkeypatch.setattr("citesearch.retrieve.classify_query", lambda q, st: QueryClassification(label="global", entities=[]))
     build_index([_doc("apples are red fruit", "p", "public")], s)
     assert _ids(retrieve("apples are red fruit", s, k=5)) == {"p"}
