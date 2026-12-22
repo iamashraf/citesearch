@@ -20,6 +20,7 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel, Field
 
+from citesearch.access import caller_labels
 from citesearch.answer import answer
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import get_settings
@@ -245,6 +246,9 @@ class AskRequest(BaseModel):
     k: int = Field(default=5, ge=1, le=MAX_K)
     history: list[Turn] = Field(default=[], max_length=50)
     session_id: str | None = None
+    labels: list[str] | None = Field(default=None, max_length=50)
+    audience: str | None = Field(default=None, max_length=50)
+    include_superseded: bool = False
 
 
 class AskResponse(BaseModel):
@@ -260,7 +264,14 @@ def ask(request: AskRequest) -> AskResponse:
         # (TraceQL `span.session.id = ...`) -- any span in the trace carries
         # this, so setting it once here is enough, no propagation needed.
         trace.get_current_span().set_attribute("session.id", request.session_id)
-    result = answer(request.query, get_settings(), k=request.k, history=request.history)
+    result = answer(
+        request.query,
+        get_settings(),
+        k=request.k,
+        history=request.history,
+        labels=caller_labels(request.labels, request.audience),
+        include_superseded=request.include_superseded,
+    )
     return AskResponse(answer=result.text, citations=result.citations, kind=result.kind)
 
 

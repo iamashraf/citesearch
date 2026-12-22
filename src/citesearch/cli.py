@@ -6,6 +6,7 @@ from pathlib import Path
 
 import uvicorn
 
+from citesearch.access import caller_labels
 from citesearch.answer import answer
 from citesearch.api import app as api_app
 from citesearch.config import Settings, get_settings
@@ -39,7 +40,14 @@ def _index(args: argparse.Namespace, settings) -> None:
 
 
 def _ask(args: argparse.Namespace, settings) -> None:
-    result = answer(args.query, settings, k=args.k)
+    labels = args.labels.split(",") if args.labels is not None else None
+    result = answer(
+        args.query,
+        settings,
+        k=args.k,
+        labels=caller_labels(labels, args.audience),
+        include_superseded=args.include_superseded,
+    )
     print(result.text)
     if result.citations:
         print("\nSources:")
@@ -140,6 +148,9 @@ def build_parser() -> argparse.ArgumentParser:
     ask_parser = subparsers.add_parser("ask", help="Ask a question against the indexed documents")
     ask_parser.add_argument("query")
     ask_parser.add_argument("--k", type=int, default=5)
+    ask_parser.add_argument("--labels", help="comma-separated caller labels (default: public)")
+    ask_parser.add_argument("--audience", help="legacy: public or verified; --labels wins")
+    ask_parser.add_argument("--include-superseded", action="store_true")
     ask_parser.set_defaults(func=_ask)
 
     evaluate_parser = subparsers.add_parser("evaluate", help="Run the golden question set through the LLM judge")

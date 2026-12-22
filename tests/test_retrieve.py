@@ -10,7 +10,7 @@ from citesearch.config import ProviderConfig, Settings
 from citesearch.bm25_index import ChromaReadError
 from citesearch.index import build_index
 from citesearch.query_analyzer import QueryClassification
-from citesearch.retrieve import hybrid_merge, retrieve
+from citesearch.retrieve import OVERSAMPLE, hybrid_merge, retrieve
 from tests.test_metrics import find_data_point, find_metric, get_metrics_data
 
 
@@ -31,12 +31,12 @@ def make_settings(tmp_path) -> Settings:
 def _doc(doc_id: str, chunk_index: int = 0) -> Document:
     return Document(
         page_content=doc_id,
-        metadata={"source_doc_id": doc_id, "chunk_index": chunk_index, "source": f"{doc_id}.txt"},
+        metadata={"labels": "public", "source_doc_id": doc_id, "chunk_index": chunk_index, "source": f"{doc_id}.txt"},
     )
 
 
 def make_chunk(source_doc_id: str, chunk_index: int, text: str) -> Document:
-    return Document(page_content=text, metadata={"source_doc_id": source_doc_id, "chunk_index": chunk_index})
+    return Document(page_content=text, metadata={"labels": "public", "source_doc_id": source_doc_id, "chunk_index": chunk_index})
 
 
 class FakeSpan:
@@ -100,12 +100,12 @@ def test_retrieve_returns_top_k_ordered_by_relevance(tmp_path, monkeypatch, capl
     settings = make_settings(tmp_path)
 
     docs = [
-        Document(page_content="apples are red fruit", metadata={"source": "a.txt", "source_doc_id": "a"}),
+        Document(page_content="apples are red fruit", metadata={"labels": "public", "source": "a.txt", "source_doc_id": "a"}),
         Document(
-            page_content="bananas are yellow fruit", metadata={"source": "b.txt", "source_doc_id": "b"}
+            page_content="bananas are yellow fruit", metadata={"labels": "public", "source": "b.txt", "source_doc_id": "b"}
         ),
         Document(
-            page_content="rockets launch into space", metadata={"source": "c.txt", "source_doc_id": "c"}
+            page_content="rockets launch into space", metadata={"labels": "public", "source": "c.txt", "source_doc_id": "c"}
         ),
     ]
     build_index(docs, settings)
@@ -282,7 +282,7 @@ def test_retrieve_uses_search_query_for_vector_and_bm25_but_raw_query_for_rerank
     assert recorded["rerank_query"] == "natural question"
 
 
-def test_retrieve_uses_raw_query_for_classification_and_global_search_even_with_search_query(tmp_path, monkeypatch):
+def test_retrieve_uses_raw_query_for_classification_even_with_search_query(tmp_path, monkeypatch):
     recorded = {}
 
     def fake_classify(query, settings):
@@ -291,17 +291,10 @@ def test_retrieve_uses_raw_query_for_classification_and_global_search_even_with_
 
     monkeypatch.setattr("citesearch.retrieve.classify_query", fake_classify)
 
-    def fake_global_search(query, settings):
-        recorded["global_search_query"] = query
-        return [make_chunk("community-0", 0, "a theme summary")]
-
-    monkeypatch.setattr("citesearch.retrieve.global_search", fake_global_search)
-
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     retrieve("natural question", settings, k=5, search_query="expanded keywords")
 
     assert recorded["classify_query"] == "natural question"
-    assert recorded["global_search_query"] == "natural question"
 
 
 def test_retrieve_falls_back_to_query_when_search_query_is_none(tmp_path, monkeypatch):
@@ -346,25 +339,6 @@ def test_retrieve_skips_classification_when_graph_disabled(tmp_path, monkeypatch
     assert called == []  # existing hybrid-only behavior, untouched
 
 
-def test_retrieve_returns_global_search_results_directly(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "citesearch.retrieve.classify_query",
-        lambda q, s: QueryClassification(label="global", entities=[]),
-    )
-    fake_docs = [make_chunk("community-0", 0, "a theme summary")]
-    monkeypatch.setattr("citesearch.retrieve.global_search", lambda q, s: fake_docs)
-    # hybrid must never be reached when global search succeeds
-    monkeypatch.setattr(
-        "citesearch.retrieve.load_index",
-        lambda settings: pytest.fail("hybrid path must be bypassed when global search succeeds"),
-    )
-
-    settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
-    result = retrieve("what are the themes?", settings, k=5)
-
-    assert result == fake_docs
-
-
 def test_retrieve_passes_candidate_pool_size_to_bm25_score(tmp_path, monkeypatch):
     captured = {}
 
@@ -382,7 +356,7 @@ def test_retrieve_passes_candidate_pool_size_to_bm25_score(tmp_path, monkeypatch
 
     retrieve("a query", settings, k=5)
 
-    assert captured["k"] == settings.candidate_pool_size
+    assert captured["k"] == settings.candidate_pool_size * OVERSAMPLE
 
 
 def test_retrieve_opens_a_hybrid_retrieve_span(tmp_path, monkeypatch):
@@ -392,7 +366,7 @@ def test_retrieve_opens_a_hybrid_retrieve_span(tmp_path, monkeypatch):
     monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
     settings = make_settings(tmp_path)
     build_index(
-        [Document(page_content="apples are red fruit", metadata={"source": "a.txt", "source_doc_id": "a"})],
+        [Document(page_content="apples are red fruit", metadata={"labels": "public", "source": "a.txt", "source_doc_id": "a"})],
         settings,
     )
 
@@ -411,7 +385,7 @@ def test_retrieve_opens_vector_search_and_bm25_search_spans_inside_hybrid_retrie
     monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
     settings = make_settings(tmp_path)
     build_index(
-        [Document(page_content="apples are red fruit", metadata={"source": "a.txt", "source_doc_id": "a"})],
+        [Document(page_content="apples are red fruit", metadata={"labels": "public", "source": "a.txt", "source_doc_id": "a"})],
         settings,
     )
 
@@ -419,26 +393,6 @@ def test_retrieve_opens_vector_search_and_bm25_search_spans_inside_hybrid_retrie
 
     assert "vector_search" in fake_tracer.spans
     assert "bm25_search" in fake_tracer.spans
-
-
-def test_retrieve_does_not_open_hybrid_retrieve_span_on_the_global_search_short_circuit(tmp_path, monkeypatch):
-    """Review Focus: the early-return graph path must not open spans for
-    code that never runs."""
-    monkeypatch.setattr(
-        "citesearch.retrieve.classify_query",
-        lambda q, s: QueryClassification(label="global", entities=[]),
-    )
-    monkeypatch.setattr(
-        "citesearch.retrieve.global_search", lambda q, s: [make_chunk("community-0", 0, "a theme summary")]
-    )
-    fake_tracer = FakeTracer()
-    monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
-    settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
-
-    retrieve("what are the themes?", settings, k=5)
-
-    assert "hybrid_retrieve" not in fake_tracer.spans
-    assert "rerank" not in fake_tracer.spans
 
 
 def test_retrieve_merges_local_search_into_candidate_pool(tmp_path, monkeypatch):
@@ -460,55 +414,6 @@ def test_retrieve_merges_local_search_into_candidate_pool(tmp_path, monkeypatch)
     result = retrieve("how does BM25 relate to vectors?", settings, k=5)
 
     assert graph_only_doc in result
-
-
-def test_retrieve_falls_back_to_hybrid_when_global_search_finds_nothing(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "citesearch.retrieve.classify_query",
-        lambda q, s: QueryClassification(label="global", entities=[]),
-    )
-    monkeypatch.setattr("citesearch.retrieve.global_search", lambda q, s: [])
-
-    hybrid_doc = _doc("hybrid-hit")
-
-    class FakeIndex:
-        def similarity_search_with_score(self, query, k):
-            return [(hybrid_doc, 0.1)]
-
-    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
-
-    settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
-    result = retrieve("what are the themes?", settings, k=5)
-
-    assert result == [hybrid_doc]  # must not return [] just because global_search found nothing
-
-
-def test_retrieve_falls_back_to_hybrid_when_global_search_raises(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "citesearch.retrieve.classify_query",
-        lambda q, s: QueryClassification(label="global", entities=[]),
-    )
-
-    def failing_global_search(query, settings):
-        raise RuntimeError("neo4j unreachable")
-
-    monkeypatch.setattr("citesearch.retrieve.global_search", failing_global_search)
-
-    hybrid_doc = _doc("hybrid-hit")
-
-    class FakeIndex:
-        def similarity_search_with_score(self, query, k):
-            return [(hybrid_doc, 0.1)]
-
-    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
-
-    settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
-    # must not propagate -- a crashing global_search must degrade to hybrid, not crash the request
-    result = retrieve("what are the themes?", settings, k=5)
-
-    assert result == [hybrid_doc]
 
 
 def test_retrieve_falls_back_to_hybrid_when_classification_raises(tmp_path, monkeypatch):

@@ -69,7 +69,7 @@ def test_index_prunes_vanished_files_even_when_docs_dir_is_empty(tmp_path, monke
 def test_ask_prints_answer_and_citations(capsys, monkeypatch):
     monkeypatch.setattr(
         "citesearch.cli.answer",
-        lambda query, settings, k: AnswerResult(text="42", citations=["a.pdf"], context="ctx"),
+        lambda query, settings, k, **_: AnswerResult(text="42", citations=["a.pdf"], context="ctx"),
     )
 
     parser = build_parser()

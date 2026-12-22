@@ -8,15 +8,18 @@ from langchain_core.documents import Document
 from opentelemetry import trace
 
 from citesearch import metrics
+from citesearch.access import DEFAULT_CALLER_LABELS, visible
 from citesearch.bm25_index import ChromaReadError
 from citesearch.bm25_index import score as bm25_score
 from citesearch.config import Settings
-from citesearch.graph_retrieve import global_search, local_search
+from citesearch.graph_retrieve import local_search
 from citesearch.index import load_index
 from citesearch.query_analyzer import QueryClassification, classify_query
 from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
 
 logger = logging.getLogger(__name__)
+# Candidates are filtered by label after search, so the pool is oversampled to keep restricted chunks from starving it.
+OVERSAMPLE = 3
 tracer = trace.get_tracer(__name__)
 
 
@@ -69,8 +72,19 @@ def hybrid_merge(
     return merged
 
 
-def retrieve(query: str, settings: Settings, k: int = 5, search_query: str | None = None) -> list[Document]:
-    """Up to k chunks via hybrid (vector + BM25) search using search_query (falls back to query), optional rerank and classification/graph search using query, and graph-aware global/local merge; [] if the index is empty."""
+def retrieve(
+    query: str,
+    settings: Settings,
+    k: int = 5,
+    search_query: str | None = None,
+    labels: frozenset[str] = DEFAULT_CALLER_LABELS,
+    include_superseded: bool = False,
+) -> list[Document]:
+    """Up to k chunks visible to the caller's labels (filtered before merge and rerank) via hybrid (vector + BM25) search using search_query (falls back to query), optional rerank and classification/local graph search using query; [] if the index is empty. Global graph search is skipped: community summaries carry no labels."""
+
+    def allowed(doc: Document) -> bool:
+        return visible(doc, labels, include_superseded)
+
     effective_search_query = search_query if search_query is not None else query
     classification = QueryClassification(label="local", entities=[])
     if settings.graph_enabled:
@@ -78,15 +92,6 @@ def retrieve(query: str, settings: Settings, k: int = 5, search_query: str | Non
             classification = classify_query(query, settings)
         except Exception:
             logger.warning("Query classification failed; defaulting to local search.", exc_info=True)
-
-        if classification.label == "global":
-            try:
-                global_results = global_search(query, settings)
-            except Exception:
-                logger.warning("Global search failed; falling back to hybrid search.", exc_info=True)
-                global_results = []
-            if global_results:
-                return global_results[:k]
 
     hybrid_start = time.monotonic()
     degraded = False
@@ -100,9 +105,10 @@ def retrieve(query: str, settings: Settings, k: int = 5, search_query: str | Non
                 vector_hits = [
                     (doc, -distance)
                     for doc, distance in index.similarity_search_with_score(
-                        effective_search_query, k=settings.candidate_pool_size
+                        effective_search_query, k=settings.candidate_pool_size * OVERSAMPLE
                     )
-                ]
+                    if allowed(doc)
+                ][: settings.candidate_pool_size]
             except Exception:
                 logger.warning("Vector search failed; falling back to BM25-only results.", exc_info=True)
                 vector_hits = []
@@ -116,11 +122,11 @@ def retrieve(query: str, settings: Settings, k: int = 5, search_query: str | Non
                 bm25_hits = [
                     hit
                     for hit in sorted(
-                        bm25_score(effective_search_query, settings, k=settings.candidate_pool_size),
+                        bm25_score(effective_search_query, settings, k=settings.candidate_pool_size * OVERSAMPLE),
                         key=lambda pair: pair[1],
                         reverse=True,
                     )
-                    if hit[1] > 0
+                    if hit[1] > 0 and allowed(hit[0])
                 ][: settings.candidate_pool_size]
             except ChromaReadError:
                 bm25_hits = []
@@ -137,7 +143,7 @@ def retrieve(query: str, settings: Settings, k: int = 5, search_query: str | Non
             # survive candidates[:k] when rerank is off; the reranker scores each
             # candidate independently, so order doesn't matter to it.
             try:
-                local_results = local_search(classification.entities, settings)
+                local_results = [doc for doc in local_search(classification.entities, settings) if allowed(doc)]
             except Exception:
                 logger.warning("Local search failed; continuing with hybrid candidates only.", exc_info=True)
                 local_results = []

@@ -455,7 +455,7 @@ def test_ask_returns_answer_and_citations(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
-    def fake_answer(query, settings, k, history=None):
+    def fake_answer(query, settings, k, history=None, **_):
         captured["query"] = query
         captured["k"] = k
         return AnswerResult(text="42", citations=["a.pdf"], context="ctx")
@@ -474,7 +474,7 @@ def test_ask_passes_history_to_answer(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
-    def fake_answer(query, settings, k, history=None):
+    def fake_answer(query, settings, k, history=None, **_):
         captured["history"] = history
         return AnswerResult(text="ok", citations=[])
 
@@ -498,7 +498,7 @@ def test_ask_without_history_passes_empty_list(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
-    def fake_answer(query, settings, k, history=None):
+    def fake_answer(query, settings, k, history=None, **_):
         captured["history"] = history
         return AnswerResult(text="ok", citations=[])
 
@@ -513,7 +513,7 @@ def test_ask_without_history_passes_empty_list(monkeypatch):
 def test_ask_returns_kind_for_chitchat(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
-    def fake_answer(query, settings, k, history=None):
+    def fake_answer(query, settings, k, history=None, **_):
         return AnswerResult(text="Hello!", citations=[], kind="chitchat")
 
     monkeypatch.setattr("citesearch.api.answer", fake_answer)
@@ -529,7 +529,7 @@ def test_ask_sets_session_id_span_attribute_when_provided(monkeypatch):
     conversation together (TraceQL `span.session.id = ...`) -- it must land
     on the request's current span, not get silently dropped."""
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
-    monkeypatch.setattr("citesearch.api.answer", lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[]))
+    monkeypatch.setattr("citesearch.api.answer", lambda query, settings, k, history=None, **_: AnswerResult(text="ok", citations=[]))
 
     class FakeSpan:
         def __init__(self):
@@ -555,7 +555,7 @@ def test_ask_sets_session_id_span_attribute_when_provided(monkeypatch):
 
 def test_ask_without_session_id_does_not_set_span_attribute(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
-    monkeypatch.setattr("citesearch.api.answer", lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[]))
+    monkeypatch.setattr("citesearch.api.answer", lambda query, settings, k, history=None, **_: AnswerResult(text="ok", citations=[]))
 
     class FakeSpan:
         def __init__(self):
@@ -606,7 +606,7 @@ def test_ask_rejects_oversized_history_list():
 def test_ask_accepts_history_at_the_size_limit(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
-    def fake_answer(query, settings, k, history=None):
+    def fake_answer(query, settings, k, history=None, **_):
         return AnswerResult(text="ok", citations=[], kind="answer")
 
     monkeypatch.setattr("citesearch.api.answer", fake_answer)
@@ -635,7 +635,7 @@ def test_ask_accepts_query_at_the_length_cap(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     monkeypatch.setattr(
         "citesearch.api.answer",
-        lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[], context=""),
+        lambda query, settings, k, history=None, **_: AnswerResult(text="ok", citations=[], context=""),
     )
 
     response = TestClient(app).post("/v1/ask", json={"query": "a" * 4000})
@@ -651,7 +651,7 @@ def test_ask_accepts_k_at_the_cap(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     monkeypatch.setattr(
         "citesearch.api.answer",
-        lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[], context=""),
+        lambda query, settings, k, history=None, **_: AnswerResult(text="ok", citations=[], context=""),
     )
 
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "k": 50})
@@ -661,7 +661,7 @@ def test_ask_accepts_k_at_the_cap(monkeypatch):
 def test_ask_returns_503_when_ollama_unavailable(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
-    def raise_error(query, settings, k, history=None):
+    def raise_error(query, settings, k, history=None, **_):
         raise OllamaUnavailableError("could not reach ollama")
 
     monkeypatch.setattr("citesearch.api.answer", raise_error)
@@ -674,7 +674,7 @@ def test_ask_returns_503_when_ollama_unavailable(monkeypatch):
 def test_ask_returns_503_when_hosted_llm_unavailable(monkeypatch):
     monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
-    def raise_error(query, settings, k, history=None):
+    def raise_error(query, settings, k, history=None, **_):
         raise LLMUnavailableError("anthropic rate limited")
 
     monkeypatch.setattr("citesearch.api.answer", raise_error)

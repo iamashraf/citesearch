@@ -12,6 +12,7 @@ from langchain_core.documents import Document
 from opentelemetry import trace
 
 from citesearch import metrics
+from citesearch.access import DEFAULT_CALLER_LABELS
 from citesearch.cache import cache_get, cache_set, get_cache_client, make_cache_key
 from citesearch.config import (
     INPUT_RAIL_BLOCKED_MESSAGE,
@@ -177,12 +178,20 @@ def _structured_retry_feedback(result: StructuredAnswer | None) -> str:
 
 
 def _compute_answer(
-    query: str, settings: Settings, k: int, search_query: str | None = None, original_query: str | None = None
+    query: str,
+    settings: Settings,
+    k: int,
+    search_query: str | None = None,
+    original_query: str | None = None,
+    labels: frozenset[str] = DEFAULT_CALLER_LABELS,
+    include_superseded: bool = False,
 ) -> AnswerResult:
     """Retrieves context and generates a grounded answer; skips the LLM
     call entirely if nothing relevant was found, and refuses if the model's
     answer isn't actually grounded in what was retrieved."""
-    chunks = retrieve(query, settings, k=k, search_query=search_query)
+    chunks = retrieve(
+        query, settings, k=k, search_query=search_query, labels=labels, include_superseded=include_superseded
+    )
     degraded = getattr(chunks, "degraded", False)
     if not chunks:
         metrics.refusal_total.add(1)
@@ -307,13 +316,21 @@ def _doc_cache_key(standalone_query: str, k: int, settings: Settings, raw_query:
     )
 
 
-def _dispatch(query: str, trimmed_history: list[Turn], settings: Settings, k: int, use_cache: bool) -> AnswerResult:
+def _dispatch(
+    query: str,
+    trimmed_history: list[Turn],
+    settings: Settings,
+    k: int,
+    use_cache: bool,
+    labels: frozenset[str] = DEFAULT_CALLER_LABELS,
+    include_superseded: bool = False,
+) -> AnswerResult:
     """Chitchat/meta/off_topic skip retrieval; a routing or source-listing failure falls back to the doc path with the raw query."""
     try:
         result = route(query, trimmed_history, settings)
     except Exception:
         logger.warning("route() raised unexpectedly; falling back to the doc path.", exc_info=True)
-        return _compute_answer(query, settings, k)
+        return _compute_answer(query, settings, k, labels=labels, include_superseded=include_superseded)
 
     if result.intent == "chitchat":
         return AnswerResult(text=result.reply, citations=[], kind="chitchat")
@@ -332,6 +349,8 @@ def _dispatch(query: str, trimmed_history: list[Turn], settings: Settings, k: in
                 k,
                 search_query=result.search_query or None,
                 original_query=query,
+                labels=labels,
+                include_superseded=include_superseded,
             )
         return AnswerResult(text=build_meta_reply(sources), citations=[], kind="meta")
 
@@ -355,7 +374,13 @@ def _dispatch(query: str, trimmed_history: list[Turn], settings: Settings, k: in
         metrics.cache_result_total.add(1, {"result": "miss", "tier": "doc"})
 
     answer_result = _compute_answer(
-        result.standalone_query, settings, k, search_query=result.search_query or None, original_query=query
+        result.standalone_query,
+        settings,
+        k,
+        search_query=result.search_query or None,
+        original_query=query,
+        labels=labels,
+        include_superseded=include_superseded,
     )
 
     if use_cache and not answer_result.degraded:
@@ -374,6 +399,8 @@ def answer(
     k: int = 5,
     history: list[Turn] | None = None,
     use_cache: bool = True,
+    labels: frozenset[str] = DEFAULT_CALLER_LABELS,
+    include_superseded: bool = False,
 ) -> AnswerResult:
     """First-tier cache lookup (raw query + history) precedes routing so a
     literal repeat skips everything; a second tier inside _dispatch(), keyed
@@ -428,7 +455,7 @@ def answer(
                 logger.warning("Cached answer value was unusable; recomputing.", exc_info=True)
         metrics.cache_result_total.add(1, {"result": "miss"})
 
-    result = _dispatch(query, trimmed_history, settings, k, use_cache)
+    result = _dispatch(query, trimmed_history, settings, k, use_cache, labels, include_superseded)
 
     # A misrouted question must not stay refused for the whole TTL.
     if use_cache and result.kind not in ("chitchat", "meta") and result.text != OFF_TOPIC_MESSAGE and not result.degraded:
