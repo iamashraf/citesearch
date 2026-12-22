@@ -70,6 +70,20 @@ def test_malformed_frontmatter_unchanged_and_fails_closed(tmp_path, monkeypatch,
     assert "---" in doc.page_content
 
 
+@pytest.mark.parametrize(
+    "front",
+    ["labels: 5", "labels: true", "labels: {public: 1}", "labels: [[public]]", "labels: [1, true]", "labels: [null]", "audience: [public]", "audience: {a: b}"],
+)
+def test_non_string_labels_or_audience_fail_closed_instead_of_crashing_or_guessing(tmp_path, monkeypatch, front):
+    monkeypatch.setenv("DEFAULT_DOC_LABELS", "public")
+    get_settings.cache_clear()
+    p = tmp_path / "a.md"
+    p.write_text(f"---\n{front}\n---\nbody\n")
+    (doc,) = load_text(p)
+    assert doc.metadata["labels"] == ""
+    assert "body" in doc.page_content
+
+
 def test_unterminated_frontmatter_is_plain_text(tmp_path):
     p = tmp_path / "a.md"
     p.write_text("---\naudience: verified\nbody\n")

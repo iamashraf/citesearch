@@ -59,11 +59,13 @@ def parse_frontmatter(raw: str) -> tuple[str, dict[str, str]]:
             data = {}
         if not isinstance(data, dict):
             raise ValueError("frontmatter is not a mapping")
-        audience = str(data.get("audience") or "").strip()
-        extra = data.get("labels") or []
+        audience, extra = data.get("audience") or "", data.get("labels") or []
         if isinstance(extra, str):
             extra = [extra]
-        labels = {audience, *(str(label).strip() for label in extra)} - {""}
+        if not isinstance(audience, str) or not isinstance(extra, list) or not all(isinstance(label, str) for label in extra):
+            raise ValueError("audience and labels must be strings")
+        audience = audience.strip()
+        labels = {audience, *(label.strip() for label in extra)} - {""}
         meta = {
             "audience": audience,
             "labels": "|".join(sorted(labels)),
