@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_job_store, get_publisher, get_source_validator, body_docs, json_body
 from citesearch.enqueue import Publisher, enqueue_job
-from citesearch.errors_http import HttpError, log_failure
+from citesearch.errors_http import HttpError, error_responses, log_failure
 from citesearch.jobs import JobStore
 from citesearch.queue import QueuePublishError
 from citesearch.security import Role, require
@@ -57,7 +57,13 @@ async def _accept(
     return JobAcceptedResponse(job_id=job_id, status="queued")
 
 
-@router.post("/v1/ingest", status_code=202, dependencies=[Depends(require(Role.WRITE))], openapi_extra=body_docs(IngestRequest))
+@router.post(
+    "/v1/ingest",
+    status_code=202,
+    dependencies=[Depends(require(Role.WRITE))],
+    openapi_extra=body_docs(IngestRequest),
+    responses=error_responses(400, 401, 404, 415, 422, 503),
+)
 async def ingest(
     http_request: Request,
     request: IngestRequest = Depends(ingest_body),
@@ -74,7 +80,7 @@ async def ingest(
     return await _accept(http_request, store, publish, settings, "ingest", request.source)
 
 
-@router.post("/v1/index", status_code=202, dependencies=[Depends(require(Role.WRITE))])
+@router.post("/v1/index", status_code=202, dependencies=[Depends(require(Role.WRITE))], responses=error_responses(401, 503))
 async def index(
     request: Request,
     settings: Settings = Depends(get_settings),
@@ -85,12 +91,12 @@ async def index(
     return await _accept(request, store, publish, settings, "index", None)
 
 
-@router.get("/v1/jobs", dependencies=[Depends(require(Role.API))])
+@router.get("/v1/jobs", dependencies=[Depends(require(Role.API))], responses=error_responses(401, 422, 503))
 async def get_jobs(limit: int = Query(default=50, ge=1, le=200), store: JobStore = Depends(get_job_store)) -> JobListResponse:
     return JobListResponse(jobs=[JobListItem(**job) for job in await store.list(limit)])
 
 
-@router.get("/v1/jobs/{job_id}", dependencies=[Depends(require(Role.API))])
+@router.get("/v1/jobs/{job_id}", dependencies=[Depends(require(Role.API))], responses=error_responses(401, 404, 503))
 async def get_job_status(job_id: str, store: JobStore = Depends(get_job_store)) -> JobStatusResponse:
     try:
         job_id = str(uuid.UUID(job_id))

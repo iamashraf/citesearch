@@ -2,13 +2,29 @@
 
 import logging
 import uuid
+from http import HTTPStatus
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
 RETRY_MS = 1000
+
+
+class ErrorBody(BaseModel):
+    """The shape error_response sends, for the OpenAPI entries."""
+
+    error: str
+    field: str | None = None
+    retry_after_ms: int | None = None
+    request_id: str | None = None
+
+
+def error_responses(*statuses: int) -> dict[int | str, dict]:
+    """The `responses=` entries that document each status with the shared body."""
+    return {status: {"model": ErrorBody, "description": HTTPStatus(status).phrase} for status in statuses}
 
 
 def error_response(
