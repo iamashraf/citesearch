@@ -7,10 +7,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import Settings, get_settings
-from citesearch.errors_http import HttpError, http_error_handler, validation_error_handler
+from citesearch.errors_http import HttpError, error_response, http_error_handler, request_id, validation_error_handler
 from citesearch.index import load_index
 from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
 from citesearch.jobs import JobStoreError, close_async_cache_client
@@ -23,6 +24,17 @@ from citesearch.seed import seed_if_needed
 from citesearch.tracing import configure_logging, configure_metrics, configure_tracing
 
 logger = logging.getLogger(__name__)
+
+# The code is what clients branch on; the exception text can hold paths and URLs, so it never leaves the server.
+ERROR_CODES = {
+    PathSecurityError: (400, "path_not_allowed"),
+    UrlSecurityError: (400, "url_not_allowed"),
+    UnsupportedFileTypeError: (400, "unsupported_type"),
+    FileNotFoundError: (404, "not_found"),
+    JobStoreError: (503, "unavailable"),
+    LLMUnavailableError: (503, "unavailable"),
+}
+STATUS_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 
 def _configure_package_logger() -> None:
@@ -60,16 +72,15 @@ def _lifespan(settings: Settings):
     return lifespan
 
 
-def _bad_request_handler(request: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse(status_code=400, content={"detail": str(exc)})
+def _coded(status: int, code: str):
+    async def handler(request: Request, exc: Exception) -> JSONResponse:
+        return error_response(status, code, request_id(request))
+
+    return handler
 
 
-def _not_found_handler(request: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse(status_code=404, content={"detail": str(exc)})
-
-
-def _service_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse(status_code=503, content={"detail": str(exc)})
+async def _http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(exc.status_code, STATUS_CODES.get(exc.status_code, "error"), request_id(request), headers=exc.headers)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -89,10 +100,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(router)
     app.add_exception_handler(HttpError, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
-    for exc in (PathSecurityError, UrlSecurityError, UnsupportedFileTypeError):
-        app.add_exception_handler(exc, _bad_request_handler)
-    app.add_exception_handler(FileNotFoundError, _not_found_handler)
-    for exc in (JobStoreError, LLMUnavailableError):
-        app.add_exception_handler(exc, _service_unavailable_handler)
+    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    for exc, (status, code) in ERROR_CODES.items():
+        app.add_exception_handler(exc, _coded(status, code))
     FastAPIInstrumentor.instrument_app(app)
     return app

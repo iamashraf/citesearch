@@ -165,6 +165,15 @@ def test_provider_mode_answers_404_for_the_app_routes(method, path):
     assert getattr(client, method)(path).status_code == 404
 
 
+def test_an_unknown_path_and_a_wrong_method_use_the_shared_error_body():
+    client = TestClient(create_app(make_settings()))
+
+    missing, wrong = client.get("/nope"), client.get("/v1/ask")
+
+    assert (missing.status_code, missing.json()["error"]) == (404, "not_found")
+    assert (wrong.status_code, wrong.json()["error"]) == (405, "method_not_allowed")
+
+
 def test_an_unknown_serve_mode_is_refused():
     with pytest.raises(ValidationError):
         Settings(serve_mode="everything")

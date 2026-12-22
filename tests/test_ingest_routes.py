@@ -102,7 +102,12 @@ def test_a_publish_failure_is_still_503_when_marking_the_job_failed_also_fails(c
 def test_ingest_returns_503_when_the_job_store_write_fails(client, store, publisher):
     store.fail_create = True
 
-    assert client.post("/v1/ingest", json={"source": "a.pdf"}).status_code == 503
+    response = client.post("/v1/ingest", json={"source": "a.pdf"})
+
+    assert response.status_code == 503
+    assert response.json()["error"] == "unavailable"
+    assert response.headers["Retry-After"] == "1"
+    assert "redis" not in response.text
     assert publisher.published == []
 
 
@@ -110,14 +115,20 @@ def test_ingest_rejects_an_empty_source(client, store, publisher):
     assert client.post("/v1/ingest", json={"source": ""}).status_code == 422
 
 
-@pytest.mark.parametrize("exc_class", [PathSecurityError, UrlSecurityError, UnsupportedFileTypeError])
-def test_ingest_returns_400_for_security_and_type_errors_and_enqueues_nothing(client, store, publisher, dependency_overrides, exc_class):
+@pytest.mark.parametrize(
+    "exc_class, code", [(PathSecurityError, "path_not_allowed"), (UrlSecurityError, "url_not_allowed"), (UnsupportedFileTypeError, "unsupported_type")]
+)
+def test_ingest_returns_400_for_security_and_type_errors_and_enqueues_nothing(client, store, publisher, dependency_overrides, exc_class, code):
     def raise_error(source):
         raise exc_class("bad source")
 
     dependency_overrides[get_source_validator] = lambda: raise_error
 
-    assert client.post("/v1/ingest", json={"source": "bad"}).status_code == 400
+    response = client.post("/v1/ingest", json={"source": "bad"})
+
+    assert response.status_code == 400
+    assert response.json()["error"] == code
+    assert "bad source" not in response.text
     assert store.created == []
 
 
@@ -127,7 +138,11 @@ def test_ingest_returns_404_for_a_missing_file(client, store, publisher, depende
 
     dependency_overrides[get_source_validator] = lambda: raise_error
 
-    assert client.post("/v1/ingest", json={"source": "missing.pdf"}).status_code == 404
+    response = client.post("/v1/ingest", json={"source": "missing.pdf"})
+
+    assert response.status_code == 404
+    assert response.json()["error"] == "not_found"
+    assert "missing.pdf" not in response.text
 
 
 def test_index_returns_202_with_a_job_that_has_no_source(client, store, publisher):
