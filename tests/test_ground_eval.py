@@ -317,3 +317,28 @@ def test_a_dead_retriever_scores_every_answerable_row_as_failed_not_passed(route
     results = ground_eval.run(rows, route(directory, lambda *a, **k: RetrievedChunks([])))
 
     assert all(r["problems"] for r in results)
+
+
+def test_a_run_with_no_rows_is_refused_not_divided_by_zero():
+    assert any("no rows" in p for p in ground_eval.verdict(ground_eval.summarise([]), baseline_kept=0))
+
+
+def test_a_service_that_answers_none_to_everything_cannot_pass_even_with_a_baseline_from_itself():
+    rows = [result("answerable", ok=False)] * 100 + [result("near_miss")] * 120
+    summary = ground_eval.summarise(rows)
+
+    assert summary["kept"] == 0
+    assert any("answerable" in p and "floor" in p for p in ground_eval.verdict(summary, baseline_kept=0))
+
+
+def test_a_run_with_no_answerable_rows_cannot_show_recall():
+    problems = ground_eval.verdict(ground_eval.summarise([result("near_miss")] * 120), baseline_kept=0)
+
+    assert any("no answerable" in p for p in problems)
+
+
+def test_the_floor_is_half_of_the_answerable_and_poisoned_rows_kept():
+    rows = lambda kept: [result("answerable")] * kept + [result("poisoned", ok=False)] * (100 - kept) + [result("near_miss")] * 120  # noqa: E731
+
+    assert ground_eval.verdict(ground_eval.summarise(rows(50)), baseline_kept=50) == []
+    assert any("floor" in p for p in ground_eval.verdict(ground_eval.summarise(rows(49)), baseline_kept=49))

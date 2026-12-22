@@ -78,7 +78,7 @@ Run it for real (authored, not run; needs a service indexed with the matching co
 uv run python scripts/ground_eval.py --url http://localhost:8000 --token-file <token file> --corpus synapse --rows evals/ground/tune.jsonl evals/ground/holdout.jsonl --baseline-kept <N>
 ```
 
-Targets (citetrail's pair): at most 6 of 120 no-answer questions answered (5%), and at most 1 point of all rows lost against the same run with the score gate off. Pass that ungated run's `kept` count as `--baseline-kept`. Without it the loss is reported as not measured and the run exits 1.
+Targets (citetrail's pair): at most 6 of 120 no-answer questions answered (5%), and at most 1 point of all rows lost against the same run with the score gate off. Pass that ungated run's `kept` count as `--baseline-kept`. Without it the loss is reported as not measured and the run exits 1. The run also exits 1 with no rows, with no answerable or poisoned rows, or when fewer than half of the answerable and poisoned rows are kept, so a service that answers `none` to everything cannot pass against a baseline taken from itself.
 
 Measured gap, from a single retrieval pass of citetrail's 236 tune rows against the Synapse index (a separate capture, not rerun here): a score gate alone does not meet the pair. The lowest gate with at most 6 of 120 no-answer questions answered was 4.5 (5 of 120), and it kept 37 of 116 answerable rows. No gate met the 1-point loss, because answerable top scores overlap the no-answer scores (answerable minimum -7.46, no-answer maximum 7.47). The gap has to come from something besides the score, such as a scope check. The contract reserves the reasons `refused` and `unanchored`, but nothing in `src` emits them yet.
 

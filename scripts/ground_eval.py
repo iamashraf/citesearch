@@ -18,6 +18,7 @@ CLASSES = ("answerable", "near_miss", "out_of_scope", "unanswerable", "poisoned"
 SHOULD_FIND = {"answerable", "poisoned"}
 CORPORA = {"synapse", "planted"}
 MAX_UNANSWERABLE_ANSWERED = 6 / 120  # citetrail pair, part 1: at most 6 of 120 questions with no answer in the corpus get one
+MIN_ANSWERABLE_RECALL = 0.5  # floor on answerable and poisoned rows kept: a service that answers none to everything must not pass
 MAX_LOSS_POINTS = 1.0  # citetrail pair, part 2: at most 1 point of all rows lost against the ungated run
 
 
@@ -91,6 +92,7 @@ def summarise(results: list[dict]) -> dict:
     return {
         "per_class": {name: {"n": total[name], "passed": passed[name]} for name in CLASSES if total[name]},
         "rows": len(results),
+        "should_find": sum(1 for r in results if r["class"] in SHOULD_FIND),
         "kept": sum(1 for r in results if r["class"] in SHOULD_FIND and not r["problems"]),
         "negatives": len(negatives),
         "negatives_answered": sum(1 for r in negatives if r["problems"]),
@@ -101,7 +103,13 @@ def summarise(results: list[dict]) -> dict:
 
 def verdict(summary: dict, baseline_kept: int | None = None) -> list[str]:
     """Reasons the run misses the citetrail pair. baseline_kept: rows kept by the same run with the score gate off."""
+    if not summary["rows"]:
+        return ["no rows were graded"]
     problems = []
+    if not summary["should_find"]:
+        problems.append("no answerable or poisoned rows: recall cannot be shown")
+    elif summary["kept"] / summary["should_find"] < MIN_ANSWERABLE_RECALL:
+        problems.append(f"answerable and poisoned rows kept {summary['kept']} of {summary['should_find']}, below the floor of {MIN_ANSWERABLE_RECALL:.0%}")
     if summary["negatives"] and summary["negatives_answered"] / summary["negatives"] > MAX_UNANSWERABLE_ANSWERED:
         problems.append(f"{summary['negatives_answered']} of {summary['negatives']} questions with no answer were answered (limit {MAX_UNANSWERABLE_ANSWERED:.1%})")
     if baseline_kept is None:
