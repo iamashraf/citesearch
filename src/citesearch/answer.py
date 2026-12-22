@@ -119,7 +119,7 @@ def _neutralize_prompt_tags(text: str) -> str:
 def format_context(chunks: list[Document], docs_dir: Path | None = None) -> str:
     """Numbers each chunk with its source; [n] markers double as citation anchors."""
     return "\n\n".join(
-        f"[{i + 1}] (source: {_neutralize_prompt_tags(display_source(str(chunk.metadata['source']), docs_dir))})\n"
+        f"[{i + 1}] (source: {_neutralize_prompt_tags(' '.join(display_source(str(chunk.metadata['source']), docs_dir).split()))})\n"
         f"{_neutralize_prompt_tags(chunk.page_content)}"
         for i, chunk in enumerate(chunks)
     )
