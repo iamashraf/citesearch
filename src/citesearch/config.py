@@ -94,6 +94,7 @@ class Settings(BaseSettings):
     ground_default_items: int = Field(default=3, ge=1)
     ground_max_items: int = Field(default=10, ge=1)
     ground_max_concurrency: int = Field(default=4, ge=1)
+    ground_max_deadline_ms: int = Field(default=5000, ge=1)  # a larger deadline_ms from the host is clamped to this
 
     model_config = SettingsConfigDict(env_nested_delimiter="__", extra="ignore")
 

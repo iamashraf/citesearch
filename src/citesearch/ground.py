@@ -1,4 +1,4 @@
-"""Evidence-first grounding provider (contract v0.1): verbatim, hashed, labelled chunks and never prose."""
+"""Evidence-first grounding provider (contract v0.2-draft): verbatim, hashed, labelled chunks and never prose."""
 
 import asyncio
 import hashlib
@@ -135,7 +135,11 @@ def _ground(request: GroundRequest, settings: Settings) -> dict:
     scores = chunks.scores or [None] * len(chunks)
     if settings.ground_min_score is not None and scores[0] < settings.ground_min_score:
         return _response(settings, request, "none", [], "below_gate")
-    return _response(settings, request, "found", [_evidence(c, s, settings) for c, s in zip(chunks, scores)])
+    items = {}
+    for chunk, score in zip(chunks, scores):
+        item = _evidence(chunk, score, settings)
+        items.setdefault(item["id"], item)  # ids are unique within a response
+    return _response(settings, request, "found", list(items.values()))
 
 
 @lru_cache
@@ -204,7 +208,7 @@ async def ground(http_request: Request) -> JSONResponse:
     work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings))
     work.add_done_callback(partial(_release, slots))
     try:
-        return JSONResponse(await asyncio.wait_for(asyncio.shield(work), request.deadline_ms / 1000))
+        return JSONResponse(await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000))
     except TimeoutError:
         return JSONResponse(_response(settings, request, "none", [], "deadline"))
     except Exception as error:
@@ -214,7 +218,7 @@ async def ground(http_request: Request) -> JSONResponse:
 
 def _capabilities(settings: Settings) -> dict:
     return {
-        "contract": "0.1.0-draft",
+        "contract": "0.2",
         "provider": PROVIDER,
         "provenance": "quotable",
         "labels": list_labels(settings),
@@ -224,8 +228,9 @@ def _capabilities(settings: Settings) -> dict:
             "max_items": settings.ground_max_items,
             "max_item_chars": CHUNK_SIZE,
             "max_concurrency": settings.ground_max_concurrency,
+            "max_deadline_ms": settings.ground_max_deadline_ms,
         },
-        "supports": {"draft": False, "as_of": False},
+        "supports": {"draft": False, "as_of": False, "include_superseded": True, "tags": False},
         "index_version": str(get_index_generation(settings)),
     }
 

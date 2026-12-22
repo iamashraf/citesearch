@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import threading
 import time
 import unicodedata
@@ -17,6 +18,7 @@ from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings
 from citesearch.retrieve import RetrievedChunks
 
+ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
 FINAL_REASONS = {"not_in_corpus", "below_gate", "refused", "unanchored", "input_too_long"}
 TRANSIENT_REASONS = {"deadline", "step_limit"}
 QUERY = "what is the refund window"
@@ -100,6 +102,24 @@ def test_found_returns_verbatim_hashed_labelled_evidence(client, fake_retrieve):
     assert item["labels"] == ["public"]
     assert item["effective_date"] == "2026-01-15"
     assert item["superseded_by"] is None
+
+
+def test_evidence_ids_match_the_contract_pattern_and_are_stable_per_chunk(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk(doc_id="0a1b2c3d4e5f", index=12)], scores=[0.9])
+    first = post(client).json()["evidence"]
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk("other text", doc_id="0a1b2c3d4e5f", index=12)], scores=[0.1])
+    second = post(client).json()["evidence"]
+
+    assert re.fullmatch(ID_PATTERN, first[0]["id"])
+    assert first[0]["id"] == second[0]["id"] == "citesearch:0a1b2c3d4e5f#12"
+
+
+def test_a_chunk_returned_twice_is_one_evidence_item(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk(), chunk(), chunk(index=1)], scores=[0.9, 0.8, 0.7])
+
+    ids = [item["id"] for item in post(client).json()["evidence"]]
+
+    assert ids == ["citesearch:abc#0", "citesearch:abc#1"]
 
 
 def test_document_id_is_a_display_path_never_absolute(client, fake_retrieve):
@@ -450,6 +470,24 @@ async def test_deadline_hit_is_none_deadline_not_unavailable(aclient, slow_retri
     slow_retrieve[0].set()
 
 
+async def test_a_longer_deadline_is_clamped_to_the_cap_not_rejected(aclient, slow_retrieve, use_settings):
+    use_settings(ground_max_deadline_ms=50)
+    started = time.monotonic()
+
+    response = await apost(aclient, deadline_ms=600_000)
+
+    assert time.monotonic() - started < 2
+    assert response.status_code == 200
+    assert response.json()["reason"] == "deadline"
+    slow_retrieve[0].set()
+
+
+def test_the_deadline_cap_defaults_to_5_seconds():
+    assert make_settings().ground_max_deadline_ms == 5000
+    with pytest.raises(ValueError):
+        make_settings(ground_max_deadline_ms=0)
+
+
 async def test_a_timed_out_request_keeps_its_slot_until_the_worker_ends(aclient, slow_retrieve, use_settings):
     gate, started, finished = slow_retrieve
     use_settings(ground_max_concurrency=1)
@@ -590,13 +628,19 @@ def test_capabilities_describe_the_provider_honestly(client, use_settings, monke
 
     body = client.get("/v1/capabilities").json()
 
-    assert body["contract"] == "0.1.0-draft"
+    assert body["contract"] == "0.2"
     assert body["provider"]["name"] == "citesearch"
     assert body["provenance"] == "quotable"
     assert body["labels"] == ["hr", "public"]
     assert body["tags"] == []
-    assert body["limits"] == {"max_query_chars": 300, "max_items": 7, "max_item_chars": 512, "max_concurrency": 2}
-    assert body["supports"] == {"draft": False, "as_of": False}
+    assert body["limits"] == {
+        "max_query_chars": 300,
+        "max_items": 7,
+        "max_item_chars": 512,
+        "max_concurrency": 2,
+        "max_deadline_ms": 5000,
+    }
+    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False}
     assert body["index_version"] == "9"
 
 
