@@ -202,9 +202,12 @@ The ask, evaluate and ingest routes parse their JSON body in a dependency
 (`json_body` in `deps.py`), after the role check, so a request with no valid
 token is 401 even when its body is not JSON. Their OpenAPI entries therefore
 list no request body.
-`errors_http.py` builds the auth and ground error bodies, `{error, field?,
-retry_after_ms?, request_id?}`. The ask, ingest and jobs routes keep FastAPI's
-`{detail}` body for their own errors.
+`errors_http.py` builds the one error body every route returns, `{error, field?,
+retry_after_ms?, request_id?}`. `error` is a fixed code. `app.py` maps the domain
+exceptions (path, URL and file-type refusals, a missing file, the job store, the
+model) to codes, and `errors_http.py` turns validation failures into `invalid`
+with the first failing field and no submitted values. The web proxy in
+`web/lib/errors.ts` is the one place a code becomes a message for the user.
 
 `SERVE_MODE=provider` mounts only the ground router and the two probes
 (`/healthz`, `/readyz`), and turns off `/docs` and `/openapi.json`. The default,

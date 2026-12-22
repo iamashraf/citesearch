@@ -69,6 +69,8 @@ Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"
 | 429 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached |
 | 503 | `{"error":"unavailable"}` | A dependency is down, or no token is configured |
 
+The other routes use the same body. Their codes are in `USAGE.md`.
+
 An invalid field is reported before an unsupported one. `too_large` is a known code that citesearch does not send.
 
 Unavailable is never a 200 `none`. If either search side fails, the call is a 503, even when the other side found chunks. The contract allows a `degraded` flag on a 200 reply, but citesearch does not use it. A half-failed search is a 503 because an empty or partial answer from one side would read as "not in the corpus".

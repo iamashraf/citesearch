@@ -427,16 +427,23 @@ Like `/v1/ingest`, the API returns `202 {"job_id": "...", "status":
 
 ## API error responses
 
-The CLI prints errors as text. The API returns HTTP status codes:
+The CLI prints errors as text. The API returns an HTTP status and one JSON body
+shape on every route: `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"?}`.
+Clients branch on `error`, which is a fixed code. The body never repeats the
+request or the server's exception text. A 429 or 503 also sets `Retry-After: 1`.
 
-| Situation | Status |
-|---|---|
-| `/v1/ingest`/`/v1/index` accepted, job queued | 202 |
-| Bad/unsafe `source` (path traversal, SSRF, unsupported extension) | 400 |
-| File not found, or `/v1/jobs/{job_id}` with an unknown or non-UUID id | 404 |
-| Empty `source`/`query`, `query` over 4000 characters, `k` outside 1 to 50, or a malformed `history` turn | 422 |
-| Missing or wrong bearer token | 401 |
-| Ollama unreachable, the job queue cannot accept the job, or the role's token file is unset | 503 |
+| Situation | Status | `error` |
+|---|---|---|
+| `/v1/ingest`/`/v1/index` accepted, job queued | 202 | |
+| Unsafe path (traversal, outside the allowed folders) | 400 | `path_not_allowed` |
+| Unsafe URL (SSRF) | 400 | `url_not_allowed` |
+| Unsupported extension | 400 | `unsupported_type` |
+| Missing or wrong bearer token | 401 | `unauthorized` |
+| File not found, an unknown or non-UUID `/v1/jobs/{job_id}`, or an unknown path | 404 | `not_found` |
+| Wrong HTTP method | 405 | `method_not_allowed` |
+| Empty `source`/`query`, `query` over 4000 characters, `k` outside 1 to 50, a malformed `history` turn, or bad JSON | 422 | `invalid`, with `field` naming the first bad field |
+| The job queue cannot accept the job | 503 | `queue_unavailable` |
+| Ollama or the hosted model unreachable, the job store down, or the role's token file unset | 503 | `unavailable` |
 
 `GET /healthz` (and `/health` in full mode) always returns `200 {"status": "ok"}`,
 whatever the Settings or Ollama state. It reports only whether the process is
