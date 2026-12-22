@@ -111,6 +111,8 @@ Inside the `app` container the API listens on `0.0.0.0`, set by `API_HOST`,
 because the port mapping needs that. Outside a container, `API_HOST` defaults
 to `127.0.0.1`.
 
+Outside a container, `API_PORT` sets the port `citesearch serve` listens on (default 8000, range 1-65535). The compose port mapping and health check stay on 8000, so leave `API_PORT` unset there. The `curl` examples assume 8000.
+
 If you publish a port on another interface, put your own network controls in
 front of it. The API checks bearer tokens, described next.
 

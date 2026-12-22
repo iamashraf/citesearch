@@ -140,7 +140,7 @@ def _tls_options(args: argparse.Namespace, settings) -> dict:
 def _serve(args: argparse.Namespace, settings) -> None:
     from citesearch.api import app  # lazy: building the app reads the environment, which other commands need not
 
-    uvicorn.run(app, host=settings.api_host, port=8000, log_level="info", **_tls_options(args, settings))
+    uvicorn.run(app, host=settings.api_host, port=settings.api_port, log_level="info", **_tls_options(args, settings))
 
 
 def _auth_init(args: argparse.Namespace, settings) -> None:

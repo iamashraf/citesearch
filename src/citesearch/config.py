@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     nats_url: str = "nats://localhost:4222"
     otel_exporter_endpoint: str = "http://otel-collector:4317"
     api_host: str = "127.0.0.1"
+    api_port: int = Field(default=8000, ge=1, le=65535)
     tls_client_san: str = ""  # comma-separated URI SANs a client certificate may carry, as --tls-client-san; empty = no SAN check
     tls_ingest_san: str = ""  # comma-separated URI SANs allowed on the documents routes only, as --tls-ingest-san
     serve_mode: Literal["full", "provider"] = "full"  # provider mounts only the ground, capabilities and health routes

@@ -224,3 +224,41 @@ def test_environment_switches_generator_back_to_ollama(monkeypatch):
     settings = Settings(_env_file=None)
     assert (settings.generator.provider, settings.generator.model) == ("ollama", "llama3.1:8b")
     assert settings.judge.provider == "anthropic"
+
+
+def test_settings_api_port_defaults_to_8000():
+    assert Settings(
+        generator=ProviderConfig(provider="ollama", model="llama3.1:8b"),
+        judge=ProviderConfig(provider="anthropic", model="claude-sonnet-5-5", api_key="x"),
+    ).api_port == 8000
+
+
+def test_settings_api_port_reads_env(monkeypatch):
+    monkeypatch.setenv("GENERATOR__PROVIDER", "ollama")
+    monkeypatch.setenv("GENERATOR__MODEL", "llama3.1:8b")
+    monkeypatch.setenv("JUDGE__PROVIDER", "anthropic")
+    monkeypatch.setenv("JUDGE__MODEL", "claude-sonnet-5-5")
+    monkeypatch.setenv("JUDGE__API_KEY", "sk-test")
+    monkeypatch.setenv("API_PORT", "9123")
+
+    assert Settings().api_port == 9123
+
+
+@pytest.mark.parametrize("port", [1, 65535])
+def test_settings_accepts_api_port_boundaries(port):
+    settings = Settings(
+        generator=ProviderConfig(provider="ollama", model="llama3.1:8b"),
+        judge=ProviderConfig(provider="anthropic", model="claude-sonnet-5-5", api_key="x"),
+        api_port=port,
+    )
+    assert settings.api_port == port
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536])
+def test_settings_rejects_api_port_out_of_range(port):
+    with pytest.raises(ValidationError):
+        Settings(
+            generator=ProviderConfig(provider="ollama", model="llama3.1:8b"),
+            judge=ProviderConfig(provider="anthropic", model="claude-sonnet-5-5", api_key="x"),
+            api_port=port,
+        )

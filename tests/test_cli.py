@@ -433,6 +433,16 @@ def test_serve_uses_the_configured_api_host(monkeypatch):
     assert captured["host"] == "192.0.2.1"
 
 
+def test_serve_uses_the_configured_api_port(monkeypatch):
+    captured = {}
+    monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: captured.update(kwargs))
+
+    args = build_parser().parse_args(["serve"])
+    args.func(args, make_settings(api_port=9123))
+
+    assert captured["port"] == 9123
+
+
 def _serve_kwargs(monkeypatch, *argv, **settings):
     captured = {}
     monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: captured.update(kwargs))

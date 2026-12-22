@@ -177,7 +177,7 @@ It prints min, p10, p50, p90 and max of the top rerank score per class. For fals
 
 1. Run `citesearch auth init`. It writes `secrets/app/ground.token` (mode 600) next to the tokens for the other roles.
 2. Set `GROUND_TOKEN_FILE` to that path and index your documents with labels.
-3. Start the server: `citesearch serve`.
+3. Start the server: `citesearch serve` (port 8000; set `API_PORT` to change it).
 4. Call it:
 
 ```bash
