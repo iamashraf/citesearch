@@ -104,7 +104,7 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503 |
-| `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Unset until a value is measured |
+| `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Unset until a value is measured with `scripts/ground_gate_scan.py` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
@@ -120,6 +120,14 @@ citetrail is the other provider of this contract. Checked against its code:
 - Its query limit is 500 characters. citesearch allows 300.
 - Its deadline cap is 600000 ms. citesearch caps at `GROUND_MAX_DEADLINE_MS` (5000).
 - It declares `max_body_bytes` and checks the content type (415). citesearch does neither.
+
+## Choosing the gate
+
+No gate value is measured yet, so `GROUND_MIN_SCORE` stays unset and an off-topic question can return `found`. To measure one, write a list of on-topic and a list of off-topic questions (one per line, or a YAML list), then run this against your labelled index:
+
+`uv run python scripts/ground_gate_scan.py --on on.txt --off off.txt --labels public`
+
+It prints the top rerank score of each question, and a gate just above the highest off-topic score. It also prints how many on-topic questions that gate would turn into `none`. It loads the real models, so run it on the machine that serves the index.
 
 ## Run it
 
