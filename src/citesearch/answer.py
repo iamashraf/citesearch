@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import time
+from pathlib import Path
 from typing import Literal
 
 from langchain_core.documents import Document
@@ -22,6 +23,7 @@ from citesearch.config import (
     Settings,
 )
 from citesearch.index import get_index_generation, list_sources
+from citesearch.ingest import display_source
 from citesearch.input_rail import input_rail_blocks
 from citesearch.llm import (
     StructuredOutputError,
@@ -114,10 +116,10 @@ def _neutralize_prompt_tags(text: str) -> str:
     return PROMPT_TAG_PATTERN.sub(r"&lt;\1&gt;", text)
 
 
-def format_context(chunks: list[Document]) -> str:
+def format_context(chunks: list[Document], docs_dir: Path | None = None) -> str:
     """Numbers each chunk with its source; [n] markers double as citation anchors."""
     return "\n\n".join(
-        f"[{i + 1}] (source: {_neutralize_prompt_tags(str(chunk.metadata['source']))})\n"
+        f"[{i + 1}] (source: {_neutralize_prompt_tags(display_source(str(chunk.metadata['source']), docs_dir))})\n"
         f"{_neutralize_prompt_tags(chunk.page_content)}"
         for i, chunk in enumerate(chunks)
     )
@@ -197,7 +199,7 @@ def _compute_answer(
         metrics.refusal_total.add(1)
         return AnswerResult(text=REFUSAL_MESSAGE, citations=[], kind="refusal", degraded=degraded)
 
-    context = format_context(chunks)
+    context = format_context(chunks, settings.docs_dir)
     client = get_llm_client(settings.generator)
     prompt = build_prompt(query, context, original_query)
 
@@ -273,7 +275,9 @@ def _compute_answer(
             if is_model_refusal:
                 metrics.refusal_total.add(1)
                 return AnswerResult(text=REFUSAL_MESSAGE, citations=[], kind="refusal", degraded=degraded)
-            citations = list(dict.fromkeys(chunk.metadata["source"] for chunk in chunks))
+            citations = list(
+                dict.fromkeys(display_source(str(chunk.metadata["source"]), settings.docs_dir) for chunk in chunks)
+            )
             return AnswerResult(text=text, citations=citations, context=context, degraded=degraded)
         logger.warning(
             "Generated answer failed the citation guardrail (attempt %d/%d).",
@@ -349,7 +353,7 @@ def _dispatch(
 
     if result.intent == "meta":
         try:
-            sources = list_sources(settings)
+            sources = [display_source(s, settings.docs_dir) for s in list_sources(settings, labels, include_superseded)]
         except Exception:
             logger.warning("Listing sources for a meta question failed; falling back to the doc path.", exc_info=True)
             return _compute_answer(

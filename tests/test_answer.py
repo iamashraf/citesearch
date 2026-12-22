@@ -1316,7 +1316,7 @@ def test_answer_meta_returns_source_listing(monkeypatch):
         "citesearch.answer.route",
         lambda query, history, settings: Route(intent="meta", standalone_query="", reply="", source="llm"),
     )
-    monkeypatch.setattr("citesearch.answer.list_sources", lambda settings: ["a.pdf"])
+    monkeypatch.setattr("citesearch.answer.list_sources", lambda settings, *a, **k: ["a.pdf"])
     mock_retrieve = Mock()
     monkeypatch.setattr("citesearch.answer.retrieve", mock_retrieve)
 
@@ -1333,7 +1333,7 @@ def test_answer_meta_falls_back_to_doc_when_listing_fails(monkeypatch):
         lambda query, history, settings: Route(intent="meta", standalone_query="", reply="", source="llm"),
     )
 
-    def failing_list_sources(settings):
+    def failing_list_sources(settings, *a, **k):
         raise RuntimeError("chroma unavailable")
 
     monkeypatch.setattr("citesearch.answer.list_sources", failing_list_sources)
@@ -1562,7 +1562,7 @@ def test_answer_does_not_cache_meta_result(monkeypatch):
         "citesearch.answer.route",
         lambda query, history, settings: Route(intent="meta", standalone_query="", reply="", source="llm"),
     )
-    monkeypatch.setattr("citesearch.answer.list_sources", lambda settings: ["a.pdf"])
+    monkeypatch.setattr("citesearch.answer.list_sources", lambda settings, *a, **k: ["a.pdf"])
     mock_cache_set = Mock()
     monkeypatch.setattr("citesearch.answer.cache_set", mock_cache_set)
 
@@ -1906,7 +1906,7 @@ def test_answer_meta_fallback_uses_standalone_and_search_query(monkeypatch):
         ),
     )
 
-    def failing_list_sources(settings):
+    def failing_list_sources(settings, *a, **k):
         raise RuntimeError("chroma unavailable")
 
     monkeypatch.setattr("citesearch.answer.list_sources", failing_list_sources)

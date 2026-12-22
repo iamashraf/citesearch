@@ -94,6 +94,21 @@ def make_source_doc_id(source: str) -> str:
     return hashlib.sha256(source.encode()).hexdigest()[:12]
 
 
+def display_source(source: str, docs_dir: Path | None = None) -> str:
+    """Caller-facing name for a source: URLs unchanged, local files relative to docs_dir or else the bare file name, never an absolute path."""
+    if urlsplit(source).scheme in ALLOWED_URL_SCHEMES:
+        return source
+    path = Path(source)
+    if not path.is_absolute():
+        return path.name if ".." in path.parts else source
+    if docs_dir is not None:
+        try:
+            return path.relative_to(docs_dir.resolve()).as_posix()
+        except ValueError:
+            pass
+    return path.name
+
+
 def validate_local_path(path: Path, base_dir: Path) -> Path:
     """Resolve `path` and ensure it stays inside `base_dir`, has an allowed
     extension, and is within the configured size limit."""
