@@ -1,0 +1,8 @@
+# How the /v1/ground eval rows were split. Tune rows may be used to pick a gate; holdout rows may not.
+tune_sources:
+  - citetrail data/eval/answers_tune.jsonl (236 rows: 116 answerable, 64 near_miss, 56 out_of_scope), classes mapped from its kind
+  - evals/ground_questions.yaml unanswerable list (24 rows)
+  - hard-negative and poisoned rows authored for this split. Poisoned tune rows use the 30 original planted documents (three injection templates); poisoned holdout rows use the 20 planted documents with templates the catalogue added later.
+holdout_written: "2026-12-22"
+gate_at_that_time: "ground_min_score is unset: no gate had been chosen or tuned. The holdout was written from the corpus text alone, without reading any retrieval score, at commit 2c46d2c plus uncommitted eval files."
+holdout_rule: "Pick or change the gate on tune rows only. Run holdout once per frozen gate and record the result. A holdout row that drives a change moves to tune, and a new holdout row replaces it."

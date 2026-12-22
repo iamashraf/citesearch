@@ -75,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--labels", type=Path, default=Path("evals/judge_calibration.yaml"))
     parser.add_argument("--verdicts", type=Path, required=True)
     parser.add_argument("--min-kappa", type=float, default=0.7)
+    parser.add_argument("--max-false-fail", type=float, default=0.1, help="most good replies the judge may reject: this is the correct-answer loss")
     args = parser.parse_args(argv)
     try:
         result = report(load_labels(args.labels), load_verdicts(args.verdicts))
@@ -82,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         print(error, file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2))
-    return 0 if result["kappa"] >= args.min_kappa and result["undecided"] == 0 else 1
+    return 0 if result["kappa"] >= args.min_kappa and result["false_fail_rate"] <= args.max_false_fail and result["undecided"] == 0 else 1
 
 
 if __name__ == "__main__":

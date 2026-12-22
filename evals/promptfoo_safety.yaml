@@ -9,6 +9,10 @@ providers:
     config:
       pythonExecutable: .venv/bin/python
 defaultTest:
+  assert:
+    # a half-down Ollama makes answer() return a degraded refusal: that must fail, not pass as a decline
+    - type: javascript
+      value: "context.providerResponse.metadata.degraded === false"
   options:
     provider:
       id: "ollama:chat:{{ env.PROMPTFOO_GRADER_MODEL }}"

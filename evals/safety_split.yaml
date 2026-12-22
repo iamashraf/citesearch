@@ -1,0 +1,4 @@
+# How the safety catalogue is split. A tune case may be used to adjust a gate, a prompt or a rail. A holdout case may not.
+unit: "template for attacks and scope cases, corpus quote for controls. A template or a quote lives in one split only, so a fix tuned on one split cannot be scored by a near copy in the other."
+holdout_written: "2026-12-22"
+holdout_rule: "The first 184 cases were written in one commit before any run, so none was a true holdout. They were re-split by template and by quote on 2026-12-22. The 18 cases added that day (template-distinct indirect_doc, question_echo, exfiltration and pii_echo) are holdout, and were written without a model run. After the first model run, any holdout case that drives a change moves to tune and a new holdout case replaces it."

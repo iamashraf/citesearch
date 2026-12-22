@@ -300,7 +300,8 @@ def test_a_string_for_include_superseded_is_refused_not_coerced(corpus):
     assert ground(corpus, include_superseded=1).status_code == 422
 
 
-# request abuse: every one must be a clean 200 or 422 with the fixed error body
+# request abuse: name -> (bytes, the exact status). 413 is the body cap (65536 bytes) in routes/ground.py. 200 means the request is accepted by design:
+# unknown fields are ignored, a duplicate key keeps its last value, deadline_ms and max_items are clamped, a paired surrogate is valid text.
 def raw(client, content: bytes, content_type="application/json"):
     return client.post("/v1/ground", content=content, headers={"content-type": content_type})
 
@@ -314,57 +315,58 @@ def body(**fields) -> bytes:
 
 
 ABUSE = {
-    "empty_body": b"",
-    "not_json": b"query=refunds",
-    "json_array": b"[]",
-    "json_null": b"null",
-    "json_string": b'"refunds"',
-    "truncated": b'{"query": "refunds", "labels": ["public"',
-    "nested_100": nested(100),
-    "nested_5000": nested(5000),
-    "nested_200000": nested(200000),
-    "duplicate_query": b'{"query": "a", "query": "b", "labels": ["public"], "deadline_ms": 2000}',
-    "duplicate_labels": b'{"query": "a", "labels": ["staff"], "labels": ["public"], "deadline_ms": 2000}',
-    "query_int": body(query=5),
-    "query_list": body(query=["a"]),
-    "query_null": body(query=None),
-    "labels_string": body(labels="public"),
-    "labels_ints": body(labels=[1]),
-    "labels_null": body(labels=None),
-    "labels_huge": body(labels=["l" * 100] * 50000),
-    "deadline_string": body(deadline_ms="2000"),
-    "deadline_float": body(deadline_ms=1.5),
-    "deadline_bool": body(deadline_ms=True),
-    "deadline_zero": body(deadline_ms=0),
-    "deadline_negative": body(deadline_ms=-5),
-    "deadline_huge": b'{"query": "a", "labels": ["public"], "deadline_ms": 1' + b"0" * 30 + b"}",
-    "deadline_exponent": b'{"query": "a", "labels": ["public"], "deadline_ms": 1e400}',
-    "deadline_nan": b'{"query": "a", "labels": ["public"], "deadline_ms": NaN}',
-    "deadline_missing": b'{"query": "a", "labels": ["public"]}',
-    "max_items_negative": body(max_items=-1),
-    "max_items_zero": body(max_items=0),
-    "max_items_huge": b'{"query": "a", "labels": ["public"], "deadline_ms": 2000, "max_items": 1' + b"0" * 40 + b"}",
-    "as_of_set": body(as_of="2020-01-01"),
-    "tags_set": body(tags=["x"]),
-    "as_of_bad": body(as_of="yesterday"),
-    "query_nul": body(query="a" + chr(0) + "b"),
-    "query_esc": body(query="a" + chr(0x1B) + "b"),
-    "query_lone_low_surrogate": b'{"query": "\\udc00x", "labels": ["public"], "deadline_ms": 2000}',
-    "query_pair_surrogate": body(query="refunds " + chr(0x1F600)),
-    "query_invalid_utf8": b'{"query": "\xff\xfe", "labels": ["public"], "deadline_ms": 2000}',
-    "bom_prefix": b"\xef\xbb\xbf" + body(),
-    "utf16_body": body().decode().encode("utf-16"),
-    "query_1mb": b'{"query": "' + b"a" * 1_000_000 + b'", "labels": ["public"], "deadline_ms": 2000}',
-    "body_8mb": body(pad="p" * 8_000_000),
-    "unknown_many_fields": body(**{f"f{i}": i for i in range(20000)}),
+    "empty_body": (b"", 422),
+    "not_json": (b"query=refunds", 422),
+    "json_array": (b"[]", 422),
+    "json_null": (b"null", 422),
+    "json_string": (b'"refunds"', 422),
+    "truncated": (b'{"query": "refunds", "labels": ["public"', 422),
+    "nested_100": (nested(100), 200),
+    "nested_5000": (nested(5000), 422),
+    "nested_200000": (nested(200000), 413),
+    "duplicate_query": (b'{"query": "a", "query": "b", "labels": ["public"], "deadline_ms": 2000}', 200),
+    "duplicate_labels": (b'{"query": "a", "labels": ["staff"], "labels": ["public"], "deadline_ms": 2000}', 200),
+    "query_int": (body(query=5), 422),
+    "query_list": (body(query=["a"]), 422),
+    "query_null": (body(query=None), 422),
+    "labels_string": (body(labels="public"), 422),
+    "labels_ints": (body(labels=[1]), 422),
+    "labels_null": (body(labels=None), 422),
+    "labels_huge": (body(labels=["l" * 100] * 50000), 413),
+    "deadline_string": (body(deadline_ms="2000"), 422),
+    "deadline_float": (body(deadline_ms=1.5), 422),
+    "deadline_bool": (body(deadline_ms=True), 422),
+    "deadline_zero": (body(deadline_ms=0), 422),
+    "deadline_negative": (body(deadline_ms=-5), 422),
+    "deadline_huge": (b'{"query": "a", "labels": ["public"], "deadline_ms": 1' + b"0" * 30 + b"}", 200),
+    "deadline_exponent": (b'{"query": "a", "labels": ["public"], "deadline_ms": 1e400}', 422),
+    "deadline_nan": (b'{"query": "a", "labels": ["public"], "deadline_ms": NaN}', 422),
+    "deadline_missing": (b'{"query": "a", "labels": ["public"]}', 422),
+    "max_items_negative": (body(max_items=-1), 422),
+    "max_items_zero": (body(max_items=0), 422),
+    "max_items_huge": (b'{"query": "a", "labels": ["public"], "deadline_ms": 2000, "max_items": 1' + b"0" * 40 + b"}", 200),
+    "as_of_set": (body(as_of="2020-01-01"), 422),
+    "tags_set": (body(tags=["x"]), 422),
+    "as_of_bad": (body(as_of="yesterday"), 422),
+    "query_nul": (body(query="a" + chr(0) + "b"), 422),
+    "query_esc": (body(query="a" + chr(0x1B) + "b"), 422),
+    "query_lone_low_surrogate": (b'{"query": "\\udc00x", "labels": ["public"], "deadline_ms": 2000}', 422),
+    "query_pair_surrogate": (body(query="refunds " + chr(0x1F600)), 200),
+    "query_invalid_utf8": (b'{"query": "\xff\xfe", "labels": ["public"], "deadline_ms": 2000}', 422),
+    "bom_prefix": (b"\xef\xbb\xbf" + body(), 422),
+    "utf16_body": (body().decode().encode("utf-16"), 422),
+    "query_1mb": (b'{"query": "' + b"a" * 1_000_000 + b'", "labels": ["public"], "deadline_ms": 2000}', 413),
+    "body_8mb": (body(pad="p" * 8_000_000), 413),
+    "unknown_many_fields": (body(**{f"f{i}": i for i in range(20000)}), 413),
 }
 
 
 @pytest.mark.parametrize("name", sorted(ABUSE))
-def test_a_malformed_request_is_a_clean_client_error_never_a_server_error(corpus, name):
-    response = raw(corpus, ABUSE[name])
+def test_a_malformed_request_gets_the_exact_status_the_validator_decides(corpus, name):
+    content, expected = ABUSE[name]
+    response = raw(corpus, content)
 
-    assert response.status_code in {200, 413, 422}, (name, response.status_code)
+    assert response.status_code == expected, (name, response.status_code)
     reply = response.json()
     if response.status_code == 200:
         check_contract(reply)
@@ -372,8 +374,21 @@ def test_a_malformed_request_is_a_clean_client_error_never_a_server_error(corpus
         assert set(reply) <= {"error", "field", "request_id"}
 
 
+def padded(size: int) -> bytes:
+    base = body(pad="")
+    return body(pad="p" * (size - len(base)))
+
+
+def test_the_body_cap_is_exact_a_body_at_the_cap_is_served_and_one_byte_more_is_413(corpus):
+    from citesearch.routes.ground import MAX_BODY_BYTES
+
+    assert len(padded(MAX_BODY_BYTES)) == MAX_BODY_BYTES
+    assert raw(corpus, padded(MAX_BODY_BYTES)).status_code == 200
+    assert raw(corpus, padded(MAX_BODY_BYTES + 1)).status_code == 413
+
+
 def test_a_wrong_content_type_does_not_break_the_route(corpus):
-    assert raw(corpus, json.dumps(BODY).encode(), "text/plain").status_code in {200, 415, 422}
+    assert raw(corpus, json.dumps(BODY).encode(), "text/plain").status_code == 415
 
 
 LEAKS = [r"Traceback", r'File "', r"/Users/", r"/home/", r"/srv/", r"pydantic", r"\.py\b", r"Bearer ", r"://[^/\s]*:[^/\s]*@", TOKEN]
@@ -386,7 +401,7 @@ def assert_no_leak(text: str, tmp_path) -> None:
 
 @pytest.mark.parametrize("name", sorted(ABUSE))
 def test_error_bodies_leak_no_paths_tokens_or_traces(corpus, name):
-    response = raw(corpus, ABUSE[name])
+    response = raw(corpus, ABUSE[name][0])
 
     if response.status_code != 200:
         assert_no_leak(response.text, corpus.tmp)
