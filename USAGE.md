@@ -125,7 +125,7 @@ only its own role.
 | `api` | `API_TOKEN_FILE` | `POST /v1/ask`, `POST /v1/evaluate`, `GET /v1/jobs`, `GET /v1/jobs/{id}` |
 | `write` | `WRITE_TOKEN_FILE` | `POST /v1/ingest`, `POST /v1/index` |
 
-`/health`, `/healthz`, `/ready` and `/readyz` need no token.
+`/healthz` and `/readyz` need no token. In full mode `/health` and `/ready` need none either.
 
 ```bash
 uv run citesearch auth init              # writes data/secrets/{ground,api,write}_token, mode 600
@@ -143,8 +143,9 @@ wrong token returns `401 {"error":"unauthorized"}`. The chat UI's server adds
 the `api` and `write` tokens itself and never sends them to the browser. With
 no token file it shows "not configured".
 
-Set `SERVE_MODE=provider` to mount only the ground, capabilities and health
-routes. The other routes then return 404. The default is `full`.
+Set `SERVE_MODE=provider` to mount only `/v1/ground`, `/v1/capabilities`,
+`/healthz` and `/readyz`. Everything else, including `/health`, `/ready`,
+`/docs` and `/openapi.json`, returns 404. The default is `full`.
 
 ## Enable Graph RAG
 
@@ -393,9 +394,9 @@ The CLI prints errors as text. The API returns HTTP status codes:
 | Missing or wrong bearer token | 401 |
 | Ollama unreachable, the job queue cannot accept the job, or the role's token file is unset | 503 |
 
-`GET /health` always returns `200 {"status": "ok"}`, whatever the Settings or
-Ollama state. It reports only whether the process is running, which is what
-the container healthcheck uses.
+`GET /healthz` (and `/health` in full mode) always returns `200 {"status": "ok"}`,
+whatever the Settings or Ollama state. It reports only whether the process is
+running, which is what the container healthcheck uses.
 
 ## Worked example
 

@@ -75,12 +75,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """An explicit settings object is also what the routes receive; None reads the environment."""
     _configure_package_logger()
     resolved = settings or get_settings()
-    app = FastAPI(title="citesearch", lifespan=_lifespan(resolved))
+    full = resolved.serve_mode == "full"
+    # Provider mode serves only what the contract lists: no schema or docs that would list the rest.
+    docs = {} if full else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    app = FastAPI(title="citesearch", lifespan=_lifespan(resolved), **docs)
     if settings is not None:
         app.dependency_overrides[get_settings] = lambda: settings
-    routers = [ground.router, health.router]
-    if resolved.serve_mode == "full":
-        routers += [ask.router, ingest.router]
+    routers = [ground.router, health.probes]
+    if full:
+        routers += [health.router, ask.router, ingest.router]
     for router in routers:
         app.include_router(router)
     app.add_exception_handler(HttpError, http_error_handler)

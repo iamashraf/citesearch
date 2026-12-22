@@ -137,11 +137,25 @@ def test_the_shared_app_fixture_stays_in_full_mode_whatever_the_environment_says
     assert "/v1/ask" in paths(create_app(Settings(serve_mode="full")))
 
 
-def test_provider_mode_mounts_only_ground_capabilities_and_health():
+def test_provider_mode_mounts_exactly_the_contract_routes():
     app = create_app(Settings(serve_mode="provider"))
 
-    assert {*GROUND_ROUTES, *HEALTH_ROUTES} <= paths(app)
-    assert not APP_ROUTES & paths(app)
+    assert paths(app) == {*GROUND_ROUTES, "/healthz", "/readyz"}
+
+
+def test_provider_mode_serves_no_docs_or_schema():
+    client = TestClient(create_app(Settings(serve_mode="provider")))
+
+    for path in ("/docs", "/redoc", "/openapi.json", "/health", "/ready"):
+        assert client.get(path).status_code == 404, path
+
+
+def test_full_mode_still_serves_the_docs_and_every_probe():
+    client = TestClient(create_app(make_settings()))
+
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+    assert HEALTH_ROUTES <= paths(client.app)
 
 
 @pytest.mark.parametrize("method, path", [("post", "/v1/ask"), ("post", "/v1/evaluate"), ("post", "/v1/ingest"), ("post", "/v1/index"), ("get", "/v1/jobs")])

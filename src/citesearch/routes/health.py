@@ -17,11 +17,12 @@ logger = logging.getLogger(__name__)
 
 READY_OLLAMA_TIMEOUT_SECONDS = 5
 
-router = APIRouter()
+router = APIRouter()  # full mode only
+probes = APIRouter()  # the contract's probes, mounted in every mode
 
 
 @router.get("/health")
-@router.get("/healthz")
+@probes.get("/healthz")
 def health() -> dict[str, str]:
     """Reflects only "is the process up": the compose healthcheck gates on this."""
     return {"status": "ok"}
@@ -65,7 +66,7 @@ def _probe(settings: Settings) -> None:
     get_embeddings(settings).embed_query("ready")
 
 
-@router.get("/readyz")
+@probes.get("/readyz")
 async def readyz(settings: Settings = Depends(get_settings)) -> JSONResponse:
     """A real probe: the index answers a count and the embedding backend embeds."""
     try:

@@ -173,7 +173,7 @@ Each group of routes is its own router. `app.py` builds the app and mounts them.
 
 | Module | Routes | Token role |
 |---|---|---|
-| `routes/health.py` | `/health`, `/healthz`, `/ready`, `/readyz` | none |
+| `routes/health.py` | `/healthz`, `/readyz` in every mode; `/health`, `/ready` in full mode only | none |
 | `routes/ground.py` | `/v1/ground`, `/v1/capabilities` | `ground` |
 | `routes/ask.py` | `/v1/ask`, `/v1/evaluate` | `api` |
 | `routes/ingest.py` | `/v1/ingest`, `/v1/index` | `write` |
@@ -198,8 +198,9 @@ role with no usable token is 503. A token never opens another role. At startup
 retry_after_ms?, request_id?}`. The ask, ingest and jobs routes keep FastAPI's
 `{detail}` body for their own errors.
 
-`SERVE_MODE=provider` mounts only the health, ground and capabilities routers.
-The default, `full`, mounts all four.
+`SERVE_MODE=provider` mounts only the ground router and the two probes
+(`/healthz`, `/readyz`), and turns off `/docs` and `/openapi.json`. The default,
+`full`, mounts every router.
 
 ## CLI and API
 

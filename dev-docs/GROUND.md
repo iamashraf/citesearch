@@ -104,7 +104,7 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503. It must differ from `API_TOKEN_FILE` and `WRITE_TOKEN_FILE`, or the server refuses to start |
-| `SERVE_MODE` | `full` | `provider` serves only the ground, capabilities and health routes |
+| `SERVE_MODE` | `full` | `provider` serves only the ground and capabilities routes plus `/healthz` and `/readyz` |
 | `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Unset until a value is measured with `scripts/ground_gate_scan.py` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
