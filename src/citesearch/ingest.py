@@ -116,18 +116,23 @@ def validate_local_path(path: Path, base_dir: Path) -> Path:
     extension, and is within the configured size limit."""
     settings = get_settings()
     resolved_base = base_dir.resolve()
-    resolved = (base_dir / path).resolve() if not path.is_absolute() else path.resolve()
+    try:
+        resolved = (base_dir / path).resolve() if not path.is_absolute() else path.resolve()
 
-    if not resolved.is_relative_to(resolved_base):
-        raise PathSecurityError(f"Path {path} escapes base directory {base_dir}")
+        if not resolved.is_relative_to(resolved_base):
+            raise PathSecurityError(f"Path {path} escapes base directory {base_dir}")
 
-    if resolved.suffix.lower() not in ALLOWED_EXTENSIONS:
-        raise UnsupportedFileTypeError(f"Unsupported file extension: {resolved.suffix}")
+        if resolved.suffix.lower() not in ALLOWED_EXTENSIONS:
+            raise UnsupportedFileTypeError(f"Unsupported file extension: {resolved.suffix}")
 
-    if not resolved.is_file():
-        raise FileNotFoundError(resolved)
+        if not resolved.is_file():
+            raise FileNotFoundError(resolved)
 
-    size_mb = resolved.stat().st_size / (1024 * 1024)
+        size_mb = resolved.stat().st_size / (1024 * 1024)
+    except (ValueError, OSError) as exc:
+        if isinstance(exc, (PathSecurityError, UnsupportedFileTypeError, FileNotFoundError)):
+            raise
+        raise PathSecurityError("Path is not usable") from exc
     if size_mb > settings.max_file_size_mb:
         raise PathSecurityError(
             f"File {resolved} is {size_mb:.1f}MB, exceeds limit of {settings.max_file_size_mb}MB"

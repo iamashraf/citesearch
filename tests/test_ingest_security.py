@@ -131,3 +131,15 @@ def test_validate_url_rejects_the_shared_address_space_used_by_cloud_metadata(mo
 
     with pytest.raises(UrlSecurityError):
         validate_url("http://metadata.example/")
+
+
+@pytest.mark.parametrize("name", ["ok" + chr(0) + ".md", "a" * 5000 + ".md", "d/" * 3000 + "x.md"])
+def test_validate_local_path_turns_an_os_level_path_error_into_a_path_security_error(tmp_path, monkeypatch, name):
+    _patch_settings(monkeypatch)
+    base_dir = tmp_path / "docs"
+    base_dir.mkdir()
+
+    with pytest.raises(PathSecurityError) as caught:
+        validate_local_path(Path(name), base_dir)
+
+    assert str(tmp_path) not in str(caught.value)
