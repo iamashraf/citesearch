@@ -15,8 +15,10 @@ from citesearch.index import build_index, prune_missing_docs_sources
 from citesearch.ingest import dispatch, dispatch_all_under_docs_dir
 from citesearch.retrieval_eval import retrieval_metrics, retrieval_report, run_retrieval_eval
 from citesearch.routing_eval import routing_report, run_routing_eval
+from citesearch.token_files import write_token_files
 
 GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
+SECRETS_DIR = Path("data/secrets")
 ROUTING_CASES_PATH = Path("evals/routing_cases.yaml")
 RETRIEVAL_CASES_PATH = Path("evals/retrieval_cases.yaml")
 
@@ -129,6 +131,15 @@ def _serve(args: argparse.Namespace, settings) -> None:
     uvicorn.run(app, host=settings.api_host, port=8000, log_level="info", **_tls_options(args))
 
 
+def _auth_init(args: argparse.Namespace, settings) -> None:
+    try:
+        paths = write_token_files(args.dir, args.force)
+    except FileExistsError as exc:
+        raise SystemExit(f"{exc} already exists; pass --force to replace the tokens") from exc
+    for role, path in paths.items():
+        print(f"{role.value.upper()}_TOKEN_FILE={path}")
+
+
 def _worker(args: argparse.Namespace, settings) -> None:
     import asyncio
 
@@ -198,6 +209,14 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument("--tls-key", help="server private key (PEM)")
     serve_parser.add_argument("--tls-client-ca", help="CA (PEM) that client certificates must chain to; turns on mutual TLS")
     serve_parser.set_defaults(func=_serve)
+
+    auth_parser = subparsers.add_parser("auth", help="Manage the bearer tokens the HTTP API checks")
+    auth_init_parser = auth_parser.add_subparsers(dest="auth_command", required=True).add_parser(
+        "init", help="Write one random token file per role and print the *_TOKEN_FILE settings"
+    )
+    auth_init_parser.add_argument("--dir", type=Path, default=SECRETS_DIR, help="where to write the token files")
+    auth_init_parser.add_argument("--force", action="store_true", help="replace token files that already exist")
+    auth_init_parser.set_defaults(func=_auth_init)
 
     worker_parser = subparsers.add_parser("worker", help="Run the async ingestion worker, consuming jobs from NATS")
     worker_parser.set_defaults(func=_worker)
