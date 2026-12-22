@@ -25,6 +25,7 @@ from citesearch.answer import answer
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import get_settings
 from citesearch.evaluate import run_evaluation, summarize
+from citesearch.ground import router as ground_router
 from citesearch.index import get_chunk_count, load_index
 from citesearch.ingest import (
     PathSecurityError,
@@ -92,6 +93,7 @@ async def lifespan(app: FastAPI):
 GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
 
 app = FastAPI(title="citesearch", lifespan=lifespan)
+app.include_router(ground_router)
 
 FastAPIInstrumentor.instrument_app(app)
 

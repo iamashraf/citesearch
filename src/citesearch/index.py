@@ -94,7 +94,7 @@ def _hash_sources(docs: list[Document], embedding_model: str) -> dict[str, str]:
     return {doc_id: h.hexdigest() for doc_id, h in hashers.items()}
 
 
-def _markdown_heading_prefix(section_metadata: dict) -> str:
+def markdown_heading_prefix(section_metadata: dict) -> str:
     titles = [section_metadata[key] for _, key in MARKDOWN_HEADERS_TO_SPLIT_ON if key in section_metadata]
     return " > ".join(titles)
 
@@ -110,7 +110,7 @@ def _split_markdown_document(doc: Document) -> list[Document]:
 
     chunks = []
     for section in sections:
-        heading = _markdown_heading_prefix(section.metadata)
+        heading = markdown_heading_prefix(section.metadata)
         prefix = f"{heading}\n" if heading else ""
         body_splitter = RecursiveCharacterTextSplitter(
             chunk_size=CHUNK_SIZE - len(prefix), chunk_overlap=CHUNK_OVERLAP

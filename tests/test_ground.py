@@ -1,0 +1,328 @@
+import hashlib
+import json
+import unicodedata
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from langchain_core.documents import Document
+
+from citesearch.api import app
+from citesearch.bm25_index import ChromaReadError
+from citesearch.config import ProviderConfig, Settings
+from citesearch.retrieve import RetrievedChunks
+
+QUERY = "what is the refund window"
+BODY = {"query": QUERY, "labels": ["public"], "deadline_ms": 2000}
+
+
+def make_settings(**overrides) -> Settings:
+    return Settings(
+        generator=ProviderConfig(provider="ollama", model="llama3.1:8b"),
+        judge=ProviderConfig(provider="anthropic", model="claude-sonnet-5-5", api_key="x"),
+        **overrides,
+    )
+
+
+def chunk(text="Refunds are paid within 14 days.", doc_id="abc", index=0, **meta) -> Document:
+    metadata = {
+        "source": "/srv/docs/policy/refunds.md",
+        "source_doc_id": doc_id,
+        "chunk_index": index,
+        "labels": "public",
+        "effective_date": "2026-01-15",
+        "superseded_by": "",
+        **meta,
+    }
+    return Document(page_content=text, metadata=metadata)
+
+
+@pytest.fixture
+def use_settings(monkeypatch):
+    def use(**overrides) -> Settings:
+        s = make_settings(docs_dir=Path("/srv/docs"), **overrides)
+        monkeypatch.setattr("citesearch.ground.get_settings", lambda: s)
+        return s
+
+    monkeypatch.setattr("citesearch.ground.get_index_generation", lambda settings: 7)
+    return use
+
+
+@pytest.fixture
+def fake_retrieve(monkeypatch, use_settings):
+    use_settings()
+    calls = []
+    result = {"chunks": RetrievedChunks([chunk()])}
+
+    def fake(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
+        calls.append({"query": query, "settings": settings, "k": k, "labels": labels, "include_superseded": include_superseded})
+        return result["chunks"]
+
+    monkeypatch.setattr("citesearch.ground.retrieve", fake)
+    fake.calls, fake.result = calls, result
+    return fake
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def post(client, **overrides):
+    return client.post("/v1/ground", json={**BODY, **overrides})
+
+
+def test_found_returns_verbatim_hashed_labelled_evidence(client, fake_retrieve):
+    response = post(client)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "found"
+    assert body["index_version"] == "7"
+    assert body["provider"]["name"] == "citesearch"
+    assert body["provider"]["version"]
+    (item,) = body["evidence"]
+    assert item["id"] == "citesearch:abc#0"
+    assert item["text"] == "Refunds are paid within 14 days."
+    assert item["sha256"] == hashlib.sha256(item["text"].encode()).hexdigest()
+    assert item["labels"] == ["public"]
+    assert item["effective_date"] == "2026-01-15"
+    assert item["superseded_by"] is None
+
+
+def test_document_id_is_a_display_path_never_absolute(client, fake_retrieve):
+    (item,) = post(client).json()["evidence"]
+
+    assert item["document_id"] == "policy/refunds.md"
+
+
+def test_text_is_nfkc_and_whitespace_normalised_before_hashing(client, fake_retrieve):
+    raw = "Fees:\n\n  \N{LATIN SMALL LIGATURE FI}ve   euros\N{NO-BREAK SPACE}only"
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk(raw)])
+
+    (item,) = post(client).json()["evidence"]
+
+    expected = " ".join(unicodedata.normalize("NFKC", raw).split())
+    assert item["text"] == expected == "Fees: five euros only"
+    assert item["sha256"] == hashlib.sha256(expected.encode()).hexdigest()
+
+
+def test_markdown_heading_prefix_is_stripped_and_reported_as_heading_path(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks(
+        [chunk("Policy > Refunds\nRefunds are paid within 14 days.", **{"Header 1": "Policy", "Header 2": "Refunds"})]
+    )
+
+    (item,) = post(client).json()["evidence"]
+
+    assert item["text"] == "Refunds are paid within 14 days."
+    assert item["heading_path"] == "Policy > Refunds"
+
+
+def test_text_that_only_looks_like_a_heading_is_not_stripped(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk("Refunds\nare paid", **{"Header 1": "Other"})])
+
+    (item,) = post(client).json()["evidence"]
+
+    assert item["text"] == "Refunds are paid"
+
+
+def test_missing_or_invalid_effective_date_is_null_never_absent(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk(effective_date=""), chunk(index=1, effective_date="soon")])
+
+    items = post(client).json()["evidence"]
+
+    assert [item["effective_date"] for item in items] == [None, None]
+
+
+def test_superseded_by_and_labels_pass_through(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk(labels="verified|public", superseded_by="new.md")])
+
+    (item,) = post(client, labels=["public", "verified"], include_superseded=True).json()["evidence"]
+
+    assert item["superseded_by"] == "new.md"
+    assert item["labels"] == ["public", "verified"]
+
+
+def test_score_is_the_rerank_score_and_absent_without_one(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()], scores=[2.5])
+    assert post(client).json()["evidence"][0]["score"] == 2.5
+
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()])
+    assert "score" not in post(client).json()["evidence"][0]
+
+
+def test_retrieve_gets_caller_labels_superseded_flag_and_no_graph_search(client, fake_retrieve, use_settings):
+    use_settings(graph_enabled=False, neo4j_password="a-unique-password")
+    post(client, labels=["public", "hr"], include_superseded=True)
+
+    (call,) = fake_retrieve.calls
+    assert call["query"] == QUERY
+    assert call["labels"] == frozenset({"public", "hr"})
+    assert call["include_superseded"] is True
+    assert call["settings"].graph_enabled is False
+
+
+def test_graph_search_is_switched_off_even_when_enabled(client, fake_retrieve, use_settings):
+    use_settings(graph_enabled=True, neo4j_password="a-unique-password")
+
+    post(client)
+
+    assert fake_retrieve.calls[0]["settings"].graph_enabled is False
+
+
+def test_max_items_defaults_and_is_capped_by_settings(client, fake_retrieve, use_settings):
+    use_settings(ground_default_items=2, ground_max_items=4)
+
+    post(client)
+    post(client, max_items=3)
+    post(client, max_items=99)
+
+    assert [call["k"] for call in fake_retrieve.calls] == [2, 3, 4]
+
+
+def test_nothing_visible_is_none_not_in_corpus(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([])
+
+    body = post(client).json()
+
+    assert body == {
+        "status": "none",
+        "reason": "not_in_corpus",
+        "evidence": [],
+        "index_version": "7",
+        "provider": body["provider"],
+    }
+
+
+def test_top_score_under_the_gate_is_none_below_gate(client, fake_retrieve, use_settings):
+    use_settings(ground_min_score=0.5)
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk(), chunk(index=1)], scores=[0.4, 0.1])
+
+    body = post(client).json()
+
+    assert (body["status"], body["reason"], body["evidence"]) == ("none", "below_gate", [])
+
+
+def test_top_score_at_the_gate_is_found(client, fake_retrieve, use_settings):
+    use_settings(ground_min_score=0.5)
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()], scores=[0.5])
+
+    assert post(client).json()["status"] == "found"
+
+
+def test_no_gate_by_default(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()], scores=[-9.0])
+
+    assert post(client).json()["status"] == "found"
+
+
+def test_a_gate_without_rerank_is_refused_at_startup():
+    with pytest.raises(ValueError):
+        make_settings(ground_min_score=0.5, rerank_enabled=False)
+
+
+def test_want_draft_is_accepted_and_ignored(client, fake_retrieve):
+    body = post(client, want_draft=True).json()
+
+    assert body["status"] == "found"
+    assert "draft" not in body
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"query": ""},
+        {"query": "  \n\t "},
+        {"query": 5},
+        {"labels": []},
+        {"labels": "public"},
+        {"labels": [1]},
+        {"deadline_ms": 0},
+        {"deadline_ms": True},
+        {"deadline_ms": "100"},
+        {"max_items": 0},
+        {"include_superseded": "yes"},
+        {"extra": 1},
+        {"as_of": "2026-01-01"},
+        {"as_of": "not-a-date"},
+        {"tags": ["x"]},
+    ],
+)
+def test_invalid_request_is_422_with_a_fixed_body_that_never_echoes_input(client, fake_retrieve, overrides):
+    overrides = {"query": "secret question text", **overrides}
+
+    response = post(client, **overrides)
+
+    assert response.status_code == 422
+    assert set(response.json()) == {"error", "field"}
+    assert response.json()["error"] == "invalid"
+    assert "secret" not in response.text
+    assert fake_retrieve.calls == []
+
+
+@pytest.mark.parametrize("missing", ["query", "labels", "deadline_ms"])
+def test_missing_required_field_is_422(client, fake_retrieve, missing):
+    body = {k: v for k, v in BODY.items() if k != missing}
+
+    response = client.post("/v1/ground", json=body)
+
+    assert response.status_code == 422
+    assert response.json() == {"error": "invalid", "field": missing}
+
+
+def test_malformed_json_is_422(client, fake_retrieve):
+    response = client.post("/v1/ground", content=b"{nope", headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 422
+    assert response.json() == {"error": "invalid", "field": "body"}
+
+
+def test_other_routes_keep_the_default_422_shape(client):
+    response = client.post("/v1/ask", json={"query": ""})
+
+    assert response.status_code == 422
+    assert "detail" in response.json()
+
+
+def test_retrieve_failure_is_503_with_a_fixed_body(client, fake_retrieve, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("secret detail " + QUERY)
+
+    monkeypatch.setattr("citesearch.ground.retrieve", boom)
+
+    response = post(client)
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "unavailable"}
+
+
+def test_degraded_retrieval_is_503_never_a_200_none(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([], degraded=True)
+    assert post(client).status_code == 503
+
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()], degraded=True)
+    assert post(client).status_code == 503
+
+
+def test_both_search_sides_down_through_the_real_retrieve_is_503(client, use_settings, monkeypatch):
+    use_settings()
+
+    def down(*args, **kwargs):
+        raise ConnectionError("chroma down")
+
+    def bm25_down(*args, **kwargs):
+        raise ChromaReadError
+
+    monkeypatch.setattr("citesearch.retrieve.load_index", down)
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", bm25_down)
+
+    response = post(client)
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "unavailable"}
+
+
+def test_response_is_plain_json(client, fake_retrieve):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()], scores=[1.25])
+
+    assert json.loads(post(client).text)["evidence"][0]["score"] == 1.25

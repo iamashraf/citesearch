@@ -87,3 +87,12 @@ def test_rerank_passes_query_paired_with_each_candidate(monkeypatch):
     reranker.rerank("my query", [DOC_A, DOC_B], k=2)
 
     assert captured["pairs"] == [("my query", "low relevance"), ("my query", "high relevance")]
+
+
+def test_rerank_scored_returns_python_floats_sorted_descending(monkeypatch):
+    monkeypatch.setattr("citesearch.reranker.CrossEncoder", FakeCrossEncoder)
+
+    result = Reranker(model_name="fake-model").rerank_scored("some query", [DOC_A, DOC_B, DOC_C], k=2)
+
+    assert result == [(DOC_B, 0.9), (DOC_C, 0.5)]
+    assert all(type(score) is float for _, score in result)

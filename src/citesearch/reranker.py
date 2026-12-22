@@ -15,11 +15,14 @@ class Reranker:
         self.model_name = model_name
         self._model = CrossEncoder(model_name)
 
-    def rerank(self, query: str, candidates: list[Document], k: int) -> list[Document]:
+    def rerank_scored(self, query: str, candidates: list[Document], k: int) -> list[tuple[Document, float]]:
         pairs = [(query, doc.page_content) for doc in candidates]
         scores = self._model.predict(pairs)
-        ranked = sorted(zip(candidates, scores), key=lambda pair: pair[1], reverse=True)
-        return [doc for doc, _ in ranked[:k]]
+        ranked = sorted(zip(candidates, map(float, scores)), key=lambda pair: pair[1], reverse=True)
+        return ranked[:k]
+
+    def rerank(self, query: str, candidates: list[Document], k: int) -> list[Document]:
+        return [doc for doc, _ in self.rerank_scored(query, candidates, k)]
 
 
 @lru_cache

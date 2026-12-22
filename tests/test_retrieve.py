@@ -184,9 +184,9 @@ def test_retrieve_truncates_merged_candidates_to_pool_size_before_rerank(tmp_pat
     captured = {}
 
     class CapturingReranker:
-        def rerank(self, query, candidates, k):
+        def rerank_scored(self, query, candidates, k):
             captured["candidates"] = candidates
-            return candidates[:k]
+            return [(c, 0.0) for c in candidates[:k]]
 
     monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: CapturingReranker())
 
@@ -267,9 +267,9 @@ def test_retrieve_uses_search_query_for_vector_and_bm25_but_raw_query_for_rerank
     monkeypatch.setattr("citesearch.retrieve.bm25_score", fake_bm25_score)
 
     class CapturingReranker:
-        def rerank(self, query, candidates, k):
+        def rerank_scored(self, query, candidates, k):
             recorded["rerank_query"] = query
-            return candidates[:k]
+            return [(c, 0.0) for c in candidates[:k]]
 
     monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: CapturingReranker())
     monkeypatch.setattr("citesearch.retrieve.classify_query", lambda q, s: pytest.fail("classify_query must not be called when graph is disabled"))
@@ -603,8 +603,8 @@ def test_retrieve_observes_rerank_latency_when_rerank_enabled(tmp_path, monkeypa
     _stub_hybrid_with_one_hit(monkeypatch)
 
     class PassThroughReranker:
-        def rerank(self, query, candidates, k):
-            return candidates[:k]
+        def rerank_scored(self, query, candidates, k):
+            return [(c, 0.0) for c in candidates[:k]]
 
     monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: PassThroughReranker())
     rerank_before = _histogram_count("rerank_latency")
@@ -668,3 +668,34 @@ def test_retrieve_flags_degraded_when_both_stores_fail(tmp_path, monkeypatch):
 
     assert list(result) == []
     assert result.degraded is True
+
+
+def test_retrieve_carries_rerank_scores_alongside_the_chunks(tmp_path, monkeypatch):
+    class FakeIndex:
+        def similarity_search_with_score(self, query, k):
+            return [(_doc("a"), 0.1), (_doc("b"), 0.2)]
+
+    class ScoringReranker:
+        def rerank_scored(self, query, candidates, k):
+            return [(c, 1.5 - i) for i, c in enumerate(candidates[:k])]
+
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: ScoringReranker())
+
+    settings = make_settings(tmp_path).model_copy(update={"rerank_enabled": True})
+    result = retrieve("q", settings, k=2)
+
+    assert len(result) == 2
+    assert result.scores == [1.5, 0.5]
+
+
+def test_retrieve_without_rerank_has_no_scores(tmp_path, monkeypatch):
+    class FakeIndex:
+        def similarity_search_with_score(self, query, k):
+            return [(_doc("a"), 0.1)]
+
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
+
+    assert retrieve("q", make_settings(tmp_path), k=2).scores is None

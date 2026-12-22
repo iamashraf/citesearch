@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     graph_traversal_hop_depth: int = Field(default=2, ge=1)
     global_search_top_communities: int = Field(default=3, ge=1)
 
+    ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists
+    ground_default_items: int = Field(default=3, ge=1)
+    ground_max_items: int = Field(default=10, ge=1)
+
     model_config = SettingsConfigDict(env_nested_delimiter="__", extra="ignore")
 
     @model_validator(mode="after")
@@ -96,6 +100,13 @@ class Settings(BaseSettings):
         """Refuse to start Graph RAG against a blank or publicly known password."""
         if self.graph_enabled and self.neo4j_password.get_secret_value() in WELL_KNOWN_NEO4J_PASSWORDS:
             raise ValueError("GRAPH_ENABLED requires a unique NEO4J_PASSWORD (blank or well-known value)")
+        return self
+
+    @model_validator(mode="after")
+    def check_ground_gate_has_a_score_to_compare(self) -> "Settings":
+        """The gate reads rerank scores, so a gate without rerank would silently never apply."""
+        if self.ground_min_score is not None and not self.rerank_enabled:
+            raise ValueError("GROUND_MIN_SCORE requires RERANK_ENABLED")
         return self
 
 

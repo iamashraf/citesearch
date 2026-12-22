@@ -24,11 +24,12 @@ tracer = trace.get_tracer(__name__)
 
 
 class RetrievedChunks(list):
-    """List of chunks; degraded is True when a retrieval side failed, so callers must not cache the result."""
+    """List of chunks; degraded is True when a retrieval side failed, so callers must not cache the result. scores holds each chunk's rerank score when reranking ran."""
 
-    def __init__(self, chunks=(), degraded: bool = False):
+    def __init__(self, chunks=(), degraded: bool = False, scores: list[float] | None = None):
         super().__init__(chunks)
         self.degraded = degraded
+        self.scores = scores
 
 
 def _doc_key(doc: Document) -> tuple[str, int]:
@@ -155,8 +156,8 @@ def retrieve(
     if settings.rerank_enabled:
         rerank_start = time.monotonic()
         with tracer.start_as_current_span("rerank"):
-            reranked = get_reranker(DEFAULT_RERANKER_MODEL).rerank(query, candidates, k)
+            reranked = get_reranker(DEFAULT_RERANKER_MODEL).rerank_scored(query, candidates, k)
             logger.info("Rerank succeeded: %d results", len(reranked))
         metrics.rerank_latency_seconds.record(time.monotonic() - rerank_start)
-        return RetrievedChunks(reranked, degraded)
+        return RetrievedChunks([doc for doc, _ in reranked], degraded, [score for _, score in reranked])
     return RetrievedChunks(candidates[:k], degraded)
