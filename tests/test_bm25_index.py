@@ -1,6 +1,9 @@
 import logging
+import pickle
+import re
 import threading
 import time
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -8,6 +11,8 @@ from langchain_core.documents import Document
 
 from citesearch.bm25_index import ChromaReadError, get_bm25_index, score
 from citesearch.config import ProviderConfig, Settings
+
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 
 FIXTURE_CHUNKS = [
     Document(
@@ -26,17 +31,6 @@ FIXTURE_CHUNKS = [
         metadata={"source": "c.pdf", "source_doc_id": "c", "chunk_index": 0},
     ),
 ]
-
-
-class FakeCache:
-    def __init__(self):
-        self._store: dict[str, bytes] = {}
-
-    def get(self, key):
-        return self._store.get(key)
-
-    def set(self, key, value, ex=None):
-        self._store[key] = value
 
 
 def make_settings(tmp_path) -> Settings:
@@ -65,7 +59,6 @@ def test_score_matches_keyword_despite_surrounding_punctuation(tmp_path, monkeyp
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: chunks)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: len(chunks))
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     scores = score("What is LoRA?", settings, k=10)
 
@@ -78,7 +71,6 @@ def test_score_ranks_keyword_matches_higher(tmp_path, monkeypatch):
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: FIXTURE_CHUNKS)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: len(FIXTURE_CHUNKS))
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     scores = score("transformer attention", settings, k=10)
 
@@ -86,91 +78,48 @@ def test_score_ranks_keyword_matches_higher(tmp_path, monkeypatch):
     assert by_source["a.pdf"] > by_source["b.pdf"]
 
 
-def test_get_bm25_index_skips_rebuild_on_cache_hit(tmp_path, monkeypatch):
+EXECUTED = []
+
+
+class _Poison:
+    def __reduce__(self):
+        return (EXECUTED.append, ("poison ran",))
+
+
+def test_a_poisoned_valkey_value_is_never_read_or_executed(tmp_path, monkeypatch):
     settings = make_settings(tmp_path)
-    calls = {"count": 0}
+    reads = []
 
-    def fake_get_all_chunks(s):
-        calls["count"] += 1
-        return FIXTURE_CHUNKS
-
-    shared_cache = FakeCache()
-    monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", fake_get_all_chunks)
-    monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 2)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: shared_cache)
-
-    get_bm25_index(settings)
-    get_bm25_index(settings)
-
-    assert calls["count"] == 1
-
-
-def test_get_bm25_index_rebuilds_when_cached_value_is_corrupted(tmp_path, monkeypatch):
-    settings = make_settings(tmp_path)
-    calls = {"count": 0}
-
-    def fake_get_all_chunks(s):
-        calls["count"] += 1
-        return FIXTURE_CHUNKS
-
-    class CorruptedCache:
+    class PoisonedCache:
         def get(self, key):
-            return b"not a valid pickle"
+            reads.append(key)
+            return pickle.dumps(_Poison())
 
         def set(self, key, value, ex=None):
-            pass
+            reads.append(key)
 
-    monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", fake_get_all_chunks)
-    monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 3)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: CorruptedCache())
+    monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: FIXTURE_CHUNKS)
+    monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 5)
+    monkeypatch.setattr("redis.Redis.from_url", lambda *a, **k: PoisonedCache())
 
-    bm25, chunks = get_bm25_index(settings)
+    _, chunks = get_bm25_index(settings)
 
-    assert calls["count"] == 1
     assert chunks == FIXTURE_CHUNKS
+    assert EXECUTED == []
+    assert reads == []
+
+
+def test_no_module_under_src_uses_pickle():
+    offenders = [p.name for p in SRC_DIR.rglob("*.py") if re.search(r"\bpickle\b", p.read_text())]
+    assert offenders == []
 
 
 def test_score_returns_empty_list_for_an_empty_corpus(tmp_path, monkeypatch):
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: [])
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 0)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     assert score("anything", settings, k=10) == []
-
-
-def test_get_bm25_index_rebuilds_when_cached_value_is_from_an_incompatible_module(tmp_path, monkeypatch):
-    """A pickle written before a library swap (this branch's rank_bm25 ->
-    bm25s change) references a module that's no longer installed --
-    ModuleNotFoundError, not UnpicklingError/EOFError/AttributeError. This
-    crashed a live app's startup (lifespan's warm-up call) before this fix:
-    the old except clause didn't catch it."""
-    settings = make_settings(tmp_path)
-    calls = {"count": 0}
-
-    def fake_get_all_chunks(s):
-        calls["count"] += 1
-        return FIXTURE_CHUNKS
-
-    class StaleCache:
-        def get(self, key):
-            return b"stand-in for a pickle of a now-uninstalled class"
-
-        def set(self, key, value, ex=None):
-            pass
-
-    def fake_loads(data):
-        raise ModuleNotFoundError("No module named 'rank_bm25'")
-
-    monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", fake_get_all_chunks)
-    monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 4)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: StaleCache())
-    monkeypatch.setattr("citesearch.bm25_index.pickle.loads", fake_loads)
-
-    bm25, chunks = get_bm25_index(settings)
-
-    assert calls["count"] == 1
-    assert chunks == FIXTURE_CHUNKS
 
 
 def test_score_clamps_k_to_corpus_size(tmp_path, monkeypatch):
@@ -179,7 +128,6 @@ def test_score_clamps_k_to_corpus_size(tmp_path, monkeypatch):
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: FIXTURE_CHUNKS)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 1)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     results = score("transformer attention", settings, k=1000)
 
@@ -190,7 +138,6 @@ def test_score_respects_k(tmp_path, monkeypatch):
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: FIXTURE_CHUNKS)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 1)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     results = score("transformer attention", settings, k=1)
 
@@ -204,7 +151,6 @@ def test_score_returns_empty_list_for_an_empty_corpus_with_bm25s(tmp_path, monke
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: [])
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 0)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     assert score("anything", settings, k=10) == []
 
@@ -222,10 +168,8 @@ def test_get_bm25_index_rebuilds_when_index_generation_changes_even_with_same_ch
         calls["count"] += 1
         return FIXTURE_CHUNKS
 
-    shared_cache = FakeCache()
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", fake_get_all_chunks)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: generations.pop(0))
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: shared_cache)
 
     get_bm25_index(settings)
     get_bm25_index(settings)
@@ -234,27 +178,20 @@ def test_get_bm25_index_rebuilds_when_index_generation_changes_even_with_same_ch
 
 
 def test_get_bm25_index_is_resident_in_process_across_calls(tmp_path, monkeypatch):
-    """Distinct from the existing Valkey-cache tests above: this proves no
-    cache_get() round trip happens at all on the second call, not just that
-    get_all_chunks() is skipped."""
     settings = make_settings(tmp_path)
-    monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: FIXTURE_CHUNKS)
+    mock_get_all_chunks = Mock(return_value=FIXTURE_CHUNKS)
+    monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", mock_get_all_chunks)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 1)
-    mock_cache_get = Mock(return_value=None)
-    monkeypatch.setattr("citesearch.bm25_index.cache_get", mock_cache_get)
-    monkeypatch.setattr("citesearch.bm25_index.cache_set", Mock())
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     get_bm25_index(settings)
     get_bm25_index(settings)
 
-    assert mock_cache_get.call_count == 1
+    assert mock_get_all_chunks.call_count == 1
 
 
 def test_get_bm25_index_does_not_collide_across_different_index_dirs_at_the_same_generation(tmp_path, monkeypatch):
     monkeypatch.setattr("citesearch.bm25_index.get_all_chunks", lambda s: FIXTURE_CHUNKS)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 0)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
     settings_a = make_settings(tmp_path / "a")
     settings_b = make_settings(tmp_path / "b")
 
@@ -269,7 +206,6 @@ def test_get_bm25_index_degrades_to_no_results_when_chroma_fails(tmp_path, monke
     # be computable (it reads a local file, not Chroma) without going near
     # the broken get_all_chunks below, so this proves the fail-open fires
     # for a real Chroma outage, not just a mocked-around one.
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     def boom(settings):
         raise RuntimeError("chroma unavailable")
@@ -285,7 +221,6 @@ def test_get_bm25_index_degrades_to_no_results_when_chroma_fails(tmp_path, monke
 
 
 def test_score_raises_chroma_read_error_so_retrieve_can_flag_degradation(tmp_path, monkeypatch):
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     def boom(settings):
         raise RuntimeError("chroma unavailable")
@@ -306,7 +241,6 @@ def test_get_bm25_index_rebuilds_only_once_under_concurrent_misses(tmp_path, mon
     so it would count 2 rebuilds and finish before thread 1 is released."""
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 1)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     rebuild_count = {"n": 0}
     thread1_in_rebuild = threading.Event()
@@ -352,7 +286,6 @@ def test_get_bm25_index_does_not_cache_a_transient_chroma_failure(tmp_path, monk
     failure result."""
     settings = make_settings(tmp_path)
     monkeypatch.setattr("citesearch.bm25_index.get_index_generation", lambda s: 1)
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda s: FakeCache())
 
     calls = {"n": 0}
 

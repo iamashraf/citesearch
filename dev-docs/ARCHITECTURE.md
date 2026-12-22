@@ -112,10 +112,8 @@ Removing a source deletes its chunks, bumps the index generation once, and
 drops its graph facts. A graph error does not fail the removal. Community
 detection does not re-run. The file watcher sends a `remove` job for each
 deleted file, so deploy the worker before the watcher. A full index also
-prunes `docs_dir` sources whose files no longer exist. After a job that
-changed the index, the worker pre-warms the BM25 cache and ignores any
-pre-warm failure. This moves the BM25 rebuild off the first query, but the
-rebuild still runs in full for each generation.
+prunes `docs_dir` sources whose files no longer exist. The API process
+rebuilds its BM25 index from Chroma on the first query after an index change.
 
 Two Valkey caches cut repeat LLM calls. Extracted triplets are cached per
 chunk, keyed on chunk text, extraction prompt, and model, with a 30 day TTL.
@@ -335,12 +333,13 @@ judge record no tokens. Neither does a structured answer that fails to parse.
 - **Chroma.** The vector store (`index.py`). It runs embedded in-process
   against a local persistence directory, so there is no database server to
   run or operate. This fits the project's local-first, small-footprint goal.
-- **Valkey** (Redis-protocol). The cache (`cache.py`). It holds BM25 index
-  rebuilds and exact-match answers, both keyed to invalidate automatically on
-  re-ingest. In front of the Valkey-cached BM25 pickle, each process keeps the
-  BM25 index (and the Chroma handle) in a size-1 cache keyed on (collection,
-  index generation, index dir), behind a lock. A BM25 rebuild that fails on a
-  Chroma read error is not cached. Valkey is an open-source,
+- **Valkey** (Redis-protocol). The cache (`cache.py`). It holds
+  exact-match answers and graph extraction results, keyed to invalidate
+  automatically on re-ingest. The BM25 index is not stored in Valkey, so a
+  tampered cache value cannot run code. Each process keeps the BM25 index (and
+  the Chroma handle) in a size-1 cache keyed on (collection, index
+  generation, index dir), behind a lock, and rebuilds it from Chroma on a
+  miss. A BM25 rebuild that fails on a Chroma read error is not cached. Valkey is an open-source,
   Linux-Foundation-backed fork. The project uses it instead of Redis to avoid
   Redis Inc.'s post-2024 source-available licensing.
 - **NATS JetStream.** The ingest job queue (`queue.py`, `worker.py`).

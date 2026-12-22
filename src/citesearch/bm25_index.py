@@ -1,22 +1,17 @@
-"""Keyword (BM25) search over the full chunk collection, cached in Valkey
-so neither the CLI's one-shot processes nor the long-running API server
-rebuild it from scratch on every query."""
+"""Keyword (BM25) search over the full chunk collection, held in a
+process-local cache keyed by index generation and rebuilt from Chroma on a miss."""
 
 import logging
-import pickle
 import re
 import threading
 
 import bm25s
 from langchain_core.documents import Document
 
-from citesearch.cache import cache_get, cache_set, get_cache_client, make_cache_key
 from citesearch.config import Settings
 from citesearch.index import get_all_chunks, get_collection_name, get_index_generation
 
 logger = logging.getLogger(__name__)
-
-BM25_CACHE_TTL_SECONDS = 86400
 
 
 class ChromaReadError(RuntimeError):
@@ -52,10 +47,9 @@ def get_bm25_index(
     settings: Settings, raise_on_read_error: bool = False
 ) -> tuple[bm25s.BM25 | None, list[Document]]:
     """Resident per (collection_name, generation, index_dir) within this
-    process, on top of the cross-process Valkey cache _rebuild_bm25_index
-    still uses -- avoids a network round trip + pickle.loads() on every
-    call, not just avoiding a rebuild from Chroma. index_dir is part of the
-    key for the same collision reason load_index's cache includes it."""
+    process; a generation bump (a write from any process) misses and
+    rebuilds from Chroma. index_dir is part of the key for the same
+    collision reason load_index's cache includes it."""
     generation = get_index_generation(settings)
     key = (get_collection_name(settings), generation, str(settings.index_dir))
     if key in _bm25_cache:
@@ -65,7 +59,7 @@ def get_bm25_index(
             if len(_bm25_cache) >= _BM25_CACHE_MAXSIZE:
                 _bm25_cache.pop(next(iter(_bm25_cache)))
             try:
-                rebuilt = _rebuild_bm25_index(settings, generation)
+                rebuilt = _rebuild_bm25_index(settings)
             except ChromaReadError:
                 # A transient failure must not be cached -- it's not real
                 # data for this generation, just degraded service for
@@ -79,32 +73,8 @@ def get_bm25_index(
         return _bm25_cache[key]
 
 
-def _rebuild_bm25_index(settings: Settings, generation: int) -> tuple[bm25s.BM25 | None, list[Document]]:
-    """Cache key embeds the index generation -- a write from this process
-    or another (including a same-chunk-count replace, which chunk count
-    alone wouldn't catch) changes the key, so a stale entry is simply
-    never looked up again, with no explicit invalidation step. generation
-    is passed in rather than re-read here, so one get_bm25_index() call
-    reads it exactly once, not twice."""
-    client = get_cache_client(settings)
-    key = make_cache_key("bm25", get_collection_name(settings), generation)
-
-    # pickle is safe here: this cache is exclusively written and read by
-    # this service itself, never by an untrusted party.
-    cached = cache_get(client, key)
-    if cached is not None:
-        try:
-            return pickle.loads(cached)
-        except Exception:
-            # A corrupted entry, an incompatible bm25s version, or --
-            # observed live when this branch swapped rank_bm25 for bm25s --
-            # a pickle referencing a module no longer installed at all
-            # (ModuleNotFoundError, not UnpicklingError/EOFError/
-            # AttributeError). Any deserialization failure degrades to a
-            # rebuild rather than crashing the caller; caching is an
-            # optimization here, not a hard dependency.
-            logger.warning("Cached BM25 index was unusable; rebuilding.", exc_info=True)
-
+def _rebuild_bm25_index(settings: Settings) -> tuple[bm25s.BM25 | None, list[Document]]:
+    """Builds the index from Chroma."""
     try:
         chunks = get_all_chunks(settings)
     except Exception as exc:
@@ -117,7 +87,6 @@ def _rebuild_bm25_index(settings: Settings, generation: int) -> tuple[bm25s.BM25
         bm25.index([_tokenize(chunk.page_content) for chunk in chunks], show_progress=False)
     else:
         bm25 = None
-    cache_set(client, key, pickle.dumps((bm25, chunks)), ttl_seconds=BM25_CACHE_TTL_SECONDS)
     return bm25, chunks
 
 
@@ -128,4 +97,4 @@ def score(query: str, settings: Settings, k: int) -> list[tuple[Document, float]
     # bm25s.BM25.retrieve() raises ValueError if k exceeds the corpus size.
     k = min(k, len(chunks))
     doc_indices, scores = bm25.retrieve([_tokenize(query)], k=k, show_progress=False)
-    return [(chunks[idx], float(s)) for idx, s in zip(doc_indices[0], scores[0])]
+    return [(chunks[idx], float(s)) for idx, s in zip(doc_indices[0], scores[0], strict=True)]

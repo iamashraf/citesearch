@@ -5,7 +5,7 @@ from citesearch.config import ProviderConfig, Settings
 from citesearch.index import build_index, list_sources
 from citesearch.ingest import display_source
 from citesearch.router import Route
-from tests.test_retrieve import FakeCache, FakeEmbeddings
+from tests.test_retrieve import FakeEmbeddings
 
 
 def test_display_source_relative_to_docs_dir(tmp_path):
@@ -74,7 +74,6 @@ def test_meta_reply_hides_absolute_paths(tmp_path, monkeypatch):
 
 def test_list_sources_only_lists_visible_documents(tmp_path, monkeypatch):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     settings = _settings(tmp_path)
 
     def d(text, doc_id, labels, sup=""):

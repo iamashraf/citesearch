@@ -23,7 +23,6 @@ from citesearch.ingest import make_source_doc_id
 from citesearch.retrieve import RetrievedChunks
 from tests.test_ground import AUTH, BODY, FINAL_REASONS, ID_PATTERN, TOKEN, TRACE_ID, TRACEPARENT, TRANSIENT_REASONS, call_logs, chunk, error_body, make_settings
 from tests.test_ground_index import HashEmbeddings
-from tests.test_retrieve import FakeCache
 
 ERROR_KEYS = {"error", "field", "retry_after_ms", "request_id"}
 SECRET_QUERY = "zebra-quartz-secret refunds paid days"
@@ -39,7 +38,6 @@ SOURCES = {
 @pytest.fixture
 def indexed(tmp_path, monkeypatch, dependency_overrides):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: HashEmbeddings())
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     token_file = tmp_path / "token"
     token_file.write_text(TOKEN)
     settings = make_settings(

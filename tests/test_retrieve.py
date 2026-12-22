@@ -56,21 +56,6 @@ class FakeTracer:
         return FakeSpan()
 
 
-class FakeCache:
-    """retrieve() reaches bm25_index.get_bm25_index(), which calls
-    get_cache_client() -- without this, these tests would try a real Valkey
-    connection that doesn't exist in the test environment."""
-
-    def __init__(self):
-        self._store: dict[str, bytes] = {}
-
-    def get(self, key):
-        return self._store.get(key)
-
-    def set(self, key, value, ex=None):
-        self._store[key] = value
-
-
 VECTORS = {
     "apples are red fruit": [1.0, 0.0],
     "bananas are yellow fruit": [0.9, 0.1],
@@ -88,7 +73,6 @@ class FakeEmbeddings(Embeddings):
 
 def test_retrieve_returns_empty_list_when_index_not_built(tmp_path, monkeypatch):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     settings = make_settings(tmp_path)
 
     assert retrieve("apples are red fruit", settings) == []
@@ -96,7 +80,6 @@ def test_retrieve_returns_empty_list_when_index_not_built(tmp_path, monkeypatch)
 
 def test_retrieve_returns_top_k_ordered_by_relevance(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     settings = make_settings(tmp_path)
 
     docs = [
@@ -361,7 +344,6 @@ def test_retrieve_passes_candidate_pool_size_to_bm25_score(tmp_path, monkeypatch
 
 def test_retrieve_opens_a_hybrid_retrieve_span(tmp_path, monkeypatch):
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     fake_tracer = FakeTracer()
     monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
     settings = make_settings(tmp_path)
@@ -380,7 +362,6 @@ def test_retrieve_opens_vector_search_and_bm25_search_spans_inside_hybrid_retrie
     the Chroma vector search and the BM25 scan -- a slow retrieval gave no
     way to tell which side was slow. These sub-spans fix that."""
     monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     fake_tracer = FakeTracer()
     monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
     settings = make_settings(tmp_path)

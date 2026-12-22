@@ -1,6 +1,5 @@
-"""Thin wrapper over a Valkey/Redis-protocol client, shared by the BM25
-index cache and the answer cache -- the only two cache types in this
-project, so this stays a plain module, not a Strategy/Factory pair."""
+"""Thin wrapper over a Valkey/Redis-protocol client, shared by the answer
+cache and the graph caches, so this stays a plain module, not a Strategy/Factory pair."""
 
 import hashlib
 import json

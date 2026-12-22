@@ -118,7 +118,7 @@ has the full flow and the reasons behind the tech stack.
   Identical chunks within a source are stored once.
 - **Embed.** `nomic-embed-text` on Ollama, or `BAAI/bge-small-en-v1.5` on HuggingFace.
 - **Index.** Vectors go to Chroma on disk. A BM25 index built from the same
-  chunks is cached in Valkey.
+  chunks is held in memory per process and rebuilt from Chroma after an index change.
 - **Re-ingest.** An unchanged content hash is skipped. For a changed source,
   only new chunks are embedded.
 - **Queue.** `/v1/ingest` and `/v1/index` validate the source, enqueue a job
