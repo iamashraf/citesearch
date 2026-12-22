@@ -3,7 +3,7 @@ from datetime import datetime
 import pytest
 
 from citesearch import jobs
-from citesearch.jobs import JobStoreError, create_job, get_job, list_jobs, update_job
+from citesearch.jobs import JobStore, JobStoreError, create_job, get_job, list_jobs, update_job
 from tests.test_queue import make_settings
 
 
@@ -194,3 +194,14 @@ async def test_get_async_cache_client_differs_for_a_different_url():
 
     assert jobs.get_async_cache_client(other) is not first
     await jobs.close_async_cache_client()
+
+
+async def test_job_store_binds_the_job_functions_to_its_client():
+    store = JobStore(FakeAsyncRedis())
+
+    await store.create("job-1", "ingest", "a.pdf")
+    await store.update("job-1", status="failed", error="nats down")
+
+    job = await store.get("job-1")
+    assert (job["kind"], job["source"], job["status"], job["error"]) == ("ingest", "a.pdf", "failed", "nats down")
+    assert [j["job_id"] for j in await store.list(10)] == ["job-1"]

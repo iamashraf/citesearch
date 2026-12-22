@@ -101,3 +101,22 @@ async def list_jobs(client, limit: int = 50) -> list[dict]:
             continue
         jobs.append(job)
     return jobs
+
+
+class JobStore:
+    """The job functions bound to one client, so a route holds one collaborator."""
+
+    def __init__(self, client):
+        self._client = client
+
+    async def create(self, job_id: str, kind: str, source: str | None) -> None:
+        await create_job(self._client, job_id, kind=kind, source=source)
+
+    async def get(self, job_id: str) -> dict | None:
+        return await get_job(self._client, job_id)
+
+    async def update(self, job_id: str, *, status: JobStatus, error: str | None = None) -> None:
+        await update_job(self._client, job_id, status=status, error=error)
+
+    async def list(self, limit: int) -> list[dict]:
+        return await list_jobs(self._client, limit)

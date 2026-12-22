@@ -7,12 +7,11 @@ build_index work happens in the separate worker process (worker.py),
 never during a request."""
 
 import logging
-import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -25,25 +24,20 @@ from citesearch.config import get_settings
 from citesearch.evaluate import run_evaluation, summarize
 from citesearch.errors_http import HttpError, http_error_handler
 from citesearch.routes.health import router as health_router
+from citesearch.routes.ingest import router as ingest_router
 from citesearch.routes.ground import router as ground_router
 from citesearch.index import load_index
 from citesearch.ingest import (
     PathSecurityError,
     UnsupportedFileTypeError,
     UrlSecurityError,
-    validate_source,
 )
 from citesearch.jobs import (
     JobStoreError,
     close_async_cache_client,
-    create_job,
-    get_async_cache_client,
-    get_job,
-    list_jobs,
-    update_job,
 )
 from citesearch.llm import LLMUnavailableError
-from citesearch.queue import QueuePublishError, close_publisher, publish_ingest_job
+from citesearch.queue import close_publisher
 from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
 from citesearch.router import Turn
 from citesearch.seed import seed_if_needed
@@ -93,6 +87,7 @@ GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
 app = FastAPI(title="citesearch", lifespan=lifespan)
 app.include_router(ground_router)
 app.include_router(health_router)
+app.include_router(ingest_router)
 app.add_exception_handler(HttpError, http_error_handler)
 
 FastAPIInstrumentor.instrument_app(app)
@@ -114,84 +109,6 @@ def _not_found_handler(request: Request, exc: Exception) -> JSONResponse:
 @app.exception_handler(LLMUnavailableError)
 def _service_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": str(exc)})
-
-
-class IngestRequest(BaseModel):
-    source: str = Field(min_length=1)
-
-
-class JobAcceptedResponse(BaseModel):
-    job_id: str
-    status: str
-
-
-class JobStatusResponse(BaseModel):
-    job_id: str
-    kind: str
-    source: str | None
-    status: str
-    result: dict | None
-    error: str | None
-
-
-async def _create_and_publish_job(settings, kind: str, source: str | None) -> JobAcceptedResponse:
-    job_id = str(uuid.uuid4())
-    client = get_async_cache_client(settings)
-    await create_job(client, job_id, kind=kind, source=source)
-    try:
-        await publish_ingest_job(settings, job_id, kind=kind, source=source)
-    except QueuePublishError as exc:
-        try:
-            await update_job(client, job_id, status="failed", error=str(exc))
-        except Exception:
-            logger.warning("Failed to mark job %s failed after a publish error", job_id, exc_info=True)
-        raise HTTPException(status_code=503, detail="Job queue unavailable") from exc
-    return JobAcceptedResponse(job_id=job_id, status="queued")
-
-
-@app.post("/v1/ingest", status_code=202)
-async def ingest(request: IngestRequest) -> JobAcceptedResponse:
-    settings = get_settings()
-    validate_source(request.source)
-    return await _create_and_publish_job(settings, kind="ingest", source=request.source)
-
-
-@app.post("/v1/index", status_code=202)
-async def index() -> JobAcceptedResponse:
-    """Enqueues a bulk re-index of everything under docs_dir; the worker
-    discovers and dispatches the files."""
-    return await _create_and_publish_job(get_settings(), kind="index", source=None)
-
-
-class JobListItem(JobStatusResponse):
-    created_at: str
-    updated_at: str
-
-
-class JobListResponse(BaseModel):
-    jobs: list[JobListItem]
-
-
-@app.get("/v1/jobs")
-async def get_jobs(limit: int = Query(default=50, ge=1, le=200)) -> JobListResponse:
-    settings = get_settings()
-    client = get_async_cache_client(settings)
-    jobs = await list_jobs(client, limit)
-    return JobListResponse(jobs=[JobListItem(**job) for job in jobs])
-
-
-@app.get("/v1/jobs/{job_id}")
-async def get_job_status(job_id: str) -> JobStatusResponse:
-    try:
-        job_id = str(uuid.UUID(job_id))
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Job not found") from None
-    settings = get_settings()
-    client = get_async_cache_client(settings)
-    job = await get_job(client, job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
-    return JobStatusResponse(**job)
 
 
 MAX_QUERY_CHARS = 4000  # same bound as a history turn
