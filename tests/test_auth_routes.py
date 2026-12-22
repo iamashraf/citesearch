@@ -197,6 +197,20 @@ def test_two_roles_holding_the_same_secret_are_refused_at_startup(secured):
         pass
 
 
+def test_a_rotation_that_makes_two_roles_share_a_secret_fails_both_closed(secured, caplog):
+    shared = secured.tokens[Role.API]
+    secured.files["ground_token_file"].write_text(shared)
+
+    assert secured.call("get", "/v1/jobs", shared).status_code == 503
+    assert secured.call("get", "/v1/capabilities", shared).status_code == 503
+    assert secured.call("post", "/v1/ingest", secured.tokens[Role.WRITE], json={"source": "a.pdf"}).status_code == 202
+    assert [r.getMessage() for r in caplog.records if "shares a secret" in r.getMessage()] == [
+        "api token file shares a secret with another role; the role answers 503",
+        "ground token file shares a secret with another role; the role answers 503",
+    ]
+    assert shared not in caplog.text
+
+
 def test_the_startup_check_never_prints_the_secret(secured):
     secured.files["write_token_file"].write_text(secured.tokens[Role.API])
 

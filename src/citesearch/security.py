@@ -1,4 +1,7 @@
-"""Bearer-token authorisation: one role per credential file, and a token never opens another role's routes."""
+"""Bearer-token authorisation: one role per credential file, and a token never opens another role's routes.
+
+Two roles holding the same secret is refused at startup and again on every request, because tokens rotate live.
+"""
 
 import hmac
 import logging
@@ -37,6 +40,12 @@ def read_token(path: Path) -> tuple[bytes | None, str]:
     return (token, "ok") if token else (None, "blank")
 
 
+def _warn_once(role: Role, problem: str) -> None:
+    if (role, problem) not in _warned:
+        _warned.add((role, problem))
+        logger.warning("%s token file %s; the role answers 503", role.value, problem)
+
+
 class TokenSource:
     """Reads the token file on every call, so rotating it needs no restart; blank or missing means unconfigured."""
 
@@ -47,9 +56,8 @@ class TokenSource:
         if self._path is None:
             return None
         token, state = read_token(self._path)
-        if token is None and self._role and (self._role, state) not in _warned:
-            _warned.add((self._role, state))
-            logger.warning("%s token file is %s; the role answers 503", self._role.value, state)
+        if token is None and self._role:
+            _warn_once(self._role, f"is {state}")
         return token
 
 
@@ -76,6 +84,9 @@ def require(role: Role) -> Callable[..., None]:
     def check(request: Request, settings: Settings = Depends(get_settings)) -> None:
         token = token_source(settings, role).read()
         if token is None:
+            raise HttpError(503, "unavailable")
+        if any(token_source(settings, other).read() == token for other in Role if other is not role):
+            _warn_once(role, "shares a secret with another role")  # tokens rotate live, so the startup check is not enough
             raise HttpError(503, "unavailable")
         scheme, _, given = request.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), token):
