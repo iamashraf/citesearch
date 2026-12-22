@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from citesearch.config import Settings, get_settings
-from citesearch.deps import get_job_store, get_publisher, get_source_validator, json_body
+from citesearch.deps import get_job_store, get_publisher, get_source_validator, body_docs, json_body
 from citesearch.enqueue import Publisher, enqueue_job
 from citesearch.errors_http import HttpError
 from citesearch.jobs import JobStore
@@ -54,7 +54,7 @@ async def _accept(store: JobStore, publish: Publisher, settings: Settings, kind:
     return JobAcceptedResponse(job_id=job_id, status="queued")
 
 
-@router.post("/v1/ingest", status_code=202, dependencies=[Depends(require(Role.WRITE))])
+@router.post("/v1/ingest", status_code=202, dependencies=[Depends(require(Role.WRITE))], openapi_extra=body_docs(IngestRequest))
 async def ingest(
     request: IngestRequest = Depends(ingest_body),
     settings: Settings = Depends(get_settings),

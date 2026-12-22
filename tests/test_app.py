@@ -174,6 +174,16 @@ def test_an_unknown_path_and_a_wrong_method_use_the_shared_error_body():
     assert (wrong.status_code, wrong.json()["error"]) == (405, "method_not_allowed")
 
 
+@pytest.mark.parametrize("path, field", [("/v1/ask", "query"), ("/v1/ingest", "source"), ("/v1/evaluate", "hybrid_alpha")])
+def test_the_json_body_routes_still_document_their_request_body(path, field):
+    schema = TestClient(create_app(make_settings())).get("/openapi.json").json()
+    body = schema["paths"][path]["post"]["requestBody"]
+
+    assert body["required"] is True
+    assert field in body["content"]["application/json"]["schema"]["properties"]
+    assert "$ref" not in str(body)
+
+
 def test_an_unknown_serve_mode_is_refused():
     with pytest.raises(ValidationError):
         Settings(serve_mode="everything")

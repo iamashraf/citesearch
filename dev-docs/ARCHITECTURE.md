@@ -200,8 +200,9 @@ another role's token) is logged once with its state and the exception class,
 never the path or the token.
 The ask, evaluate and ingest routes parse their JSON body in a dependency
 (`json_body` in `deps.py`), after the role check, so a request with no valid
-token is 401 even when its body is not JSON. Their OpenAPI entries therefore
-list no request body.
+token is 401 even when its body is not JSON. FastAPI cannot see that body, so
+`body_docs` in `deps.py` writes the request body into each route's OpenAPI entry
+from the same Pydantic model.
 `errors_http.py` builds the one error body every route returns, `{error, field?,
 retry_after_ms?, request_id?}`. `error` is a fixed code. `app.py` maps the domain
 exceptions (path, URL and file-type refusals, a missing file, the job store, the

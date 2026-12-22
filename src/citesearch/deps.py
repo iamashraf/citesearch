@@ -34,6 +34,19 @@ def json_body[M: BaseModel](model: type[M]) -> Callable[[Request], Awaitable[M]]
     return parse
 
 
+def body_docs(model: type[BaseModel]) -> dict:
+    """The request body for the route's OpenAPI entry, which the json_body dependency hides from FastAPI."""
+    schema = model.model_json_schema()
+    defs = schema.pop("$defs", {})
+
+    def inline(node):  # shortcut: no recursive models, whose refs would never end; none are request bodies today
+        if isinstance(node, dict):
+            return inline(defs[node["$ref"].rsplit("/", 1)[-1]]) if "$ref" in node else {k: inline(v) for k, v in node.items()}
+        return [inline(v) for v in node] if isinstance(node, list) else node
+
+    return {"requestBody": {"required": True, "content": {"application/json": {"schema": inline(schema)}}}}
+
+
 def get_retriever() -> Retriever:
     return retrieve
 

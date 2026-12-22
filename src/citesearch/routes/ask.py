@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from citesearch.access import caller_labels
 from citesearch.config import Settings, get_settings
-from citesearch.deps import Answerer, Evaluator, get_answerer, get_evaluator, json_body
+from citesearch.deps import Answerer, Evaluator, get_answerer, get_evaluator, body_docs, json_body
 from citesearch.evaluate import summarize
 from citesearch.router import Turn
 from citesearch.security import Role, require
@@ -40,7 +40,7 @@ class AskResponse(BaseModel):
     kind: Literal["answer", "refusal", "chitchat", "meta"]
 
 
-@router.post("/v1/ask")
+@router.post("/v1/ask", openapi_extra=body_docs(AskRequest))
 def ask(
     request: AskRequest = Depends(ask_body), settings: Settings = Depends(get_settings), answerer: Answerer = Depends(get_answerer)
 ) -> AskResponse:
@@ -96,7 +96,7 @@ class EvaluateResponse(BaseModel):
     summary: EvaluateSummaryOut
 
 
-@router.post("/v1/evaluate")
+@router.post("/v1/evaluate", openapi_extra=body_docs(EvaluateRequest))
 def evaluate(
     request: EvaluateRequest = Depends(evaluate_body), settings: Settings = Depends(get_settings), evaluator: Evaluator = Depends(get_evaluator)
 ) -> EvaluateResponse:
