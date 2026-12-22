@@ -21,7 +21,7 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 
 | Field | Rule |
 | --- | --- |
-| `query` | Required. 1 to 300 characters, not blank |
+| `query` | Required. 1 to 300 characters, not blank, no control characters other than tab, newline and carriage return |
 | `labels` | Required. At least one label |
 | `deadline_ms` | Required. Integer, at least 1 |
 | `include_superseded` | Optional. Default false |

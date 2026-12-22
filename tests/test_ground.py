@@ -718,3 +718,22 @@ def test_index_version_is_read_once_before_retrieval_so_it_is_never_newer_than_t
     app_override[get_retriever] = lambda: writer_lands_mid_request
 
     assert post(client).json()["index_version"] == "7"
+
+
+@pytest.mark.parametrize(
+    "bad", ["refunds\x00window", "refunds\x07", "\x1b[31mrefunds", "refunds\x7f", "refunds\x85window", "refunds\x0bwindow", "x" * 299 + "\x00"]
+)
+def test_a_query_with_a_control_character_is_refused_before_retrieval(client, fake_retrieve, bad):
+    response = post(client, query=bad)
+
+    assert (response.status_code, error_body(response)) == (422, {"error": "invalid", "field": "query"})
+    assert fake_retrieve.calls == []
+
+
+def test_tab_newline_and_carriage_return_are_ordinary_whitespace_in_a_query(client, fake_retrieve):
+    assert post(client, query="refund\twindow\r\nterms").status_code == 200
+
+
+def test_the_query_limit_stays_300_characters(client, fake_retrieve):
+    assert post(client, query="a" * 300).status_code == 200
+    assert post(client, query="a" * 301).status_code == 422

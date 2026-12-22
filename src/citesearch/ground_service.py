@@ -49,6 +49,8 @@ class GroundRequest(BaseModel):
     def _not_blank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("blank")
+        if any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in value):
+            raise ValueError("control character")
         return value
 
     @field_validator("as_of", "tags")
