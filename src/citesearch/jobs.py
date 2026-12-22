@@ -91,13 +91,19 @@ async def list_jobs(client, limit: int = 50) -> list[dict]:
     """Most-recent-first; prunes index entries whose job hash already expired."""
     if limit <= 0:
         return []
-    job_ids = await client.zrevrange(JOBS_INDEX_KEY, 0, limit - 1)
+    try:
+        job_ids = await client.zrevrange(JOBS_INDEX_KEY, 0, limit - 1)
+    except Exception as exc:
+        raise JobStoreError("Failed to list jobs") from exc
     jobs = []
     for raw_id in job_ids:
         job_id = raw_id.decode() if isinstance(raw_id, bytes) else raw_id
         job = await get_job(client, job_id)
         if job is None:
-            await client.zrem(JOBS_INDEX_KEY, job_id)
+            try:
+                await client.zrem(JOBS_INDEX_KEY, job_id)
+            except Exception as exc:
+                raise JobStoreError("Failed to prune the job index") from exc
             continue
         jobs.append(job)
     return jobs

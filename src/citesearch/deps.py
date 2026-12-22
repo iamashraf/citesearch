@@ -51,7 +51,8 @@ def get_retriever() -> Retriever:
     return retrieve
 
 
-def get_job_store(settings: Settings = Depends(get_settings)) -> JobStore:
+async def get_job_store(settings: Settings = Depends(get_settings)) -> JobStore:
+    """Async so FastAPI runs it on the event loop: the redis client is bound to the running loop, which a worker thread lacks."""
     return JobStore(get_async_cache_client(settings))
 
 
