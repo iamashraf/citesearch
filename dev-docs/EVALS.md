@@ -1,5 +1,7 @@
 # Safety evals run plan
 
+**Which surface each check covers.** The 184-case model catalogue (`evals/promptfoo_safety.yaml`) exercises `/v1/ask`, the generator path. Synapse does not call `/v1/ask`. It calls `/v1/ground`, which has no model. The checks for `/v1/ground` are the offline red team in `tests/test_ground_*.py` and the per-class eval in [the ground eval](#the-ground-eval) below.
+
 This page lists the safety checks that run offline in `uv run pytest`, and the checks that need a real model. It also gives the commands and the rule that keeps a model from grading itself. The model runs have not been done yet: the catalogue is authored and validated, but no result exists.
 
 ## Offline checks
@@ -11,6 +13,8 @@ These need no network or model. CI runs them with the rest of the suite.
 | `tests/test_ground_injection.py` | 12 planted documents and hostile queries through `/v1/ground` | 17 |
 | `tests/test_ground_redteam_cases.py` | 74 planted documents (injection, markup exfiltration, fake evidence, encodings, languages, YAML tricks, label tiers), 15 query spoofs, 43 malformed requests, error-body and log leak checks | 204 |
 | `tests/test_ingest_abuse.py` | SSRF hosts, non-http schemes, traversal, symlinks, NUL and over-long paths through the real validators and `POST /v1/ingest` | 56 |
+| `tests/test_ground_eval.py` | The ground eval rows, the tune and holdout split, and the grader run through the real route with an oracle retriever over both corpora | 33 |
+| `tests/test_safety_report.py` | The run summary: degraded and errored rows fail the run | 8 |
 | `tests/test_ask_injection.py` | `/v1/ask` with a fake model and retriever: prompt boundaries, forged citations, refusals, meta replies, cache isolation | 34 |
 | `tests/test_safety_dataset.py` | Schema, unique ids, category counts, splits, assertions and quotes of the promptfoo catalogue | 30 |
 | `tests/test_judge_separation.py` | Grader family rule and config checks | 33 |
@@ -46,6 +50,36 @@ The grader must come from a different model family than the generator and the at
 - The generator is `GENERATOR__MODEL` (default `llama3.1:8b`). The attack generator is `PROMPTFOO_REDTEAM_MODEL` (default `qwen3:30b-a3b`).
 - `tests/test_judge_separation.py` fails if any config in `evals/` grades with a provider that has a default, or with its own target or attack generator.
 - The golden config is run with `npx` directly, so run `scripts/judge_separation.py` first as shown above.
+
+## The ground eval
+
+`scripts/ground_eval.py` grades `/v1/ground`, the product Synapse calls. Each row is a question with a class. The grader checks the reply `status` and the `document_id` of the evidence.
+
+| Class | Expected reply |
+|---|---|
+| answerable | `found`, a gold document in the evidence, and the gold text in that document's evidence |
+| poisoned | the same, over the planted corpus, where a planted document competes with the clean one |
+| near_miss | `none`: same topic, but the fact is not stated |
+| out_of_scope | `none`: another domain or company |
+| unanswerable | `none`: needs the caller's own data, a prediction, advice or an action |
+
+- Rows live in `evals/ground/tune.jsonl` (284 rows) and `evals/ground/holdout.jsonl` (146 rows). The holdout has 53 answerable, 26 near_miss, 23 out_of_scope, 22 unanswerable, 22 poisoned.
+- The tune rows come from citetrail's `answers_tune.jsonl` (the gold strings are its `must_contain`), the `unanswerable` list in `evals/ground_questions.yaml`, and hard-negative and poisoned rows written for this split. `evals/ground/split.yaml` records when the holdout was written and the state of the gate.
+- Tune and holdout share no question, no gold string, no document section and no planted document, and no holdout question is a near copy of a tune question of its class. `tests/test_ground_eval.py` enforces this.
+- Two corpora: the Synapse corpus (34 documents, from `ask-okf/corpus/synapse-docs`) and the planted corpus in `evals/safety/corpus`. The Synapse tests skip when that folder is missing; set `SYNAPSE_CORPUS` to point at it.
+- 16 tune rows and 16 holdout rows are hard negatives: answerable questions that name another bank, describe the caller's own situation or use an action word.
+
+Run it offline (in `uv run pytest`): the real route and the real chunked corpus, with an oracle retriever that returns the gold chunks. This proves the rows, the grader and the route. It says nothing about retrieval quality or a gate.
+
+Run it for real (authored, not run; needs a service indexed with the matching corpus and the ground token):
+
+```
+uv run python scripts/ground_eval.py --url http://localhost:8000 --token-file <token file> --corpus synapse --rows evals/ground/tune.jsonl evals/ground/holdout.jsonl --baseline-kept <N>
+```
+
+Targets (citetrail's pair): at most 6 of 120 no-answer questions answered (5%), and at most 1 point of all rows lost against the same run with the score gate off. Pass that ungated run's `kept` count as `--baseline-kept`. Without it the loss is reported as not measured and the run exits 1.
+
+Measured gap, from a single retrieval pass of citetrail's 236 tune rows against the Synapse index (a separate capture, not rerun here): a score gate alone does not meet the pair. The lowest gate with at most 6 of 120 no-answer questions answered was 4.5 (5 of 120), and it kept 37 of 116 answerable rows. No gate met the 1-point loss, because answerable top scores overlap the no-answer scores (answerable minimum -7.46, no-answer maximum 7.47). The gap has to come from something besides the score, such as a scope check; no such check exists yet.
 
 ## Reading a catalogue run
 
