@@ -59,6 +59,26 @@ def test_the_log_names_the_route_template_never_the_caller_supplied_path(app, ca
     assert response.json()["request_id"] in line
 
 
+def test_an_unexpected_exception_is_a_json_500_that_never_shows_its_text(app, caplog):
+    def explode(*args, **kwargs):
+        raise RuntimeError("secret /etc/path detail")
+
+    app.dependency_overrides[get_answerer] = lambda: explode
+
+    response = TestClient(app, raise_server_exceptions=False).post("/v1/ask", json={"query": "hi"})
+
+    assert response.status_code == 500
+    assert response.headers["content-type"] == "application/json"
+    assert set(response.json()) == {"error", "request_id"}
+    assert response.json()["error"] == "internal"
+    assert "secret" not in response.text
+    [line] = warnings(caplog)
+    assert "RuntimeError" in line
+    assert "/v1/ask" in line
+    assert response.json()["request_id"] in line
+    assert "secret" not in line
+
+
 def test_a_failed_publish_is_logged_too(app, caplog):
     async def publish(settings, job_id, kind, source):
         raise QueuePublishError("Failed to publish job to the queue")

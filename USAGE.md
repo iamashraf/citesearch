@@ -442,6 +442,7 @@ request or the server's exception text. A 429 or 503 also sets `Retry-After: 1`.
 | File not found, an unknown or non-UUID `/v1/jobs/{job_id}`, or an unknown path | 404 | `not_found` |
 | Wrong HTTP method | 405 | `method_not_allowed` |
 | Empty `source`/`query`, `query` over 4000 characters, `k` outside 1 to 50, a malformed `history` turn, or bad JSON | 422 | `invalid`, with `field` naming the first bad field |
+| An unexpected server error (the traceback is in the server log) | 500 | `internal` |
 | The job queue cannot accept the job | 503 | `queue_unavailable` |
 | Ollama or the hosted model unreachable or refusing the call (credential, rate limit) | 503 | `model_unavailable` |
 | The job store down, or the role's token file unset | 503 | `unavailable` |

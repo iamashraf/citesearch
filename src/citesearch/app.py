@@ -81,6 +81,12 @@ def _coded(status: int, code: str):
     return handler
 
 
+async def _internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Starlette logs the traceback after this runs; the caller gets only the code and the id."""
+    log_failure(request, exc)
+    return error_response(500, "internal", request_id(request))
+
+
 async def _http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     return error_response(exc.status_code, STATUS_CODES.get(exc.status_code, "error"), request_id(request), headers=exc.headers)
 
@@ -103,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(HttpError, http_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    app.add_exception_handler(Exception, _internal_error_handler)
     for exc, (status, code) in ERROR_CODES.items():
         app.add_exception_handler(exc, _coded(status, code))
     FastAPIInstrumentor.instrument_app(app)
