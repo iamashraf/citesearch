@@ -32,6 +32,7 @@ jobs:
     env:
       OLLAMA_BASE_URL: http://localhost:11434
       GENERATOR__PROVIDER: ollama
+      DEFAULT_DOC_LABELS: public
       # Fail the run when the pass rate (percent) is below this value.
       # Full runs scored 54/61 to 58/61 (89% to 95%). The grader needs `ollama pull gpt-oss:20b` on the runner.
       PROMPTFOO_PASS_RATE_THRESHOLD: "85"
