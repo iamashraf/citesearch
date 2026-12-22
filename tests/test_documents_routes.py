@@ -334,3 +334,81 @@ def test_before_the_index_is_claimed_the_routes_answer_503_not_a_crash(tmp_path,
 
     assert client.get("/v1/documents/a").status_code == 503
     assert put(client).status_code == 503
+
+
+def ids(response) -> list[str]:
+    return [item["id"] for item in response.json()["documents"]]
+
+
+def three(client):
+    for name in ("a0", "a-b", "a"):
+        put(client, name)
+
+
+def test_the_list_is_ordered_by_code_point_never_holds_text_and_has_no_next_for_one_page(client):
+    three(client)
+
+    response = client.get("/v1/documents")
+
+    assert response.status_code == 200
+    assert ids(response) == ["a", "a-b", "a0"]
+    assert "next" not in response.json()
+    assert all("text" not in item for item in response.json()["documents"])
+    assert response.json()["documents"][0]["state"] == "pending"
+
+
+def test_the_cursor_walks_the_pages_in_order(client, monkeypatch):
+    monkeypatch.setattr("citesearch.routes.documents.PAGE_SIZE", 2)
+    three(client)
+
+    first = client.get("/v1/documents")
+    second = client.get("/v1/documents", params={"cursor": first.json()["next"]})
+
+    assert ids(first) == ["a", "a-b"] and first.json()["next"] == "a-b"
+    assert ids(second) == ["a0"] and "next" not in second.json()
+
+
+def test_the_state_filter_includes_pending_and_withdrawn(client, settings):
+    three(client)
+    commit(settings)
+    client.delete("/v1/documents/a-b")
+
+    assert ids(client.get("/v1/documents", params={"state": "pending"})) == ["a"]
+    assert ids(client.get("/v1/documents", params={"state": "indexed"})) == ["a0"]
+    assert ids(client.get("/v1/documents", params={"state": "withdrawn"})) == ["a-b"]
+    assert ids(client.get("/v1/documents", params={"state": "failed"})) == []
+    assert error(client.get("/v1/documents", params={"state": "gone"})) == {"error": "invalid", "field": "state"}
+
+
+def test_the_state_filter_finds_indexed_documents(client, settings):
+    put(client, "only")
+    commit(settings)
+
+    assert ids(client.get("/v1/documents", params={"state": "indexed"})) == ["only"]
+
+
+def test_updated_since_keeps_records_updated_at_or_after_the_time_and_honours_the_offset(client, settings):
+    put(client, "early")
+    with get_store(settings.index_dir).transaction() as draft:
+        draft.documents["early"]["pending"]["updated_at"] = "2026-03-01T10:00:00+00:00"
+        draft.mark()
+    put(client, "late")
+    with get_store(settings.index_dir).transaction() as draft:
+        draft.documents["late"]["pending"]["updated_at"] = "2026-03-01T12:00:00+00:00"
+        draft.mark()
+
+    assert ids(client.get("/v1/documents", params={"updated_since": "2026-03-01T12:00:00+00:00"})) == ["late"]
+    assert ids(client.get("/v1/documents", params={"updated_since": "2026-03-01T13:00:00+01:00"})) == ["late"]  # the same instant, another zone
+    assert ids(client.get("/v1/documents", params={"updated_since": "2026-03-01T13:30:00+01:00"})) == []
+    assert ids(client.get("/v1/documents", params={"updated_since": "2026-03-01T09:00:00Z"})) == ["early", "late"]
+
+
+@pytest.mark.parametrize("stamp", ["2026-03-01T12:00:00", "yesterday", "2026-03-01", ""])
+def test_a_naive_or_malformed_updated_since_is_422_on_updated_since(client, stamp):
+    response = client.get("/v1/documents", params={"updated_since": stamp})
+
+    assert (response.status_code, error(response)) == (422, {"error": "invalid", "field": "updated_since"})
+
+
+def test_the_list_needs_the_documents_token(client):
+    assert client.get("/v1/documents", headers={"Authorization": f"Bearer {GROUND}"}).status_code == 401

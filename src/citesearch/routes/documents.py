@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -17,6 +18,7 @@ from citesearch.routes.logged import LoggedRoute, trace_id
 from citesearch.security import Role, require
 
 logger = logging.getLogger(__name__)
+PAGE_SIZE = 100  # a host sizes its page cap from max_documents
 
 router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.DOCUMENTS))])
 
@@ -90,6 +92,24 @@ async def withdraw_document(
     _audit(http_request, "delete", document_id, view["revision"], "", before, store.index_version(), view["state"])
     _wake(http_request)  # the rows of the withdrawn revision are removed in the background
     return JSONResponse(view)
+
+
+@router.get("/v1/documents")
+async def list_documents(
+    cursor: str | None = None, state: str | None = None, updated_since: str | None = None, store: DocumentStore = Depends(get_document_store)
+) -> JSONResponse:
+    if state not in (None, "pending", "indexed", "failed", "withdrawn"):
+        raise HttpError(422, "invalid", field="state")
+    since = None
+    if updated_since is not None:
+        try:
+            since = datetime.fromisoformat(updated_since)
+        except ValueError:
+            raise HttpError(422, "invalid", field="updated_since") from None
+        if since.tzinfo is None:
+            raise HttpError(422, "invalid", field="updated_since")
+    documents, next_cursor = await asyncio.to_thread(store.list, cursor, state, since, PAGE_SIZE)
+    return JSONResponse({"documents": documents, **({"next": next_cursor} if next_cursor else {})})
 
 
 @router.get("/v1/documents/{document_id}")

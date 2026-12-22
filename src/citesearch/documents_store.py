@@ -101,6 +101,17 @@ class DocumentStore:
         tidy_on_commit(self._settings.index_dir, draft, record.id)
         return Accepted(202, document_state(record.id, entry, draft.index_version))
 
+    def list(self, cursor: str | None, state: str | None, updated_since: datetime | None, limit: int) -> tuple[list[dict], str | None]:
+        """One page of document states ordered by id (code point), and the cursor of the next page when there is one. Reads the snapshot, takes no lock."""
+        snapshot = self._snapshot()
+        views = (document_state(doc_id, snapshot.documents[doc_id], snapshot.index_version) for doc_id in sorted(snapshot.documents))
+        kept = [
+            view for view in views
+            if view and (cursor is None or view["id"] > cursor) and (state is None or view["state"] == state)
+            and (updated_since is None or datetime.fromisoformat(view["updated_at"]) >= updated_since)
+        ]  # fmt: skip
+        return kept[:limit], kept[limit - 1]["id"] if len(kept) > limit else None
+
     def withdraw(self, document_id: str, reason: str) -> dict:
         """Unconditional and safe to repeat. withdrawn leaves a final tombstone, unrouted keeps nothing. A pending revision is cancelled."""
         check_id(document_id)
