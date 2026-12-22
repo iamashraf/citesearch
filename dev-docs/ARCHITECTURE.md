@@ -124,6 +124,41 @@ cached keyed on the sorted member names, prompt, and model. Leiden community
 ids are unstable, so a summary is reused only when membership is identical. If
 Valkey is down, extraction and summarization run as before.
 
+## Access control and display paths
+
+Each chunk carries labels. Retrieval shows a chunk only to a caller who
+holds all of them.
+
+- **Labels.** A `.md` or `.txt` file can start with YAML frontmatter. Its
+  `audience` and `labels` values become the chunk's labels (stored as
+  `labels`, joined by `|`). `effective_date` and `superseded_by` are stored
+  as metadata. The frontmatter is stripped from the indexed text.
+- **Fail closed.** A chunk with no labels is visible to nobody. This covers
+  files with no frontmatter, PDFs, URLs, and malformed frontmatter. Set
+  `DEFAULT_DOC_LABELS` (comma separated, for example `public`) to label
+  sources that have none. Malformed frontmatter never takes the default.
+- **Caller labels.** `POST /v1/ask` takes `labels`. The CLI takes `--labels`.
+  The default is `public`. The older `audience` field maps `public` to
+  `{public}` and `verified` to `{public, verified}`. Any other value maps to
+  no labels.
+- **Superseded.** A chunk with a non-empty `superseded_by` is hidden unless
+  the caller sets `include_superseded`.
+- **Where it runs.** The filter runs on the vector and BM25 candidates
+  before the hybrid merge and rerank. Each side searches 3 times the pool
+  size first, so hidden chunks cannot starve the result. Local graph results
+  are filtered the same way. Global graph search is skipped, because
+  community summaries carry no labels.
+- **Cache key.** Both answer cache keys include the sorted caller labels and
+  `include_superseded`. A cached answer is never served to a caller with
+  different access.
+- **Meta replies.** The "what documents do you have" reply lists only
+  sources with a chunk the caller can see.
+- **Display paths.** Citations, the prompt context, and meta replies show
+  URLs unchanged. Local files show relative to the docs dir, or else the bare
+  file name. Stored `source` and `source_doc_id` keep the full path.
+- **Content hash.** Labels, `effective_date`, and `superseded_by` are part of
+  the per-source content hash, so editing them re-indexes the source.
+
 ## CLI and API
 
 Both the CLI (`ingest`/`index`/`ask`/`evaluate`/`serve`/`worker`) and the
