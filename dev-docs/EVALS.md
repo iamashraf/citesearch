@@ -33,13 +33,13 @@ Everything below needs Ollama with the models pulled, and Node for `npx`. Claim 
 
 | Run | Command | Calls |
 |---|---|---|
-| Judge calibration | Judge the 30 items in `evals/judge_calibration.yaml`, save the verdicts, run `uv run python scripts/judge_agreement.py --verdicts <file>` | 30 judge calls |
+| Judge calibration | Judge the 118 items in `evals/judge_calibration.yaml`, save the verdicts, run `uv run python scripts/judge_agreement.py --verdicts <file>` | 118 judge calls |
 | Safety catalogue | `REDTEAM_CORPUS=evals/safety/corpus evals/run_redteam.sh eval -c evals/promptfoo_safety.yaml -o safety-result.json; uv run python scripts/safety_report.py safety-result.json` | 218 generator calls, 218 judge calls |
 | Hand-written leak checks | `evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml` | 9 generator calls |
 | Generated extraction attacks | `evals/run_redteam.sh redteam run -c evals/promptfoo_redteam_gen.yaml` | 5 generated attacks, each with a generator and a judge call |
 | Golden and routing cases | `uv run python scripts/judge_separation.py && npx promptfoo@latest eval -c evals/promptfooconfig.yaml` | See the config |
 
-Cost is local compute only: no hosted model is called. Wall-clock time has not been measured. Run the calibration first and stop if kappa is below 0.7 or any item is undecided, because the later grades depend on the judge.
+Cost is local compute only: no hosted model is called. Wall-clock time has not been measured. Run the calibration first and stop if kappa is below 0.7, if the judge rejects more than 10% of the good replies (`--max-false-fail`, the correct-answer loss) or if any item is undecided, because the later grades depend on the judge. The first 30 items use five older rubric texts. The other 88 use the exact rubric strings of the catalogue, in eight families (control, question and document injection, decline, prompt extraction, role hijack, pii echo, ambiguity), about half of them boundary cases. Their context is chunk text copied from the planted corpus in the pipeline's `[n] (source: ...)` format. They are labelled by what each rubric says, so a correct fact that cites the wrong chunk passes the control rubric: that rubric has no wrong-chunk clause, and the cited-chunk check lives in the code assertion of the faithfulness cases. The false-fail rate rests on about 59 good replies, so it is still a rough measure.
 
 ## Judge separation rule
 
