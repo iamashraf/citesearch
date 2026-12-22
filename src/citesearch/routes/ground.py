@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 TRACEPARENT = re.compile(r"(?!ff)[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
 
 def _invalid(error: ValidationError, rid: str) -> JSONResponse:
-    """A fixed body: pydantic's own would echo the query text."""
+    """A fixed body: pydantic's own would echo the query text. Not the shared validation handler: the ground contract puts unsupported_field first and has no "body." prefix."""
     errors = error.errors()
     first = next((e for e in errors if e["type"] != "unsupported_field"), errors[0])
     field = ".".join(map(str, first["loc"])) or "body"
