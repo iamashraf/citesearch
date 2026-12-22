@@ -147,6 +147,22 @@ def test_ask_without_session_id_does_not_set_span_attribute(app, monkeypatch, de
     assert fake_span.attributes == {}
 
 
+def test_a_validation_failure_names_the_field_and_never_echoes_the_value(app):
+    secret = "x" * 4001
+    response = TestClient(app).post("/v1/ask", json={"query": secret})
+
+    assert response.status_code == 422
+    assert response.json().keys() == {"error", "field", "request_id"}
+    assert (response.json()["error"], response.json()["field"]) == ("invalid", "query")
+    assert secret not in response.text
+
+
+def test_a_nested_failure_names_the_dotted_field(app):
+    response = TestClient(app).post("/v1/ask", json={"query": "hi", "history": [{"role": "system", "content": "hi"}]})
+
+    assert response.json()["field"] == "history.0.role"
+
+
 def test_ask_rejects_oversized_history_turn(app):
     history = [{"role": "user", "content": "x" * 4001}]
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "history": history})

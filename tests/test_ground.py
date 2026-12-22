@@ -367,13 +367,6 @@ def test_malformed_json_is_422(client, fake_retrieve):
     assert error_body(response) == {"error": "invalid", "field": "body"}
 
 
-def test_other_routes_keep_the_default_422_shape(client, open_roles):
-    response = client.post("/v1/ask", json={"query": ""})
-
-    assert response.status_code == 422
-    assert "detail" in response.json()
-
-
 def test_retrieve_failure_is_503_with_a_fixed_body(client, fake_retrieve, monkeypatch, dependency_overrides):
     def boom(*args, **kwargs):
         raise RuntimeError("secret detail " + QUERY)

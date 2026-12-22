@@ -164,7 +164,8 @@ def test_auth_is_checked_before_a_malformed_json_body_is_parsed(secured, path, r
     assert post("nope").status_code == 401
     with_token = post(secured.tokens[role])
     assert with_token.status_code == 422
-    assert with_token.json()["detail"][0]["type"] == "json_invalid"
+    assert with_token.json()["error"] == "invalid"
+    assert with_token.json()["field"] == "body"
 
 
 def test_a_rotated_token_file_takes_effect_without_a_restart(secured):

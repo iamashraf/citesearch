@@ -183,5 +183,8 @@ def test_list_jobs_passes_through_a_custom_limit(client, store):
 
 @pytest.mark.parametrize("limit", [201, 0, -1])
 def test_list_jobs_rejects_a_limit_outside_1_to_200(client, store, limit):
-    assert client.get(f"/v1/jobs?limit={limit}").status_code == 422
+    response = client.get(f"/v1/jobs?limit={limit}")
+
+    assert response.status_code == 422
+    assert (response.json()["error"], response.json()["field"]) == ("invalid", "limit")
     assert store.listed == []

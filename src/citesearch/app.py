@@ -4,12 +4,13 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from citesearch.bm25_index import get_bm25_index
 from citesearch.config import Settings, get_settings
-from citesearch.errors_http import HttpError, http_error_handler
+from citesearch.errors_http import HttpError, http_error_handler, validation_error_handler
 from citesearch.index import load_index
 from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
 from citesearch.jobs import JobStoreError, close_async_cache_client
@@ -87,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for router in routers:
         app.include_router(router)
     app.add_exception_handler(HttpError, http_error_handler)
+    app.add_exception_handler(RequestValidationError, validation_error_handler)
     for exc in (PathSecurityError, UrlSecurityError, UnsupportedFileTypeError):
         app.add_exception_handler(exc, _bad_request_handler)
     app.add_exception_handler(FileNotFoundError, _not_found_handler)

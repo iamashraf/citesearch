@@ -1,4 +1,4 @@
-"""The error body for auth and grounding, plus a per-request id. The ask, ingest and jobs routes still return FastAPI's {detail}."""
+"""The one error body every route returns, plus a per-request id."""
 
 import uuid
 
@@ -38,6 +38,13 @@ class HttpError(Exception):
 
 async def http_error_handler(request: Request, error: Exception) -> JSONResponse:
     return error.response(request)
+
+
+async def validation_error_handler(request: Request, error: Exception) -> JSONResponse:
+    """Names the first failing field and nothing else: pydantic's own body echoes the submitted values."""
+    loc = error.errors()[0]["loc"]
+    field = ".".join(map(str, loc[1:])) or str(loc[0])
+    return error_response(422, "invalid", request_id(request), field)
 
 
 def request_id(request: Request) -> str:
