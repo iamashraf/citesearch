@@ -92,6 +92,7 @@ class Settings(BaseSettings):
     ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists
     ground_default_items: int = Field(default=3, ge=1)
     ground_max_items: int = Field(default=10, ge=1)
+    ground_max_concurrency: int = Field(default=4, ge=1)
 
     model_config = SettingsConfigDict(env_nested_delimiter="__", extra="ignore")
 

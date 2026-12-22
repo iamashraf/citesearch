@@ -1,12 +1,17 @@
+import asyncio
 import hashlib
 import json
+import threading
+import time
 import unicodedata
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
+from citesearch import ground
 from citesearch.api import app
 from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings
@@ -326,3 +331,112 @@ def test_response_is_plain_json(client, fake_retrieve):
     fake_retrieve.result["chunks"] = RetrievedChunks([chunk()], scores=[1.25])
 
     assert json.loads(post(client).text)["evidence"][0]["score"] == 1.25
+
+
+def test_query_over_300_chars_is_422_not_a_200_none(client, fake_retrieve):
+    assert post(client, query="q" * 300).status_code == 200
+
+    response = post(client, query="q" * 301)
+
+    assert response.status_code == 422
+    assert response.json() == {"error": "invalid", "field": "query"}
+
+
+@pytest.fixture
+def slow_retrieve(monkeypatch, use_settings):
+    """retrieve blocks until released; started fires when a call is inside it."""
+    ground._slots.cache_clear()
+    gate, started, finished = threading.Event(), threading.Event(), threading.Event()
+
+    def slow(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
+        started.set()
+        gate.wait(5)
+        finished.set()
+        return RetrievedChunks([chunk()])
+
+    monkeypatch.setattr("citesearch.ground.retrieve", slow)
+    yield gate, started, finished
+    gate.set()
+    ground._slots.cache_clear()
+
+
+@pytest.fixture
+def aclient():
+    """In-process async client: the event loop outlives a timed-out request, as it does under uvicorn."""
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+async def apost(aclient, **overrides):
+    return await aclient.post("/v1/ground", json={**BODY, **overrides})
+
+
+async def until_not_busy(aclient):
+    deadline = time.monotonic() + 5
+    while (response := await apost(aclient)).status_code == 429 and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    return response
+
+
+async def test_deadline_hit_is_none_deadline_not_unavailable(aclient, slow_retrieve):
+    started = time.monotonic()
+
+    response = await apost(aclient, deadline_ms=50)
+
+    assert time.monotonic() - started < 2
+    body = response.json()
+    assert response.status_code == 200
+    assert (body["status"], body["reason"], body["evidence"]) == ("none", "deadline", [])
+    slow_retrieve[0].set()
+
+
+async def test_a_timed_out_request_keeps_its_slot_until_the_worker_ends(aclient, slow_retrieve, use_settings):
+    gate, started, finished = slow_retrieve
+    use_settings(ground_max_concurrency=1)
+
+    assert (await apost(aclient, deadline_ms=50)).json()["reason"] == "deadline"
+    assert started.is_set() and not finished.is_set()
+    assert (await apost(aclient)).status_code == 429
+
+    gate.set()
+    assert (await until_not_busy(aclient)).status_code == 200
+
+
+async def test_over_capacity_is_429_with_retry_after_and_a_fixed_body(aclient, slow_retrieve, use_settings):
+    gate, started, _ = slow_retrieve
+    use_settings(ground_max_concurrency=1)
+    first = asyncio.ensure_future(apost(aclient, deadline_ms=5000))
+    assert await asyncio.to_thread(started.wait, 5)
+
+    response = await apost(aclient)
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "1"
+    assert response.json() == {"error": "busy"}
+    gate.set()
+    assert (await first).status_code == 200
+
+
+async def test_invalid_request_is_rejected_before_a_slot_is_taken(aclient, slow_retrieve, use_settings):
+    use_settings(ground_max_concurrency=1)
+
+    assert (await apost(aclient, query="")).status_code == 422
+    slow_retrieve[0].set()
+
+    assert (await apost(aclient)).status_code == 200
+
+
+async def test_worker_failure_after_the_deadline_does_not_leak_its_slot(aclient, monkeypatch, use_settings):
+    ground._slots.cache_clear()
+    use_settings(ground_max_concurrency=1)
+    gate = threading.Event()
+
+    def late_failure(*args, **kwargs):
+        gate.wait(5)
+        raise RuntimeError("down")
+
+    monkeypatch.setattr("citesearch.ground.retrieve", late_failure)
+
+    assert (await apost(aclient, deadline_ms=50)).json()["reason"] == "deadline"
+    gate.set()
+    assert (await until_not_busy(aclient)).status_code == 503
+    ground._slots.cache_clear()

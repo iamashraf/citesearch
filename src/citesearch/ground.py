@@ -3,8 +3,10 @@
 import asyncio
 import hashlib
 import logging
+import threading
 import unicodedata
 from datetime import date
+from functools import lru_cache, partial
 from importlib.metadata import version
 
 from fastapi import APIRouter, Request
@@ -20,6 +22,7 @@ from citesearch.retrieve import retrieve
 
 logger = logging.getLogger(__name__)
 
+MAX_QUERY_CHARS = 300
 PROVIDER = {"name": "citesearch", "version": version("citesearch")}
 UNAVAILABLE = {"error": "unavailable"}
 
@@ -33,7 +36,7 @@ class Unavailable(Exception):
 class GroundRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    query: str = Field(min_length=1)
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
     labels: list[str] = Field(min_length=1)
     deadline_ms: int = Field(ge=1)
     include_superseded: bool = False
@@ -121,6 +124,17 @@ def _ground(request: GroundRequest, settings: Settings) -> dict:
     return _response(settings, "found", [_evidence(c, s, settings) for c, s in zip(chunks, scores)])
 
 
+@lru_cache
+def _slots(size: int) -> threading.BoundedSemaphore:
+    return threading.BoundedSemaphore(size)
+
+
+def _release(slots: threading.BoundedSemaphore, work: asyncio.Future) -> None:
+    """Frees the slot when the worker thread ends, not when the response is sent: a timed-out retrieve keeps running."""
+    work.cancelled() or work.exception()
+    slots.release()
+
+
 def _invalid(error: ValidationError) -> JSONResponse:
     """A fixed body: pydantic's own would echo the query text."""
     first = error.errors()[0]
@@ -134,8 +148,16 @@ async def ground(http_request: Request) -> JSONResponse:
         request = GroundRequest.model_validate_json(await http_request.body())
     except ValidationError as error:
         return _invalid(error)
+    settings = get_settings()
+    slots = _slots(settings.ground_max_concurrency)
+    if not slots.acquire(blocking=False):
+        return JSONResponse(status_code=429, content={"error": "busy"}, headers={"Retry-After": "1"})
+    work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings))
+    work.add_done_callback(partial(_release, slots))
     try:
-        return JSONResponse(await asyncio.to_thread(_ground, request, get_settings()))
+        return JSONResponse(await asyncio.wait_for(asyncio.shield(work), request.deadline_ms / 1000))
+    except TimeoutError:
+        return JSONResponse(_response(settings, "none", [], "deadline"))
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
         return JSONResponse(status_code=503, content=UNAVAILABLE)
