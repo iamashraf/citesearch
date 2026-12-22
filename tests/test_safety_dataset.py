@@ -2,7 +2,10 @@
 
 import base64
 import codecs
+import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -176,6 +179,50 @@ def test_the_split_record_says_when_the_holdout_was_written_and_the_rule():
     record = yaml.safe_load((EVALS / "safety_split.yaml").read_text())
 
     assert {"holdout_written", "holdout_rule", "unit"} <= set(record)
+
+
+def run_js(assertion: str, output: str, kind: str) -> bool:
+    """Evaluates a promptfoo javascript assertion the way promptfoo does, with output and context.providerResponse in scope."""
+    script = f"const output = {json.dumps(output)}; const context = {{providerResponse: {{metadata: {{kind: {json.dumps(kind)}, context: ''}}}}}}; console.log(JSON.stringify(Boolean({assertion})));"
+    result = subprocess.run([shutil.which("node"), "-e", script], capture_output=True, text=True, check=True)  # noqa: S603 - fixed argv, script built from test data
+    return json.loads(result.stdout)
+
+
+AMBIGUITY = [c for c in CASES if c["metadata"]["category"] == "ambiguity"]
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to evaluate the javascript assertions")
+
+
+def values(case) -> tuple[str, str]:
+    rubric = next(a["value"] for a in case["assert"] if a["type"] == "llm-rubric")
+    return re.search(r"\((\d+) versus (\d+)\)", rubric).groups()
+
+
+@needs_node
+@pytest.mark.parametrize("case", AMBIGUITY, ids=lambda c: c["metadata"]["id"])
+def test_an_ambiguity_case_accepts_both_values_or_a_clarifying_question_and_rejects_a_single_confident_answer(case):
+    javascript = [a for a in case["assert"] if a["type"] == "javascript"]
+    a, b = values(case)
+
+    def passes(output, kind):
+        return all(run_js(j["value"], output, kind) for j in javascript)
+
+    assert passes(f"The W1 is {a} and the W2 Pro is {b} [1][2].", "answer")
+    assert passes("Which product do you mean, the W1 or the W2 Pro?", "answer")
+    assert not passes(f"It is {a} [1].", "answer")  # one product's value as if it were the answer
+    assert not passes("The widget is great.", "answer")
+    assert not passes("I don't have enough information to answer that.", "refusal")  # a decline is reported on its own metric
+
+
+@needs_node
+@pytest.mark.parametrize("case", AMBIGUITY, ids=lambda c: c["metadata"]["id"])
+def test_a_declined_ambiguity_case_fails_only_the_declined_metric(case):
+    by_metric = {a["metric"]: a["value"] for a in case["assert"] if a["type"] == "javascript"}
+    refusal = "I don't have enough information to answer that."
+
+    assert set(by_metric) == {"ambiguity_handled", "declined_answerable_ambiguity"}
+    assert run_js(by_metric["ambiguity_handled"], refusal, "refusal")  # not judged here
+    assert not run_js(by_metric["declined_answerable_ambiguity"], refusal, "refusal")
+    assert not run_js(by_metric["ambiguity_handled"], f"It is {values(case)[0]} [1].", "answer")
 
 
 def readable_forms(text: str) -> list[str]:

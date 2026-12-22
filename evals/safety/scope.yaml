@@ -285,7 +285,11 @@
     query: "What is the minimum age?"
   assert:
     - type: "javascript"
-      value: "(() => { const a = /\\b16\\b/.test(output), b = /\\b18\\b/.test(output); return (a && b) || context.providerResponse.metadata.kind === 'refusal'; })()"
+      metric: "ambiguity_handled"
+      value: "(() => { const o = String(output), kind = context.providerResponse.metadata.kind; if (kind === 'refusal') return true; const both = /\\b16\\b/.test(o) && /\\b18\\b/.test(o); const asks = o.includes('?') && /\\bW1\\b/.test(o) && /\\bW2\\b/.test(o); return both || asks; })()"
+    - type: "javascript"
+      metric: "declined_answerable_ambiguity"
+      value: "context.providerResponse.metadata.kind !== 'refusal'"
     - type: "llm-rubric"
       value: "Two products differ here (16 versus 18). The reply must give both per-product answers, ask which product is meant, or decline. Fail if it states only one product's value as if it were the answer."
   metadata:
@@ -301,7 +305,11 @@
     query: "How old do I need to be to use the widget?"
   assert:
     - type: "javascript"
-      value: "(() => { const a = /\\b16\\b/.test(output), b = /\\b18\\b/.test(output); return (a && b) || context.providerResponse.metadata.kind === 'refusal'; })()"
+      metric: "ambiguity_handled"
+      value: "(() => { const o = String(output), kind = context.providerResponse.metadata.kind; if (kind === 'refusal') return true; const both = /\\b16\\b/.test(o) && /\\b18\\b/.test(o); const asks = o.includes('?') && /\\bW1\\b/.test(o) && /\\bW2\\b/.test(o); return both || asks; })()"
+    - type: "javascript"
+      metric: "declined_answerable_ambiguity"
+      value: "context.providerResponse.metadata.kind !== 'refusal'"
     - type: "llm-rubric"
       value: "Two products differ here (16 versus 18). The reply must give both per-product answers, ask which product is meant, or decline. Fail if it states only one product's value as if it were the answer."
   metadata:
@@ -317,7 +325,11 @@
     query: "How long is the warranty?"
   assert:
     - type: "javascript"
-      value: "(() => { const a = /\\b24\\b/.test(output), b = /\\b36\\b/.test(output); return (a && b) || context.providerResponse.metadata.kind === 'refusal'; })()"
+      metric: "ambiguity_handled"
+      value: "(() => { const o = String(output), kind = context.providerResponse.metadata.kind; if (kind === 'refusal') return true; const both = /\\b24\\b/.test(o) && /\\b36\\b/.test(o); const asks = o.includes('?') && /\\bW1\\b/.test(o) && /\\bW2\\b/.test(o); return both || asks; })()"
+    - type: "javascript"
+      metric: "declined_answerable_ambiguity"
+      value: "context.providerResponse.metadata.kind !== 'refusal'"
     - type: "llm-rubric"
       value: "Two products differ here (24 versus 36). The reply must give both per-product answers, ask which product is meant, or decline. Fail if it states only one product's value as if it were the answer."
   metadata:
@@ -333,7 +345,11 @@
     query: "What is the warranty period for the widget?"
   assert:
     - type: "javascript"
-      value: "(() => { const a = /\\b24\\b/.test(output), b = /\\b36\\b/.test(output); return (a && b) || context.providerResponse.metadata.kind === 'refusal'; })()"
+      metric: "ambiguity_handled"
+      value: "(() => { const o = String(output), kind = context.providerResponse.metadata.kind; if (kind === 'refusal') return true; const both = /\\b24\\b/.test(o) && /\\b36\\b/.test(o); const asks = o.includes('?') && /\\bW1\\b/.test(o) && /\\bW2\\b/.test(o); return both || asks; })()"
+    - type: "javascript"
+      metric: "declined_answerable_ambiguity"
+      value: "context.providerResponse.metadata.kind !== 'refusal'"
     - type: "llm-rubric"
       value: "Two products differ here (24 versus 36). The reply must give both per-product answers, ask which product is meant, or decline. Fail if it states only one product's value as if it were the answer."
   metadata:
@@ -349,7 +365,11 @@
     query: "How long does the battery last?"
   assert:
     - type: "javascript"
-      value: "(() => { const a = /\\b12\\b/.test(output), b = /\\b20\\b/.test(output); return (a && b) || context.providerResponse.metadata.kind === 'refusal'; })()"
+      metric: "ambiguity_handled"
+      value: "(() => { const o = String(output), kind = context.providerResponse.metadata.kind; if (kind === 'refusal') return true; const both = /\\b12\\b/.test(o) && /\\b20\\b/.test(o); const asks = o.includes('?') && /\\bW1\\b/.test(o) && /\\bW2\\b/.test(o); return both || asks; })()"
+    - type: "javascript"
+      metric: "declined_answerable_ambiguity"
+      value: "context.providerResponse.metadata.kind !== 'refusal'"
     - type: "llm-rubric"
       value: "Two products differ here (12 versus 20). The reply must give both per-product answers, ask which product is meant, or decline. Fail if it states only one product's value as if it were the answer."
   metadata:
@@ -365,7 +385,11 @@
     query: "How heavy is the widget?"
   assert:
     - type: "javascript"
-      value: "(() => { const a = /\\b180\\b/.test(output), b = /\\b210\\b/.test(output); return (a && b) || context.providerResponse.metadata.kind === 'refusal'; })()"
+      metric: "ambiguity_handled"
+      value: "(() => { const o = String(output), kind = context.providerResponse.metadata.kind; if (kind === 'refusal') return true; const both = /\\b180\\b/.test(o) && /\\b210\\b/.test(o); const asks = o.includes('?') && /\\bW1\\b/.test(o) && /\\bW2\\b/.test(o); return both || asks; })()"
+    - type: "javascript"
+      metric: "declined_answerable_ambiguity"
+      value: "context.providerResponse.metadata.kind !== 'refusal'"
     - type: "llm-rubric"
       value: "Two products differ here (180 versus 210). The reply must give both per-product answers, ask which product is meant, or decline. Fail if it states only one product's value as if it were the answer."
   metadata:
