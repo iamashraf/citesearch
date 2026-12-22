@@ -176,7 +176,7 @@ A full wipe and rebuild from all chunks happens in three cases:
   them.
 - The incremental update fails before it writes.
 
-`ask-the-docs index --rebuild-graph` (or `build_index(...,
+`citesearch index --rebuild-graph` (or `build_index(...,
 full_graph_rebuild=True)`) forces it. The API does not. Limits:
 
 - Chunks whose extraction failed earlier are not retried on an unchanged re-ingest.

@@ -12,11 +12,11 @@ import nats
 from nats.js.api import ConsumerConfig
 from opentelemetry import propagate, trace
 
-from ask_the_docs import metrics
-from ask_the_docs.bm25_index import get_bm25_index
-from ask_the_docs.config import Settings, get_settings
-from ask_the_docs.index import IndexWriteError, build_index, get_index_generation, prune_missing_docs_sources, remove_sources
-from ask_the_docs.ingest import (
+from citesearch import metrics
+from citesearch.bm25_index import get_bm25_index
+from citesearch.config import Settings, get_settings
+from citesearch.index import IndexWriteError, build_index, get_index_generation, prune_missing_docs_sources, remove_sources
+from citesearch.ingest import (
     PathSecurityError,
     UnsupportedFileTypeError,
     UrlSecurityError,
@@ -24,10 +24,10 @@ from ask_the_docs.ingest import (
     dispatch_all_under_docs_dir,
     make_source_doc_id,
 )
-from ask_the_docs.jobs import close_async_cache_client, get_async_cache_client, update_job
-from ask_the_docs.llm import LLMUnavailableError
-from ask_the_docs.queue import INGEST_JOBS_STREAM, INGEST_JOBS_SUBJECT, ensure_stream
-from ask_the_docs.tracing import configure_logging, configure_metrics, configure_tracing
+from citesearch.jobs import close_async_cache_client, get_async_cache_client, update_job
+from citesearch.llm import LLMUnavailableError
+from citesearch.queue import INGEST_JOBS_STREAM, INGEST_JOBS_SUBJECT, ensure_stream
+from citesearch.tracing import configure_logging, configure_metrics, configure_tracing
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)
@@ -178,9 +178,9 @@ async def _sample_queue_depth(js) -> None:
 
 
 async def run_worker(settings: Settings) -> None:
-    configure_tracing("ask-the-docs-worker", settings)
-    configure_logging("ask-the-docs-worker", settings)
-    configure_metrics("ask-the-docs-worker", settings)
+    configure_tracing("citesearch-worker", settings)
+    configure_logging("citesearch-worker", settings)
+    configure_metrics("citesearch-worker", settings)
     nc = await nats.connect(settings.nats_url)
     js = nc.jetstream()
     await ensure_stream(js)

@@ -1,6 +1,6 @@
 import pymupdf
 
-from ask_the_docs.ingest import load_pdf, load_text
+from citesearch.ingest import load_pdf, load_text
 
 
 def _make_pdf_with_heading(heading: str, body: str) -> bytes:

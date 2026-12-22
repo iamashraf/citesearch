@@ -10,10 +10,10 @@ from typing import Literal
 
 import yaml
 
-from ask_the_docs.answer import answer
-from ask_the_docs.config import Settings
-from ask_the_docs.llm import LLMClient, get_llm_client
-from ask_the_docs.router import Turn
+from citesearch.answer import answer
+from citesearch.config import Settings
+from citesearch.llm import LLMClient, get_llm_client
+from citesearch.router import Turn
 
 JUDGE_SYSTEM_PROMPT = """You are evaluating a RAG system's answer.
 

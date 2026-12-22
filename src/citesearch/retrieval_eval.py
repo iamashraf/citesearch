@@ -5,8 +5,8 @@ from pathlib import Path
 
 import yaml
 
-from ask_the_docs.config import Settings
-from ask_the_docs.retrieve import retrieve
+from citesearch.config import Settings
+from citesearch.retrieve import retrieve
 
 
 @dataclass

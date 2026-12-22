@@ -3,8 +3,8 @@ from opentelemetry import metrics as metrics_api
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
-from ask_the_docs import metrics
-from ask_the_docs.llm import GenerationResult
+from citesearch import metrics
+from citesearch.llm import GenerationResult
 
 reader = InMemoryMetricReader()
 # set_meter_provider only takes effect once per process; later calls elsewhere

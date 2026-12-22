@@ -5,9 +5,9 @@ from unittest.mock import Mock
 import pytest
 from pydantic import ValidationError
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.llm import GenerationResult, StructuredJSONResult, StructuredOutputError
-from ask_the_docs.router import (
+from citesearch.config import ProviderConfig, Settings
+from citesearch.llm import GenerationResult, StructuredJSONResult, StructuredOutputError
+from citesearch.router import (
     ANALYZE_SCHEMA,
     ANALYZE_SYSTEM_PROMPT,
     GOODBYE_REPLY,
@@ -117,7 +117,7 @@ def test_match_collection_question_rejects(query):
 
 def test_route_collection_question_skips_llm(monkeypatch):
     mock_get_client = Mock()
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", mock_get_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", mock_get_client)
 
     result = route("how many papers are indexed?", None, make_settings())
 
@@ -310,7 +310,7 @@ def test_analyze_ollama_uses_structured_output(monkeypatch):
     fake_client = FakeStructuredClient(
         data={"intent": "doc", "standalone_query": "LoRA low-rank adaptation", "reply": ""}
     )
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = analyze("what is LoRA?", [], make_settings())
 
@@ -322,7 +322,7 @@ def test_analyze_ollama_uses_structured_output(monkeypatch):
 def test_analyze_hosted_provider_parses_fenced_json(monkeypatch):
     text = '```json\n{"intent": "doc", "standalone_query": "LoRA low-rank adaptation", "reply": ""}\n```'
     fake_client = FakeTextClient(text)
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = analyze("what is LoRA?", [], make_settings(provider="anthropic", model="claude-sonnet-5-5"))
 
@@ -339,7 +339,7 @@ def test_analyze_parses_distinct_search_query(monkeypatch):
             "reply": "",
         }
     )
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = analyze("what is LoRA?", [], make_settings())
 
@@ -353,7 +353,7 @@ def test_analyze_hosted_provider_parses_distinct_search_query(monkeypatch):
         '"search_query": "LoRA low-rank adaptation fine-tuning PEFT", "reply": ""}\n```'
     )
     fake_client = FakeTextClient(text)
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = analyze("what is LoRA?", [], make_settings(provider="anthropic", model="claude-sonnet-5-5"))
 
@@ -362,7 +362,7 @@ def test_analyze_hosted_provider_parses_distinct_search_query(monkeypatch):
 
 def test_analyze_normalizes_intent_casing(monkeypatch):
     fake_client = FakeStructuredClient(data={"intent": " DOC ", "standalone_query": "q", "reply": ""})
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = analyze("q", [], make_settings())
 
@@ -371,7 +371,7 @@ def test_analyze_normalizes_intent_casing(monkeypatch):
 
 def test_route_rules_hit_skips_llm(monkeypatch):
     mock_get_client = Mock()
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", mock_get_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", mock_get_client)
 
     result = route("hi", None, make_settings())
 
@@ -381,7 +381,7 @@ def test_route_rules_hit_skips_llm(monkeypatch):
 
 def test_route_disabled_skips_llm(monkeypatch):
     mock_get_client = Mock()
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", mock_get_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", mock_get_client)
 
     result = route("what is LoRA?", None, make_settings(query_rewrite_enabled=False))
 
@@ -400,9 +400,9 @@ def test_route_disabled_skips_llm(monkeypatch):
 )
 def test_route_falls_back_to_doc(monkeypatch, caplog, data, error):
     fake_client = FakeStructuredClient(data=data, error=error)
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
-    with caplog.at_level(logging.WARNING, logger="ask_the_docs.router"):
+    with caplog.at_level(logging.WARNING, logger="citesearch.router"):
         result = route("what is LoRA?", None, make_settings())
 
     assert result == Route("doc", "what is LoRA?", "", "fallback")
@@ -412,7 +412,7 @@ def test_route_falls_back_to_doc(monkeypatch, caplog, data, error):
 @pytest.mark.parametrize("llm_reply", ["", "The ocean hums a silver tune..."])
 def test_route_llm_chitchat_always_uses_canned_reply(monkeypatch, llm_reply):
     fake_client = FakeStructuredClient(data={"intent": "chitchat", "standalone_query": "", "reply": llm_reply})
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = route("how are you?", None, make_settings())
 
@@ -421,7 +421,7 @@ def test_route_llm_chitchat_always_uses_canned_reply(monkeypatch, llm_reply):
 
 def test_analyze_parses_off_topic_intent(monkeypatch):
     fake_client = FakeStructuredClient(data={"intent": "off_topic", "standalone_query": "", "search_query": ""})
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = analyze("write me a poem about the ocean", [], make_settings())
 
@@ -437,7 +437,7 @@ def test_analyze_schema_offers_off_topic_and_no_free_text_reply():
 
 def test_route_doc_with_empty_standalone_query_uses_raw_query(monkeypatch):
     fake_client = FakeStructuredClient(data={"intent": "doc", "standalone_query": "", "reply": ""})
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
 
     result = route("explain that more simply", None, make_settings())
 
@@ -446,7 +446,7 @@ def test_route_doc_with_empty_standalone_query_uses_raw_query(monkeypatch):
 
 def test_route_trims_history_before_analyze(monkeypatch):
     fake_client = FakeStructuredClient(data={"intent": "doc", "standalone_query": "q", "reply": ""})
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
     history = _make_turns(8)
 
     route("explain that more simply", history, make_settings(history_max_turns=6))
@@ -461,7 +461,7 @@ def test_route_records_gen_ai_metrics_on_hosted_provider_malformed_json(monkeypa
     """Even when the hosted provider's text isn't parseable JSON, the LLM call still happened and consumed
     tokens -- analyze must record gen_ai.* telemetry before attempting json.loads, not lose it to the parse error."""
     fake_client = FakeTextClient("this is not json")
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
     settings = make_settings(provider="anthropic", model="claude-sonnet-5-5")
     attrs = {
         "gen_ai.operation.name": "chat",
@@ -483,7 +483,7 @@ def test_analyze_records_route_latency_metric(monkeypatch):
     next to retrieve_latency/rerank_latency/generate_latency in Grafana."""
     text = '{"intent": "doc", "standalone_query": "LoRA low-rank adaptation", "reply": ""}'
     fake_client = FakeTextClient(text)
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: fake_client)
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: fake_client)
     settings = make_settings(provider="anthropic", model="claude-sonnet-5-5")
 
     before = _histogram_count("route_latency")
@@ -505,7 +505,7 @@ def test_route_increments_route_counter(monkeypatch):
 def test_cache_route_records_cache_read_tokens(monkeypatch):
     model = "cache-route"
     result = GenerationResult(text="answer [1]", input_tokens=5, output_tokens=7, cache_read_input_tokens=40)
-    monkeypatch.setattr("ask_the_docs.router.get_llm_client", lambda _: Mock(generate_with_usage=Mock(return_value=result)))
+    monkeypatch.setattr("citesearch.router.get_llm_client", lambda _: Mock(generate_with_usage=Mock(return_value=result)))
 
     route("what is LoRA?", None, make_settings(provider="anthropic", model=model))
 

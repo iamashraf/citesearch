@@ -1,4 +1,4 @@
-name: ask-the-docs
+name: citesearch
 
 services:
   # Off by default: the local Ollama Mac app on the host (11434) is used instead.
@@ -79,7 +79,7 @@ services:
       retries: 30
 
   app:
-    image: localhost/ask-the-docs-app
+    image: localhost/citesearch-app
     build: .
     command: ["serve"]
     depends_on:
@@ -119,7 +119,7 @@ services:
       - llm-observability
 
   worker:
-    image: localhost/ask-the-docs-app
+    image: localhost/citesearch-app
     build: .
     command: ["worker"]
     depends_on:
@@ -147,7 +147,7 @@ services:
       - llm-observability
 
   web:
-    image: localhost/ask-the-docs-web
+    image: localhost/citesearch-web
     build: ./web
     environment:
       - BACKEND_URL=http://app:8000

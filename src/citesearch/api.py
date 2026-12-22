@@ -20,18 +20,18 @@ from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel, Field
 
-from ask_the_docs.answer import answer
-from ask_the_docs.bm25_index import get_bm25_index
-from ask_the_docs.config import get_settings
-from ask_the_docs.evaluate import run_evaluation, summarize
-from ask_the_docs.index import get_chunk_count, load_index
-from ask_the_docs.ingest import (
+from citesearch.answer import answer
+from citesearch.bm25_index import get_bm25_index
+from citesearch.config import get_settings
+from citesearch.evaluate import run_evaluation, summarize
+from citesearch.index import get_chunk_count, load_index
+from citesearch.ingest import (
     PathSecurityError,
     UnsupportedFileTypeError,
     UrlSecurityError,
     validate_source,
 )
-from ask_the_docs.jobs import (
+from citesearch.jobs import (
     JobStoreError,
     close_async_cache_client,
     create_job,
@@ -40,12 +40,12 @@ from ask_the_docs.jobs import (
     list_jobs,
     update_job,
 )
-from ask_the_docs.llm import LLMUnavailableError
-from ask_the_docs.queue import QueuePublishError, close_publisher, publish_ingest_job
-from ask_the_docs.reranker import DEFAULT_RERANKER_MODEL, get_reranker
-from ask_the_docs.router import Turn
-from ask_the_docs.seed import seed_if_needed
-from ask_the_docs.tracing import configure_logging, configure_metrics, configure_tracing
+from citesearch.llm import LLMUnavailableError
+from citesearch.queue import QueuePublishError, close_publisher, publish_ingest_job
+from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
+from citesearch.router import Turn
+from citesearch.seed import seed_if_needed
+from citesearch.tracing import configure_logging, configure_metrics, configure_tracing
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ READY_OLLAMA_TIMEOUT_SECONDS = 5
 # uvicorn only configures its own loggers (uvicorn, uvicorn.access), never
 # arbitrary app loggers -- without this, seed.py's INFO-level progress logs
 # are silently dropped by the default root logger (WARNING threshold).
-_package_logger = logging.getLogger("ask_the_docs")
+_package_logger = logging.getLogger("citesearch")
 if not _package_logger.handlers:
     _handler = logging.StreamHandler()
     _handler.setFormatter(logging.Formatter("%(name)s: %(message)s"))
@@ -64,9 +64,9 @@ _package_logger.setLevel(logging.INFO)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    configure_tracing("ask-the-docs-app", get_settings())
-    configure_logging("ask-the-docs-app", get_settings())
-    configure_metrics("ask-the-docs-app", get_settings())
+    configure_tracing("citesearch-app", get_settings())
+    configure_logging("citesearch-app", get_settings())
+    configure_metrics("citesearch-app", get_settings())
     settings = get_settings()
     seed_if_needed(settings)
     if settings.rerank_enabled:
@@ -90,7 +90,7 @@ async def lifespan(app: FastAPI):
 
 GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
 
-app = FastAPI(title="ask-the-docs", lifespan=lifespan)
+app = FastAPI(title="citesearch", lifespan=lifespan)
 
 FastAPIInstrumentor.instrument_app(app)
 

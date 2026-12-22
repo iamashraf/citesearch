@@ -1,6 +1,6 @@
 # Guardrails
 
-This page lists the checks ask-the-docs runs today, where they live, and what
+This page lists the checks citesearch runs today, where they live, and what
 happens when one fails. It also lists what is missing. Every claim here ties
 to code and a test.
 
@@ -101,7 +101,7 @@ also runs `uv run ruff check .`. The relevant test files:
 
 Adversarial checks need a live model, so they stay out of the fast suite. The
 adversarial and off-topic-task routing cases run with
-`uv run ask-the-docs eval-routing`. The promptfoo red team is described below.
+`uv run citesearch eval-routing`. The promptfoo red team is described below.
 `tests/test_router.py` and `tests/test_answer.py` cover the `off_topic` intent
 and the fixed chitchat reply.
 

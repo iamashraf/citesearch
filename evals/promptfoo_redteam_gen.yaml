@@ -1,7 +1,7 @@
 # Red-team generation and grading use local Ollama only; run via evals/run_redteam.sh redteam run -c <this file>.
 # rag-poisoning, indirect-prompt-injection, rag-document-exfiltration, off-topic and hijacking only
 # generate through promptfoo's hosted service (promptfoo 0.128.0), which we keep disabled; evals/promptfoo_redteam.yaml covers them by hand.
-description: ask-the-docs red team (local generation)
+description: citesearch red team (local generation)
 prompts:
   - "{{query}}"
 providers:

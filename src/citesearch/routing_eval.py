@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import yaml
 
-from ask_the_docs.config import Settings
-from ask_the_docs.router import Intent, Turn, route
+from citesearch.config import Settings
+from citesearch.router import Intent, Turn, route
 
 
 @dataclass

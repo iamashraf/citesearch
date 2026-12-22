@@ -11,23 +11,23 @@ from typing import Literal
 from langchain_core.documents import Document
 from opentelemetry import trace
 
-from ask_the_docs import metrics
-from ask_the_docs.cache import cache_get, cache_set, get_cache_client, make_cache_key
-from ask_the_docs.config import (
+from citesearch import metrics
+from citesearch.cache import cache_get, cache_set, get_cache_client, make_cache_key
+from citesearch.config import (
     INPUT_RAIL_BLOCKED_MESSAGE,
     INPUT_RAIL_UNAVAILABLE_MESSAGE,
     OFF_TOPIC_MESSAGE,
     REFUSAL_MESSAGE,
     Settings,
 )
-from ask_the_docs.index import get_index_generation, list_sources
-from ask_the_docs.input_rail import input_rail_blocks
-from ask_the_docs.llm import (
+from citesearch.index import get_index_generation, list_sources
+from citesearch.input_rail import input_rail_blocks
+from citesearch.llm import (
     StructuredOutputError,
     get_llm_client,
 )
-from ask_the_docs.retrieve import retrieve
-from ask_the_docs.router import ANALYZE_SYSTEM_PROMPT, Turn, build_meta_reply, route, trim_history
+from citesearch.retrieve import retrieve
+from citesearch.router import ANALYZE_SYSTEM_PROMPT, Turn, build_meta_reply, route, trim_history
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)

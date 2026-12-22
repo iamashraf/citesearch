@@ -1,6 +1,6 @@
-from ask_the_docs.answer import answer
-from ask_the_docs.config import get_settings
-from ask_the_docs.router import Turn
+from citesearch.answer import answer
+from citesearch.config import get_settings
+from citesearch.router import Turn
 
 
 def call_api(prompt, options, context):

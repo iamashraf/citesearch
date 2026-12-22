@@ -1,6 +1,6 @@
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.entity_resolution import resolve_entities
-from ask_the_docs.graph_extract import Triplet
+from citesearch.config import ProviderConfig, Settings
+from citesearch.entity_resolution import resolve_entities
+from citesearch.graph_extract import Triplet
 
 
 def make_settings(threshold: float = 0.85) -> Settings:
@@ -26,7 +26,7 @@ class FakeEmbeddings:
 
 
 def test_resolve_entities_merges_near_duplicate_names(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.entity_resolution.get_embeddings", lambda s: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.entity_resolution.get_embeddings", lambda s: FakeEmbeddings())
     settings = make_settings()
     triplets = [
         Triplet(subject="Transformer", relation="uses", obj="attention"),
@@ -54,7 +54,7 @@ def test_resolve_entities_does_not_chain_merges_through_a_bridge_entity(monkeypa
     # A~B and B~C clear the threshold (cos ~= 0.707) but A!~C (cos = 0): C must not
     # join A's cluster through B; each entity is compared to a cluster's first-seen member only.
     vectors = {"A": [1.0, 0.0], "B": [1.0, 1.0], "C": [0.0, 1.0], "other": [-1.0, -1.0]}
-    monkeypatch.setattr("ask_the_docs.entity_resolution.get_embeddings", lambda s: _VectorEmbeddings(vectors))
+    monkeypatch.setattr("citesearch.entity_resolution.get_embeddings", lambda s: _VectorEmbeddings(vectors))
     triplets = [
         Triplet(subject="A", relation="r1", obj="other"),
         Triplet(subject="B", relation="r2", obj="other"),
@@ -68,7 +68,7 @@ def test_resolve_entities_does_not_chain_merges_through_a_bridge_entity(monkeypa
 
 def test_resolve_entities_treats_a_zero_vector_as_dissimilar_instead_of_raising(monkeypatch):
     vectors = {"A": [1.0, 0.0], "zero": [0.0, 0.0], "B": [0.0, 1.0]}
-    monkeypatch.setattr("ask_the_docs.entity_resolution.get_embeddings", lambda s: _VectorEmbeddings(vectors))
+    monkeypatch.setattr("citesearch.entity_resolution.get_embeddings", lambda s: _VectorEmbeddings(vectors))
     triplets = [Triplet(subject="A", relation="r", obj="zero"), Triplet(subject="B", relation="r", obj="zero")]
 
     result = resolve_entities(triplets, make_settings())
@@ -77,7 +77,7 @@ def test_resolve_entities_treats_a_zero_vector_as_dissimilar_instead_of_raising(
 
 
 def test_resolve_entities_merges_a_new_name_onto_a_near_existing_name(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.entity_resolution.get_embeddings", lambda s: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.entity_resolution.get_embeddings", lambda s: FakeEmbeddings())
     triplets = [Triplet("the transformer architecture", "uses", "attention")]
 
     result = resolve_entities(triplets, make_settings(), existing_names=["Transformer"])
@@ -86,7 +86,7 @@ def test_resolve_entities_merges_a_new_name_onto_a_near_existing_name(monkeypatc
 
 
 def test_resolve_entities_existing_names_win_over_earlier_new_names(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.entity_resolution.get_embeddings", lambda s: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.entity_resolution.get_embeddings", lambda s: FakeEmbeddings())
     triplets = [Triplet("the transformer architecture", "uses", "attention")]
 
     result = resolve_entities(triplets, make_settings(), existing_names=["attention", "Transformer"])
@@ -102,7 +102,7 @@ def test_resolve_entities_embeds_existing_names_without_duplicates(monkeypatch):
             seen.extend(texts)
             return super().embed_documents(texts)
 
-    monkeypatch.setattr("ask_the_docs.entity_resolution.get_embeddings", lambda s: Recording())
+    monkeypatch.setattr("citesearch.entity_resolution.get_embeddings", lambda s: Recording())
 
     resolve_entities([Triplet("Transformer", "uses", "attention")], make_settings(), existing_names=["Transformer"])
 

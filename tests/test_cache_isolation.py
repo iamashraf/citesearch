@@ -1,4 +1,4 @@
-from ask_the_docs import bm25_index, index
+from citesearch import bm25_index, index
 
 
 def test_a_populates_process_local_caches():

@@ -1,4 +1,4 @@
-# CLAUDE.md (ask-the-docs)
+# CLAUDE.md (citesearch)
 
 ## Project
 

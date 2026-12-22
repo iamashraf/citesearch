@@ -10,9 +10,9 @@ from typing import Literal
 from opentelemetry import trace
 from pydantic import BaseModel, Field
 
-from ask_the_docs import metrics
-from ask_the_docs.config import Settings
-from ask_the_docs.llm import get_llm_client, strip_code_fence
+from citesearch import metrics
+from citesearch.config import Settings
+from citesearch.llm import get_llm_client, strip_code_fence
 
 Intent = Literal["doc", "chitchat", "meta", "off_topic"]
 RouteSource = Literal["rules", "llm", "fallback", "disabled"]

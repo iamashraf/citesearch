@@ -10,10 +10,10 @@ from pathlib import Path
 
 from watchfiles import Change, awatch
 
-from ask_the_docs.config import Settings
-from ask_the_docs.ingest import ALLOWED_EXTENSIONS
-from ask_the_docs.jobs import create_job, get_async_cache_client, update_job
-from ask_the_docs.queue import QueuePublishError, publish_ingest_job
+from citesearch.config import Settings
+from citesearch.ingest import ALLOWED_EXTENSIONS
+from citesearch.jobs import create_job, get_async_cache_client, update_job
+from citesearch.queue import QueuePublishError, publish_ingest_job
 
 logger = logging.getLogger(__name__)
 

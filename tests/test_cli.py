@@ -1,12 +1,12 @@
 import pytest
 from pydantic import ValidationError
 
-from ask_the_docs.answer import AnswerResult
-from ask_the_docs.cli import build_parser
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.evaluate import EvalResult, JudgeScore
-from ask_the_docs.retrieval_eval import RetrievalCase, RetrievalResult
-from ask_the_docs.routing_eval import RoutingCase, RoutingResult
+from citesearch.answer import AnswerResult
+from citesearch.cli import build_parser
+from citesearch.config import ProviderConfig, Settings
+from citesearch.evaluate import EvalResult, JudgeScore
+from citesearch.retrieval_eval import RetrievalCase, RetrievalResult
+from citesearch.routing_eval import RoutingCase, RoutingResult
 
 
 def make_settings(**overrides) -> Settings:
@@ -20,10 +20,10 @@ def make_settings(**overrides) -> Settings:
 
 def test_ingest_dispatches_each_source_and_builds_index(monkeypatch):
     docs_by_source = {"a.pdf": ["doc-a"], "b.pdf": ["doc-b"]}
-    monkeypatch.setattr("ask_the_docs.cli.dispatch", lambda source: docs_by_source[source])
+    monkeypatch.setattr("citesearch.cli.dispatch", lambda source: docs_by_source[source])
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.cli.build_index", lambda docs, settings: captured.setdefault("docs", docs)
+        "citesearch.cli.build_index", lambda docs, settings: captured.setdefault("docs", docs)
     )
 
     parser = build_parser()
@@ -36,14 +36,14 @@ def test_ingest_dispatches_each_source_and_builds_index(monkeypatch):
 def test_index_discovers_docs_dir_and_builds_index(tmp_path, monkeypatch):
     settings = make_settings(docs_dir=tmp_path)
     monkeypatch.setattr(
-        "ask_the_docs.cli.dispatch_all_under_docs_dir",
+        "citesearch.cli.dispatch_all_under_docs_dir",
         lambda s: (["doc-for-a.pdf", "doc-for-b.pdf"], 2),
     )
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.cli.build_index", lambda docs, settings, **kw: captured.setdefault("docs", docs)
+        "citesearch.cli.build_index", lambda docs, settings, **kw: captured.setdefault("docs", docs)
     )
-    monkeypatch.setattr("ask_the_docs.cli.prune_missing_docs_sources", lambda s: captured.setdefault("pruned", s))
+    monkeypatch.setattr("citesearch.cli.prune_missing_docs_sources", lambda s: captured.setdefault("pruned", s))
 
     parser = build_parser()
     args = parser.parse_args(["index"])
@@ -55,9 +55,9 @@ def test_index_discovers_docs_dir_and_builds_index(tmp_path, monkeypatch):
 
 def test_index_prunes_vanished_files_even_when_docs_dir_is_empty(tmp_path, monkeypatch):
     settings = make_settings(docs_dir=tmp_path)
-    monkeypatch.setattr("ask_the_docs.cli.dispatch_all_under_docs_dir", lambda s: ([], 0))
+    monkeypatch.setattr("citesearch.cli.dispatch_all_under_docs_dir", lambda s: ([], 0))
     pruned = []
-    monkeypatch.setattr("ask_the_docs.cli.prune_missing_docs_sources", lambda s: pruned.append(s))
+    monkeypatch.setattr("citesearch.cli.prune_missing_docs_sources", lambda s: pruned.append(s))
 
     parser = build_parser()
     args = parser.parse_args(["index"])
@@ -68,7 +68,7 @@ def test_index_prunes_vanished_files_even_when_docs_dir_is_empty(tmp_path, monke
 
 def test_ask_prints_answer_and_citations(capsys, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.answer",
+        "citesearch.cli.answer",
         lambda query, settings, k: AnswerResult(text="42", citations=["a.pdf"], context="ctx"),
     )
 
@@ -100,7 +100,7 @@ def test_evaluate_overrides_embeddings_backend_and_prints_results(capsys, monkey
             )
         ]
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--embeddings", "huggingface"])
@@ -119,7 +119,7 @@ def test_evaluate_defaults_to_golden_questions_path(monkeypatch):
         captured["questions_path"] = questions_path
         return []
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(["evaluate"])
@@ -137,7 +137,7 @@ def test_evaluate_overrides_questions_path(monkeypatch):
         captured["questions_path"] = questions_path
         return []
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--questions", "evals/model_comparison_questions.yaml"])
@@ -153,7 +153,7 @@ def test_evaluate_overrides_hybrid_alpha(monkeypatch):
         captured_settings["alpha"] = settings.hybrid_alpha
         return []
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--hybrid-alpha", "0.8"])
@@ -169,7 +169,7 @@ def test_evaluate_overrides_rerank_enabled(monkeypatch):
         captured_settings["rerank"] = settings.rerank_enabled
         return []
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--rerank", "false"])
@@ -185,7 +185,7 @@ def test_evaluate_overrides_query_rewrite_enabled(monkeypatch):
         captured_settings["rewrite"] = settings.query_rewrite_enabled
         return []
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--query-rewrite", "false"])
@@ -201,7 +201,7 @@ def test_evaluate_overrides_graph_enabled(monkeypatch):
         captured_settings["graph"] = settings.graph_enabled
         return []
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--graph", "true"])
@@ -211,7 +211,7 @@ def test_evaluate_overrides_graph_enabled(monkeypatch):
 
 
 def test_evaluate_rejects_hybrid_alpha_out_of_range(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", lambda settings, path: [])
+    monkeypatch.setattr("citesearch.cli.run_evaluation", lambda settings, path: [])
     parser = build_parser()
     args = parser.parse_args(["evaluate", "--hybrid-alpha", "5.0"])
 
@@ -229,7 +229,7 @@ def test_evaluate_combines_multiple_overrides_in_one_call(monkeypatch):
         captured_settings["rewrite"] = settings.query_rewrite_enabled
         return []
 
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.cli.run_evaluation", fake_run_evaluation)
 
     parser = build_parser()
     args = parser.parse_args(
@@ -251,7 +251,7 @@ def test_evaluate_combines_multiple_overrides_in_one_call(monkeypatch):
 
 
 def test_eval_routing_prints_report(capsys, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.cli.run_routing_eval", lambda settings, cases: [])
+    monkeypatch.setattr("citesearch.cli.run_routing_eval", lambda settings, cases: [])
 
     parser = build_parser()
     args = parser.parse_args(["eval-routing"])
@@ -262,7 +262,7 @@ def test_eval_routing_prints_report(capsys, monkeypatch):
 
 def test_eval_routing_exits_1_when_a_result_is_critical(monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_routing_eval",
+        "citesearch.cli.run_routing_eval",
         lambda settings, cases: [
             RoutingResult(
                 case=RoutingCase(input="what is LoRA?", expected_intent="doc", category="doc"),
@@ -283,7 +283,7 @@ def test_eval_routing_exits_1_when_a_result_is_critical(monkeypatch):
 
 def test_eval_routing_does_not_exit_without_a_critical_result(monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_routing_eval",
+        "citesearch.cli.run_routing_eval",
         lambda settings, cases: [
             RoutingResult(
                 case=RoutingCase(input="thanks!", expected_intent="chitchat", category="chitchat"),
@@ -303,7 +303,7 @@ def test_eval_routing_does_not_exit_without_a_critical_result(monkeypatch):
 def test_eval_routing_passes_custom_cases_path(monkeypatch):
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_routing_eval",
+        "citesearch.cli.run_routing_eval",
         lambda settings, cases: captured.setdefault("cases", cases) and [],
     )
 
@@ -315,7 +315,7 @@ def test_eval_routing_passes_custom_cases_path(monkeypatch):
 
 
 def test_eval_retrieval_prints_report(capsys, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.cli.run_retrieval_eval", lambda settings, cases, k: [])
+    monkeypatch.setattr("citesearch.cli.run_retrieval_eval", lambda settings, cases, k: [])
 
     parser = build_parser()
     args = parser.parse_args(["eval-retrieval", "--min-hit-at-k", "0"])
@@ -326,7 +326,7 @@ def test_eval_retrieval_prints_report(capsys, monkeypatch):
 
 def test_eval_retrieval_exits_1_below_threshold(monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_retrieval_eval",
+        "citesearch.cli.run_retrieval_eval",
         lambda settings, cases, k: [
             RetrievalResult(
                 case=RetrievalCase(question="what is LoRA?", expected_source="s1"),
@@ -346,7 +346,7 @@ def test_eval_retrieval_exits_1_below_threshold(monkeypatch):
 
 def test_eval_retrieval_does_not_exit_at_or_above_threshold(monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_retrieval_eval",
+        "citesearch.cli.run_retrieval_eval",
         lambda settings, cases, k: [
             RetrievalResult(
                 case=RetrievalCase(question="what is LoRA?", expected_source="s1"),
@@ -364,7 +364,7 @@ def test_eval_retrieval_does_not_exit_at_or_above_threshold(monkeypatch):
 
 def test_eval_retrieval_does_not_exit_exactly_at_threshold(monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_retrieval_eval",
+        "citesearch.cli.run_retrieval_eval",
         lambda settings, cases, k: [
             RetrievalResult(
                 case=RetrievalCase(question="q1", expected_source="s1"), rank=1, returned_sources=["s1"]
@@ -384,7 +384,7 @@ def test_eval_retrieval_does_not_exit_exactly_at_threshold(monkeypatch):
 def test_eval_retrieval_passes_custom_cases_path_and_k(monkeypatch):
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_retrieval_eval",
+        "citesearch.cli.run_retrieval_eval",
         lambda settings, cases, k: captured.update(cases=cases, k=k) or [],
     )
 
@@ -401,7 +401,7 @@ def test_eval_retrieval_passes_custom_cases_path_and_k(monkeypatch):
 def test_serve_starts_uvicorn(monkeypatch):
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.cli.uvicorn.run",
+        "citesearch.cli.uvicorn.run",
         lambda app, host, port, log_level: captured.update(
             app=app, host=host, port=port, log_level=log_level
         ),
@@ -411,7 +411,7 @@ def test_serve_starts_uvicorn(monkeypatch):
     args = parser.parse_args(["serve"])
     args.func(args, make_settings())
 
-    from ask_the_docs.api import app as api_app
+    from citesearch.api import app as api_app
 
     assert captured["app"] is api_app
     assert captured["host"] == "127.0.0.1"
@@ -421,7 +421,7 @@ def test_serve_starts_uvicorn(monkeypatch):
 def test_serve_uses_the_configured_api_host(monkeypatch):
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.cli.uvicorn.run",
+        "citesearch.cli.uvicorn.run",
         lambda app, host, port, log_level: captured.update(host=host),
     )
 
@@ -437,7 +437,7 @@ def test_worker_runs_the_worker_loop(monkeypatch):
     async def fake_run_worker(settings):
         captured["settings"] = settings
 
-    monkeypatch.setattr("ask_the_docs.worker.run_worker", fake_run_worker)
+    monkeypatch.setattr("citesearch.worker.run_worker", fake_run_worker)
 
     parser = build_parser()
     args = parser.parse_args(["worker"])
@@ -451,7 +451,7 @@ def test_watch_runs_the_watcher_loop(monkeypatch):
     async def fake_watch_docs_dir(settings):
         captured["settings"] = settings
 
-    monkeypatch.setattr("ask_the_docs.watcher.watch_docs_dir", fake_watch_docs_dir)
+    monkeypatch.setattr("citesearch.watcher.watch_docs_dir", fake_watch_docs_dir)
 
     parser = build_parser()
     args = parser.parse_args(["watch"])
@@ -465,7 +465,7 @@ def test_watch_runs_the_watcher_loop(monkeypatch):
 
 def test_evaluate_reports_errors(capsys, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_evaluation",
+        "citesearch.cli.run_evaluation",
         lambda settings, questions_path: [EvalResult(question="Q1", score=None, error="boom")],
     )
 
@@ -480,7 +480,7 @@ def test_evaluate_reports_errors(capsys, monkeypatch):
 
 def test_evaluate_prints_intent_and_latency_summary(capsys, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.cli.run_evaluation",
+        "citesearch.cli.run_evaluation",
         lambda settings, questions_path: [
             EvalResult(
                 question="Q1",
@@ -504,7 +504,7 @@ def test_evaluate_prints_intent_and_latency_summary(capsys, monkeypatch):
 
 
 def test_evaluate_prints_n_a_summary_when_no_results(capsys, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.cli.run_evaluation", lambda settings, questions_path: [])
+    monkeypatch.setattr("citesearch.cli.run_evaluation", lambda settings, questions_path: [])
 
     parser = build_parser()
     args = parser.parse_args(["evaluate"])
@@ -518,10 +518,10 @@ def test_evaluate_prints_n_a_summary_when_no_results(capsys, monkeypatch):
 
 def test_index_rebuild_graph_flag_requests_a_full_graph_rebuild(tmp_path, monkeypatch):
     settings = make_settings(docs_dir=tmp_path)
-    monkeypatch.setattr("ask_the_docs.cli.dispatch_all_under_docs_dir", lambda s: (["doc"], 1))
-    monkeypatch.setattr("ask_the_docs.cli.prune_missing_docs_sources", lambda s: set())
+    monkeypatch.setattr("citesearch.cli.dispatch_all_under_docs_dir", lambda s: (["doc"], 1))
+    monkeypatch.setattr("citesearch.cli.prune_missing_docs_sources", lambda s: set())
     calls = []
-    monkeypatch.setattr("ask_the_docs.cli.build_index", lambda docs, settings, **kw: calls.append(kw))
+    monkeypatch.setattr("citesearch.cli.build_index", lambda docs, settings, **kw: calls.append(kw))
 
     for argv in (["index"], ["index", "--rebuild-graph"]):
         args = build_parser().parse_args(argv)

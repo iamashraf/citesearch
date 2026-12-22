@@ -3,8 +3,8 @@ import re
 
 from neo4j.exceptions import ServiceUnavailable
 
-from ask_the_docs.graph_extract import Triplet
-from ask_the_docs.graph_store import get_entity_names, graph_supports_incremental, remove_sources, write_graph
+from citesearch.graph_extract import Triplet
+from citesearch.graph_store import get_entity_names, graph_supports_incremental, remove_sources, write_graph
 
 
 class FakeResult:
@@ -159,7 +159,7 @@ def test_write_graph_warns_when_last_triplets_consume_fails(caplog):
 
 
 def test_clear_graph_deletes_all_entity_and_community_nodes_with_relationships():
-    from ask_the_docs.graph_store import clear_graph
+    from citesearch.graph_store import clear_graph
 
     driver = FakeDriver()
 

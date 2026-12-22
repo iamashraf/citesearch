@@ -6,11 +6,11 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from neo4j.exceptions import SessionExpired
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.bm25_index import ChromaReadError
-from ask_the_docs.index import build_index
-from ask_the_docs.query_analyzer import QueryClassification
-from ask_the_docs.retrieve import hybrid_merge, retrieve
+from citesearch.config import ProviderConfig, Settings
+from citesearch.bm25_index import ChromaReadError
+from citesearch.index import build_index
+from citesearch.query_analyzer import QueryClassification
+from citesearch.retrieve import hybrid_merge, retrieve
 from tests.test_metrics import find_data_point, find_metric, get_metrics_data
 
 
@@ -87,16 +87,16 @@ class FakeEmbeddings(Embeddings):
 
 
 def test_retrieve_returns_empty_list_when_index_not_built(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.bm25_index.get_cache_client", lambda settings: FakeCache())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     settings = make_settings(tmp_path)
 
     assert retrieve("apples are red fruit", settings) == []
 
 
 def test_retrieve_returns_top_k_ordered_by_relevance(tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.bm25_index.get_cache_client", lambda settings: FakeCache())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     settings = make_settings(tmp_path)
 
     docs = [
@@ -110,7 +110,7 @@ def test_retrieve_returns_top_k_ordered_by_relevance(tmp_path, monkeypatch, capl
     ]
     build_index(docs, settings)
 
-    caplog.set_level(logging.INFO, logger="ask_the_docs.retrieve")
+    caplog.set_level(logging.INFO, logger="citesearch.retrieve")
     results = retrieve("apples are red fruit", settings, k=2)
 
     assert len(results) == 2
@@ -175,9 +175,9 @@ def test_retrieve_truncates_merged_candidates_to_pool_size_before_rerank(tmp_pat
         def similarity_search_with_score(self, query, k):
             return [(doc, 0.1 * (i + 1)) for i, doc in enumerate(vector_docs)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.bm25_score",
+        "citesearch.retrieve.bm25_score",
         lambda query, settings, k: [(doc, 1.0) for doc in bm25_docs],
     )
 
@@ -188,7 +188,7 @@ def test_retrieve_truncates_merged_candidates_to_pool_size_before_rerank(tmp_pat
             captured["candidates"] = candidates
             return candidates[:k]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.get_reranker", lambda model_name: CapturingReranker())
+    monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: CapturingReranker())
 
     settings = make_settings(tmp_path).model_copy(update={"rerank_enabled": True, "candidate_pool_size": 2})
     retrieve("anything", settings, k=2)
@@ -209,9 +209,9 @@ def test_retrieve_excludes_zero_score_bm25_hits_from_merge(tmp_path, monkeypatch
         def similarity_search_with_score(self, query, k):
             return [(doc_v1, 0.1), (doc_v2, 0.2)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.bm25_score",
+        "citesearch.retrieve.bm25_score",
         lambda query, settings, k: [(noise1, 0.0), (noise2, 0.0), (noise3, 0.0)],
     )
 
@@ -225,7 +225,7 @@ def test_retrieve_excludes_zero_score_bm25_hits_from_merge(tmp_path, monkeypatch
 def test_retrieve_searches_with_the_given_query_and_never_calls_an_llm(tmp_path, monkeypatch):
     """With graph_enabled off, retrieve() must never rewrite its query via an LLM anymore."""
     mock_get_llm_client = Mock(side_effect=RuntimeError("retrieve() must never call an LLM"))
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", mock_get_llm_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", mock_get_llm_client)
     recorded = {}
 
     class FakeIndex:
@@ -233,13 +233,13 @@ def test_retrieve_searches_with_the_given_query_and_never_calls_an_llm(tmp_path,
             recorded["vector_query"] = query
             return []
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
 
     def fake_bm25_score(query, settings, k):
         recorded["bm25_query"] = query
         return []
 
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", fake_bm25_score)
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", fake_bm25_score)
 
     # query_rewrite_enabled=True used to trigger the now-removed rewrite call.
     settings = make_settings(tmp_path).model_copy(update={"query_rewrite_enabled": True})
@@ -258,21 +258,21 @@ def test_retrieve_uses_search_query_for_vector_and_bm25_but_raw_query_for_rerank
             recorded["vector_query"] = query
             return [(_doc("a"), 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
 
     def fake_bm25_score(query, settings, k):
         recorded["bm25_query"] = query
         return []
 
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", fake_bm25_score)
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", fake_bm25_score)
 
     class CapturingReranker:
         def rerank(self, query, candidates, k):
             recorded["rerank_query"] = query
             return candidates[:k]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.get_reranker", lambda model_name: CapturingReranker())
-    monkeypatch.setattr("ask_the_docs.retrieve.classify_query", lambda q, s: pytest.fail("classify_query must not be called when graph is disabled"))
+    monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: CapturingReranker())
+    monkeypatch.setattr("citesearch.retrieve.classify_query", lambda q, s: pytest.fail("classify_query must not be called when graph is disabled"))
 
     settings = make_settings(tmp_path).model_copy(update={"rerank_enabled": True, "graph_enabled": False})
     retrieve("natural question", settings, k=5, search_query="expanded keywords")
@@ -289,13 +289,13 @@ def test_retrieve_uses_raw_query_for_classification_and_global_search_even_with_
         recorded["classify_query"] = query
         return QueryClassification(label="global", entities=[])
 
-    monkeypatch.setattr("ask_the_docs.retrieve.classify_query", fake_classify)
+    monkeypatch.setattr("citesearch.retrieve.classify_query", fake_classify)
 
     def fake_global_search(query, settings):
         recorded["global_search_query"] = query
         return [make_chunk("community-0", 0, "a theme summary")]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.global_search", fake_global_search)
+    monkeypatch.setattr("citesearch.retrieve.global_search", fake_global_search)
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     retrieve("natural question", settings, k=5, search_query="expanded keywords")
@@ -312,13 +312,13 @@ def test_retrieve_falls_back_to_query_when_search_query_is_none(tmp_path, monkey
             recorded["vector_query"] = query
             return []
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
 
     def fake_bm25_score(query, settings, k):
         recorded["bm25_query"] = query
         return []
 
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", fake_bm25_score)
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", fake_bm25_score)
 
     settings = make_settings(tmp_path)
     retrieve("natural question", settings, k=5)
@@ -329,7 +329,7 @@ def test_retrieve_falls_back_to_query_when_search_query_is_none(tmp_path, monkey
 
 def test_retrieve_skips_classification_when_graph_disabled(tmp_path, monkeypatch):
     called = []
-    monkeypatch.setattr("ask_the_docs.retrieve.classify_query", lambda *a, **k: called.append(1))
+    monkeypatch.setattr("citesearch.retrieve.classify_query", lambda *a, **k: called.append(1))
 
     doc = _doc("a")
 
@@ -337,8 +337,8 @@ def test_retrieve_skips_classification_when_graph_disabled(tmp_path, monkeypatch
         def similarity_search_with_score(self, query, k):
             return [(doc, 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": False})
     retrieve("a query", settings)
@@ -348,14 +348,14 @@ def test_retrieve_skips_classification_when_graph_disabled(tmp_path, monkeypatch
 
 def test_retrieve_returns_global_search_results_directly(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="global", entities=[]),
     )
     fake_docs = [make_chunk("community-0", 0, "a theme summary")]
-    monkeypatch.setattr("ask_the_docs.retrieve.global_search", lambda q, s: fake_docs)
+    monkeypatch.setattr("citesearch.retrieve.global_search", lambda q, s: fake_docs)
     # hybrid must never be reached when global search succeeds
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.load_index",
+        "citesearch.retrieve.load_index",
         lambda settings: pytest.fail("hybrid path must be bypassed when global search succeeds"),
     )
 
@@ -376,8 +376,8 @@ def test_retrieve_passes_candidate_pool_size_to_bm25_score(tmp_path, monkeypatch
         def similarity_search_with_score(self, query, k):
             return []
 
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", fake_score)
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", fake_score)
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
     settings = make_settings(tmp_path)
 
     retrieve("a query", settings, k=5)
@@ -386,10 +386,10 @@ def test_retrieve_passes_candidate_pool_size_to_bm25_score(tmp_path, monkeypatch
 
 
 def test_retrieve_opens_a_hybrid_retrieve_span(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.bm25_index.get_cache_client", lambda settings: FakeCache())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     fake_tracer = FakeTracer()
-    monkeypatch.setattr("ask_the_docs.retrieve.tracer", fake_tracer)
+    monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
     settings = make_settings(tmp_path)
     build_index(
         [Document(page_content="apples are red fruit", metadata={"source": "a.txt", "source_doc_id": "a"})],
@@ -405,10 +405,10 @@ def test_retrieve_opens_vector_search_and_bm25_search_spans_inside_hybrid_retrie
     """Review Focus: hybrid_retrieve used to be one lump span covering both
     the Chroma vector search and the BM25 scan -- a slow retrieval gave no
     way to tell which side was slow. These sub-spans fix that."""
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.bm25_index.get_cache_client", lambda settings: FakeCache())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.bm25_index.get_cache_client", lambda settings: FakeCache())
     fake_tracer = FakeTracer()
-    monkeypatch.setattr("ask_the_docs.retrieve.tracer", fake_tracer)
+    monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
     settings = make_settings(tmp_path)
     build_index(
         [Document(page_content="apples are red fruit", metadata={"source": "a.txt", "source_doc_id": "a"})],
@@ -425,14 +425,14 @@ def test_retrieve_does_not_open_hybrid_retrieve_span_on_the_global_search_short_
     """Review Focus: the early-return graph path must not open spans for
     code that never runs."""
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="global", entities=[]),
     )
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.global_search", lambda q, s: [make_chunk("community-0", 0, "a theme summary")]
+        "citesearch.retrieve.global_search", lambda q, s: [make_chunk("community-0", 0, "a theme summary")]
     )
     fake_tracer = FakeTracer()
-    monkeypatch.setattr("ask_the_docs.retrieve.tracer", fake_tracer)
+    monkeypatch.setattr("citesearch.retrieve.tracer", fake_tracer)
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
 
     retrieve("what are the themes?", settings, k=5)
@@ -443,18 +443,18 @@ def test_retrieve_does_not_open_hybrid_retrieve_span_on_the_global_search_short_
 
 def test_retrieve_merges_local_search_into_candidate_pool(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="local", entities=["BM25"]),
     )
     graph_only_doc = make_chunk("doc9", 0, "only found via graph traversal")
-    monkeypatch.setattr("ask_the_docs.retrieve.local_search", lambda entities, s: [graph_only_doc])
+    monkeypatch.setattr("citesearch.retrieve.local_search", lambda entities, s: [graph_only_doc])
 
     class EmptyIndex:
         def similarity_search_with_score(self, query, k):
             return []
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: EmptyIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: EmptyIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     result = retrieve("how does BM25 relate to vectors?", settings, k=5)
@@ -464,10 +464,10 @@ def test_retrieve_merges_local_search_into_candidate_pool(tmp_path, monkeypatch)
 
 def test_retrieve_falls_back_to_hybrid_when_global_search_finds_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="global", entities=[]),
     )
-    monkeypatch.setattr("ask_the_docs.retrieve.global_search", lambda q, s: [])
+    monkeypatch.setattr("citesearch.retrieve.global_search", lambda q, s: [])
 
     hybrid_doc = _doc("hybrid-hit")
 
@@ -475,8 +475,8 @@ def test_retrieve_falls_back_to_hybrid_when_global_search_finds_nothing(tmp_path
         def similarity_search_with_score(self, query, k):
             return [(hybrid_doc, 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     result = retrieve("what are the themes?", settings, k=5)
@@ -486,14 +486,14 @@ def test_retrieve_falls_back_to_hybrid_when_global_search_finds_nothing(tmp_path
 
 def test_retrieve_falls_back_to_hybrid_when_global_search_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="global", entities=[]),
     )
 
     def failing_global_search(query, settings):
         raise RuntimeError("neo4j unreachable")
 
-    monkeypatch.setattr("ask_the_docs.retrieve.global_search", failing_global_search)
+    monkeypatch.setattr("citesearch.retrieve.global_search", failing_global_search)
 
     hybrid_doc = _doc("hybrid-hit")
 
@@ -501,8 +501,8 @@ def test_retrieve_falls_back_to_hybrid_when_global_search_raises(tmp_path, monke
         def similarity_search_with_score(self, query, k):
             return [(hybrid_doc, 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     # must not propagate -- a crashing global_search must degrade to hybrid, not crash the request
@@ -515,7 +515,7 @@ def test_retrieve_falls_back_to_hybrid_when_classification_raises(tmp_path, monk
     def failing_classify(query, settings):
         raise RuntimeError("ollama unreachable")
 
-    monkeypatch.setattr("ask_the_docs.retrieve.classify_query", failing_classify)
+    monkeypatch.setattr("citesearch.retrieve.classify_query", failing_classify)
 
     hybrid_doc = _doc("hybrid-hit")
 
@@ -523,8 +523,8 @@ def test_retrieve_falls_back_to_hybrid_when_classification_raises(tmp_path, monk
         def similarity_search_with_score(self, query, k):
             return [(hybrid_doc, 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     result = retrieve("anything", settings, k=5)
@@ -536,17 +536,17 @@ def test_retrieve_dedupes_local_search_against_existing_hybrid_candidate(tmp_pat
     shared_doc = _doc("shared")
 
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="local", entities=["BM25"]),
     )
-    monkeypatch.setattr("ask_the_docs.retrieve.local_search", lambda entities, s: [shared_doc])
+    monkeypatch.setattr("citesearch.retrieve.local_search", lambda entities, s: [shared_doc])
 
     class FakeIndex:
         def similarity_search_with_score(self, query, k):
             return [(shared_doc, 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     result = retrieve("how does BM25 relate to vectors?", settings, k=5)
@@ -563,17 +563,17 @@ def test_retrieve_keeps_local_search_match_when_hybrid_pool_is_already_full(tmp_
     graph_only_doc = make_chunk("doc9", 0, "only found via graph traversal")
 
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="local", entities=["BM25"]),
     )
-    monkeypatch.setattr("ask_the_docs.retrieve.local_search", lambda entities, s: [graph_only_doc])
+    monkeypatch.setattr("citesearch.retrieve.local_search", lambda entities, s: [graph_only_doc])
 
     class FakeIndex:
         def similarity_search_with_score(self, query, k):
             return [(doc, 0.1 * (i + 1)) for i, doc in enumerate(hybrid_docs)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True, "candidate_pool_size": pool_size})
     result = retrieve("how does BM25 relate to vectors?", settings, k=10)
@@ -583,14 +583,14 @@ def test_retrieve_keeps_local_search_match_when_hybrid_pool_is_already_full(tmp_
 
 def test_retrieve_falls_back_to_hybrid_when_local_search_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="local", entities=["BM25"]),
     )
 
     def failing_local_search(entities, settings):
         raise SessionExpired("connection dropped mid-session")
 
-    monkeypatch.setattr("ask_the_docs.retrieve.local_search", failing_local_search)
+    monkeypatch.setattr("citesearch.retrieve.local_search", failing_local_search)
 
     hybrid_doc = _doc("hybrid-hit")
 
@@ -598,8 +598,8 @@ def test_retrieve_falls_back_to_hybrid_when_local_search_raises(tmp_path, monkey
         def similarity_search_with_score(self, query, k):
             return [(hybrid_doc, 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(update={"graph_enabled": True})
     # must not propagate -- a crashing local_search must degrade to hybrid, not crash the request
@@ -616,17 +616,17 @@ def test_retrieve_keeps_local_search_match_in_top_k_when_rerank_disabled(tmp_pat
     graph_only_doc = make_chunk("doc9", 0, "only found via graph traversal")
 
     monkeypatch.setattr(
-        "ask_the_docs.retrieve.classify_query",
+        "citesearch.retrieve.classify_query",
         lambda q, s: QueryClassification(label="local", entities=["BM25"]),
     )
-    monkeypatch.setattr("ask_the_docs.retrieve.local_search", lambda entities, s: [graph_only_doc])
+    monkeypatch.setattr("citesearch.retrieve.local_search", lambda entities, s: [graph_only_doc])
 
     class FakeIndex:
         def similarity_search_with_score(self, query, k):
             return [(doc, 0.1 * (i + 1)) for i, doc in enumerate(hybrid_docs)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
     settings = make_settings(tmp_path).model_copy(
         update={"graph_enabled": True, "rerank_enabled": False, "candidate_pool_size": 5}
@@ -642,9 +642,9 @@ def test_retrieve_falls_back_to_bm25_only_when_vector_search_fails(tmp_path, mon
         def similarity_search_with_score(self, query, k):
             raise RuntimeError("chroma unavailable")
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: BrokenIndex())
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: BrokenIndex())
     bm25_doc = _doc("b1")
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [(bm25_doc, 1.0)])
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [(bm25_doc, 1.0)])
 
     settings = make_settings(tmp_path)
     with caplog.at_level(logging.WARNING):
@@ -672,8 +672,8 @@ def _stub_hybrid_with_one_hit(monkeypatch) -> None:
         def similarity_search_with_score(self, query, k):
             return [(doc, 0.1)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", lambda query, settings, k: [])
 
 
 def test_retrieve_observes_hybrid_retrieve_latency(tmp_path, monkeypatch):
@@ -701,11 +701,11 @@ def test_retrieve_observes_rerank_latency_when_rerank_enabled(tmp_path, monkeypa
         def rerank(self, query, candidates, k):
             return candidates[:k]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.get_reranker", lambda model_name: PassThroughReranker())
+    monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: PassThroughReranker())
     rerank_before = _histogram_count("rerank_latency")
     retrieve_before = _histogram_count("retrieve_latency")
 
-    caplog.set_level(logging.INFO, logger="ask_the_docs.retrieve")
+    caplog.set_level(logging.INFO, logger="citesearch.retrieve")
     retrieve("a query", make_settings(tmp_path).model_copy(update={"rerank_enabled": True}), k=1)
 
     assert _histogram_count("rerank_latency") - rerank_before == 1.0
@@ -725,8 +725,8 @@ def _stub_retrieve_stores(monkeypatch, vector_fails=False, bm25_fails=False):
             raise ChromaReadError
         return [(_doc("b"), 1.0)]
 
-    monkeypatch.setattr("ask_the_docs.retrieve.load_index", lambda settings: FakeIndex())
-    monkeypatch.setattr("ask_the_docs.retrieve.bm25_score", fake_bm25)
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: FakeIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", fake_bm25)
 
 
 def test_retrieve_is_not_degraded_when_both_stores_answer(tmp_path, monkeypatch):

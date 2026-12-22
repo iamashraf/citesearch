@@ -2,7 +2,7 @@
 
 from opentelemetry import metrics
 
-meter = metrics.get_meter("ask_the_docs")
+meter = metrics.get_meter("citesearch")
 
 LLM_LATENCY_BUCKETS = (0.5, 1, 2.5, 5, 10, 20, 30, 60, 90, 120)
 # prometheus_client's own default histogram buckets -- OTel SDK's default

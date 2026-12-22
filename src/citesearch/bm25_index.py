@@ -10,9 +10,9 @@ import threading
 import bm25s
 from langchain_core.documents import Document
 
-from ask_the_docs.cache import cache_get, cache_set, get_cache_client, make_cache_key
-from ask_the_docs.config import Settings
-from ask_the_docs.index import get_all_chunks, get_collection_name, get_index_generation
+from citesearch.cache import cache_get, cache_set, get_cache_client, make_cache_key
+from citesearch.config import Settings
+from citesearch.index import get_all_chunks, get_collection_name, get_index_generation
 
 logger = logging.getLogger(__name__)
 

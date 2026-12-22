@@ -7,14 +7,14 @@ import time
 from langchain_core.documents import Document
 from opentelemetry import trace
 
-from ask_the_docs import metrics
-from ask_the_docs.bm25_index import ChromaReadError
-from ask_the_docs.bm25_index import score as bm25_score
-from ask_the_docs.config import Settings
-from ask_the_docs.graph_retrieve import global_search, local_search
-from ask_the_docs.index import load_index
-from ask_the_docs.query_analyzer import QueryClassification, classify_query
-from ask_the_docs.reranker import DEFAULT_RERANKER_MODEL, get_reranker
+from citesearch import metrics
+from citesearch.bm25_index import ChromaReadError
+from citesearch.bm25_index import score as bm25_score
+from citesearch.config import Settings
+from citesearch.graph_retrieve import global_search, local_search
+from citesearch.index import load_index
+from citesearch.query_analyzer import QueryClassification, classify_query
+from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
 
 logger = logging.getLogger(__name__)
 tracer = trace.get_tracer(__name__)

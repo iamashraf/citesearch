@@ -1,7 +1,7 @@
 import logging
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.tracing import configure_logging, configure_metrics, configure_tracing
+from citesearch.config import ProviderConfig, Settings
+from citesearch.tracing import configure_logging, configure_metrics, configure_tracing
 
 
 def make_settings() -> Settings:
@@ -22,26 +22,26 @@ class FakeProvider:
 
 
 def _patch_sdk(monkeypatch, exporter_calls, provider_calls):
-    monkeypatch.setattr("ask_the_docs.tracing._configured", False)
+    monkeypatch.setattr("citesearch.tracing._configured", False)
     monkeypatch.setattr(
-        "ask_the_docs.tracing.OTLPSpanExporter",
+        "citesearch.tracing.OTLPSpanExporter",
         lambda endpoint, insecure=True: exporter_calls.append(endpoint) or object(),
     )
-    monkeypatch.setattr("ask_the_docs.tracing.BatchSpanProcessor", lambda exporter: object())
+    monkeypatch.setattr("citesearch.tracing.BatchSpanProcessor", lambda exporter: object())
 
     def fake_provider(resource=None):
         provider_calls.append(resource)
         return FakeProvider(resource)
 
-    monkeypatch.setattr("ask_the_docs.tracing.TracerProvider", fake_provider)
-    monkeypatch.setattr("ask_the_docs.tracing.trace.set_tracer_provider", lambda provider: None)
+    monkeypatch.setattr("citesearch.tracing.TracerProvider", fake_provider)
+    monkeypatch.setattr("citesearch.tracing.trace.set_tracer_provider", lambda provider: None)
 
 
 def test_configure_tracing_sets_up_an_exporter_with_the_configured_endpoint(monkeypatch):
     exporter_calls, provider_calls = [], []
     _patch_sdk(monkeypatch, exporter_calls, provider_calls)
 
-    configure_tracing("ask-the-docs-app", make_settings())
+    configure_tracing("citesearch-app", make_settings())
 
     assert exporter_calls == ["http://test-jaeger:4317"]
 
@@ -51,21 +51,21 @@ def test_configure_tracing_sets_the_service_name_resource(monkeypatch):
     _patch_sdk(monkeypatch, exporter_calls, provider_calls)
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.tracing.Resource.create",
+        "citesearch.tracing.Resource.create",
         staticmethod(lambda attrs: captured.setdefault("attrs", attrs)),
     )
 
-    configure_tracing("ask-the-docs-worker", make_settings())
+    configure_tracing("citesearch-worker", make_settings())
 
-    assert captured["attrs"]["service.name"] == "ask-the-docs-worker"
+    assert captured["attrs"]["service.name"] == "citesearch-worker"
 
 
 def test_configure_tracing_is_idempotent(monkeypatch):
     exporter_calls, provider_calls = [], []
     _patch_sdk(monkeypatch, exporter_calls, provider_calls)
 
-    configure_tracing("ask-the-docs-app", make_settings())
-    configure_tracing("ask-the-docs-app", make_settings())
+    configure_tracing("citesearch-app", make_settings())
+    configure_tracing("citesearch-app", make_settings())
 
     assert len(exporter_calls) == 1
 
@@ -80,15 +80,15 @@ def test_configure_tracing_instruments_redis_and_requests(monkeypatch):
     _patch_sdk(monkeypatch, exporter_calls, provider_calls)
     instrumented = []
     monkeypatch.setattr(
-        "ask_the_docs.tracing.RedisInstrumentor",
+        "citesearch.tracing.RedisInstrumentor",
         lambda: type("R", (), {"instrument": lambda self: instrumented.append("redis")})(),
     )
     monkeypatch.setattr(
-        "ask_the_docs.tracing.RequestsInstrumentor",
+        "citesearch.tracing.RequestsInstrumentor",
         lambda: type("Q", (), {"instrument": lambda self: instrumented.append("requests")})(),
     )
 
-    configure_tracing("ask-the-docs-worker", make_settings())
+    configure_tracing("citesearch-worker", make_settings())
 
     assert set(instrumented) == {"redis", "requests"}
 
@@ -105,9 +105,9 @@ class FakeMeterProvider:
 
 
 def _patch_metrics_sdk(monkeypatch, exporter_calls, reader_calls, provider_calls):
-    monkeypatch.setattr("ask_the_docs.tracing._metrics_configured", False)
+    monkeypatch.setattr("citesearch.tracing._metrics_configured", False)
     monkeypatch.setattr(
-        "ask_the_docs.tracing.OTLPMetricExporter",
+        "citesearch.tracing.OTLPMetricExporter",
         lambda endpoint, insecure=True: exporter_calls.append(endpoint) or object(),
     )
 
@@ -116,22 +116,22 @@ def _patch_metrics_sdk(monkeypatch, exporter_calls, reader_calls, provider_calls
         reader_calls.append(reader)
         return reader
 
-    monkeypatch.setattr("ask_the_docs.tracing.PeriodicExportingMetricReader", fake_reader)
+    monkeypatch.setattr("citesearch.tracing.PeriodicExportingMetricReader", fake_reader)
 
     def fake_provider(resource=None, metric_readers=None):
         provider = FakeMeterProvider(resource, metric_readers)
         provider_calls.append(provider)
         return provider
 
-    monkeypatch.setattr("ask_the_docs.tracing.MeterProvider", fake_provider)
-    monkeypatch.setattr("ask_the_docs.tracing.metrics.set_meter_provider", lambda provider: None)
+    monkeypatch.setattr("citesearch.tracing.MeterProvider", fake_provider)
+    monkeypatch.setattr("citesearch.tracing.metrics.set_meter_provider", lambda provider: None)
 
 
 def test_configure_metrics_sets_up_an_exporter_with_the_configured_endpoint(monkeypatch):
     exporter_calls, reader_calls, provider_calls = [], [], []
     _patch_metrics_sdk(monkeypatch, exporter_calls, reader_calls, provider_calls)
 
-    configure_metrics("ask-the-docs-app", make_settings())
+    configure_metrics("citesearch-app", make_settings())
 
     assert exporter_calls == ["http://test-jaeger:4317"]
 
@@ -141,13 +141,13 @@ def test_configure_metrics_sets_the_service_name_resource(monkeypatch):
     _patch_metrics_sdk(monkeypatch, exporter_calls, reader_calls, provider_calls)
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.tracing.Resource.create",
+        "citesearch.tracing.Resource.create",
         staticmethod(lambda attrs: captured.setdefault("attrs", attrs)),
     )
 
-    configure_metrics("ask-the-docs-worker", make_settings())
+    configure_metrics("citesearch-worker", make_settings())
 
-    assert captured["attrs"]["service.name"] == "ask-the-docs-worker"
+    assert captured["attrs"]["service.name"] == "citesearch-worker"
 
 
 def test_configure_metrics_wires_the_reader_into_the_provider(monkeypatch):
@@ -155,7 +155,7 @@ def test_configure_metrics_wires_the_reader_into_the_provider(monkeypatch):
     exporter_calls, reader_calls, provider_calls = [], [], []
     _patch_metrics_sdk(monkeypatch, exporter_calls, reader_calls, provider_calls)
 
-    configure_metrics("ask-the-docs-app", make_settings())
+    configure_metrics("citesearch-app", make_settings())
 
     assert len(reader_calls) == 1
     assert provider_calls[-1].metric_readers == [reader_calls[-1]]
@@ -165,8 +165,8 @@ def test_configure_metrics_is_idempotent(monkeypatch):
     exporter_calls, reader_calls, provider_calls = [], [], []
     _patch_metrics_sdk(monkeypatch, exporter_calls, reader_calls, provider_calls)
 
-    configure_metrics("ask-the-docs-app", make_settings())
-    configure_metrics("ask-the-docs-app", make_settings())
+    configure_metrics("citesearch-app", make_settings())
+    configure_metrics("citesearch-app", make_settings())
 
     assert len(exporter_calls) == 1
     assert len(provider_calls) == 1
@@ -182,35 +182,35 @@ class FakeLoggerProvider:
 
 
 def _patch_logging_sdk(monkeypatch, exporter_calls, provider_calls, handler_calls):
-    monkeypatch.setattr("ask_the_docs.tracing._logging_configured", False)
-    monkeypatch.setattr(logging.getLogger("ask_the_docs"), "handlers", [])
+    monkeypatch.setattr("citesearch.tracing._logging_configured", False)
+    monkeypatch.setattr(logging.getLogger("citesearch"), "handlers", [])
     monkeypatch.setattr(
-        "ask_the_docs.tracing.OTLPLogExporter",
+        "citesearch.tracing.OTLPLogExporter",
         lambda endpoint, insecure=True: exporter_calls.append(endpoint) or object(),
     )
     monkeypatch.setattr(
-        "ask_the_docs.tracing.BatchLogRecordProcessor", lambda exporter: object()
+        "citesearch.tracing.BatchLogRecordProcessor", lambda exporter: object()
     )
 
     def fake_provider(resource=None):
         provider_calls.append(resource)
         return FakeLoggerProvider(resource)
 
-    monkeypatch.setattr("ask_the_docs.tracing.LoggerProvider", fake_provider)
-    monkeypatch.setattr("ask_the_docs.tracing.logs_api.set_logger_provider", lambda provider: None)
+    monkeypatch.setattr("citesearch.tracing.LoggerProvider", fake_provider)
+    monkeypatch.setattr("citesearch.tracing.logs_api.set_logger_provider", lambda provider: None)
 
     def fake_handler(level=logging.NOTSET, logger_provider=None):
         handler_calls.append({"level": level, "logger_provider": logger_provider})
         return logging.NullHandler()
 
-    monkeypatch.setattr("ask_the_docs.tracing.LoggingHandler", fake_handler)
+    monkeypatch.setattr("citesearch.tracing.LoggingHandler", fake_handler)
 
 
 def test_configure_logging_sets_up_an_exporter_with_the_configured_endpoint(monkeypatch):
     exporter_calls, provider_calls, handler_calls = [], [], []
     _patch_logging_sdk(monkeypatch, exporter_calls, provider_calls, handler_calls)
 
-    configure_logging("ask-the-docs-app", make_settings())
+    configure_logging("citesearch-app", make_settings())
 
     assert exporter_calls == ["http://test-jaeger:4317"]
 
@@ -220,32 +220,32 @@ def test_configure_logging_sets_the_service_name_resource(monkeypatch):
     _patch_logging_sdk(monkeypatch, exporter_calls, provider_calls, handler_calls)
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.tracing.Resource.create",
+        "citesearch.tracing.Resource.create",
         staticmethod(lambda attrs: captured.setdefault("attrs", attrs)),
     )
 
-    configure_logging("ask-the-docs-worker", make_settings())
+    configure_logging("citesearch-worker", make_settings())
 
-    assert captured["attrs"]["service.name"] == "ask-the-docs-worker"
+    assert captured["attrs"]["service.name"] == "citesearch-worker"
 
 
 def test_configure_logging_is_idempotent(monkeypatch):
     exporter_calls, provider_calls, handler_calls = [], [], []
     _patch_logging_sdk(monkeypatch, exporter_calls, provider_calls, handler_calls)
 
-    configure_logging("ask-the-docs-app", make_settings())
-    configure_logging("ask-the-docs-app", make_settings())
+    configure_logging("citesearch-app", make_settings())
+    configure_logging("citesearch-app", make_settings())
 
     assert len(exporter_calls) == 1
     assert len(provider_calls) == 1
-    assert len(logging.getLogger("ask_the_docs").handlers) == 1
+    assert len(logging.getLogger("citesearch").handlers) == 1
 
 
 def test_configure_logging_attaches_the_handler_to_its_own_logger_provider(monkeypatch):
     exporter_calls, provider_calls, handler_calls = [], [], []
     _patch_logging_sdk(monkeypatch, exporter_calls, provider_calls, handler_calls)
 
-    configure_logging("ask-the-docs-app", make_settings())
+    configure_logging("citesearch-app", make_settings())
 
     assert len(handler_calls) == 1
     handler_provider = handler_calls[0]["logger_provider"]

@@ -98,7 +98,7 @@ export default function Page() {
   return (
     <div className="app">
       <header className="masthead">
-        <h1>AskTheDocs</h1>
+        <h1>CiteSearch</h1>
         <p>Grounded answers, cited sources.</p>
         <nav>
           <Link href="/ingest">Add documents</Link>

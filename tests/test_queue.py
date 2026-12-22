@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs import queue
-from ask_the_docs.queue import QueuePublishError, publish_ingest_job
+from citesearch.config import ProviderConfig, Settings
+from citesearch import queue
+from citesearch.queue import QueuePublishError, publish_ingest_job
 
 
 def make_settings() -> Settings:
@@ -54,7 +54,7 @@ async def test_publish_ingest_job_sends_the_job_payload(monkeypatch):
     async def fake_connect(url):
         return client
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")
 
@@ -81,7 +81,7 @@ async def test_publish_ingest_job_injects_trace_context(monkeypatch):
     async def fake_connect(url):
         return client
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     local_tracer = TracerProvider().get_tracer(__name__)
     with local_tracer.start_as_current_span("test-span") as span:
@@ -102,7 +102,7 @@ async def test_publish_ingest_job_with_no_active_span_still_publishes(monkeypatc
     async def fake_connect(url):
         return client
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")
 
@@ -116,7 +116,7 @@ async def test_publish_ingest_job_includes_enqueued_at(monkeypatch):
     async def fake_connect(url):
         return client
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")
 
@@ -129,7 +129,7 @@ async def test_publish_ingest_job_wraps_connection_failures(monkeypatch):
     async def failing_connect(url):
         raise OSError("connection refused")
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", failing_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", failing_connect)
 
     with pytest.raises(QueuePublishError):
         await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")
@@ -144,7 +144,7 @@ async def test_publish_ingest_job_reuses_one_connection_and_stream_setup(monkeyp
         connects.append(url)
         return client
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")
     await publish_ingest_job(make_settings(), "job-2", kind="ingest", source="b.pdf")
@@ -161,7 +161,7 @@ async def test_publish_ingest_job_replaces_a_closed_connection(monkeypatch):
         return clients.pop(0)
 
     first, second = list(clients)
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")
     first.closed = True
@@ -179,7 +179,7 @@ async def test_close_publisher_closes_the_shared_connection_and_next_publish_rec
         connects.append(url)
         return client
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")
     await queue.close_publisher()
@@ -200,7 +200,7 @@ async def test_publish_failure_raises_and_does_not_cache_a_broken_connection(mon
     async def fake_connect(url):
         return client
 
-    monkeypatch.setattr("ask_the_docs.queue.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.queue.nats.connect", fake_connect)
 
     with pytest.raises(QueuePublishError):
         await publish_ingest_job(make_settings(), "job-1", kind="ingest", source="a.pdf")

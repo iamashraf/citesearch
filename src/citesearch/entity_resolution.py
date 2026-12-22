@@ -4,9 +4,9 @@ import math
 from collections.abc import Sequence
 from dataclasses import replace
 
-from ask_the_docs.config import Settings
-from ask_the_docs.embeddings import get_embeddings
-from ask_the_docs.graph_extract import Triplet
+from citesearch.config import Settings
+from citesearch.embeddings import get_embeddings
+from citesearch.graph_extract import Triplet
 
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:

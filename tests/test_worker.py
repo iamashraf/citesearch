@@ -8,10 +8,10 @@ from unittest.mock import Mock
 import pytest
 from langchain_core.documents import Document
 
-from ask_the_docs import worker
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.ingest import PathSecurityError
-from ask_the_docs.worker import (
+from citesearch import worker
+from citesearch.config import ProviderConfig, Settings
+from citesearch.ingest import PathSecurityError
+from citesearch.worker import (
     DURABLE_CONSUMER_NAME,
     WORKER_ACK_WAIT_SECONDS,
     WORKER_MAX_DELIVER,
@@ -65,18 +65,18 @@ def _histogram_count(name, **attributes):
 
 async def test_process_job_ingests_and_marks_done(monkeypatch, caplog):
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
     built = {}
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: built.setdefault("docs", d) and None)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: built.setdefault("docs", d) and None)
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, result, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
-    caplog.set_level(logging.INFO, logger="ask_the_docs.worker")
+    caplog.set_level(logging.INFO, logger="citesearch.worker")
     await process_job(make_settings(), {"job_id": "job-1", "kind": "ingest", "source": "a.pdf"})
 
     assert built["docs"] == docs
@@ -87,15 +87,15 @@ async def test_process_job_ingests_and_marks_done(monkeypatch, caplog):
 
 async def test_process_job_reports_graph_status_and_stays_done_when_graph_failed(monkeypatch):
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: "failed: ServiceUnavailable")
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: "failed: ServiceUnavailable")
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, result, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     await process_job(make_settings(), {"job_id": "job-g", "kind": "ingest", "source": "a.pdf"})
 
@@ -106,14 +106,14 @@ async def test_process_job_marks_failed_on_an_exception(monkeypatch):
     def boom(source):
         raise RuntimeError("load failed")
 
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", boom)
+    monkeypatch.setattr("citesearch.worker.dispatch", boom)
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     await process_job(make_settings(), {"job_id": "job-2", "kind": "ingest", "source": "bad.pdf"})
 
@@ -127,14 +127,14 @@ async def test_process_job_keeps_the_message_of_the_projects_typed_errors(monkey
     def boom(source):
         raise PathSecurityError("Path escapes the docs directory")
 
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", boom)
+    monkeypatch.setattr("citesearch.worker.dispatch", boom)
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     await process_job(make_settings(), {"job_id": "job-2", "kind": "ingest", "source": "../x"})
 
@@ -143,17 +143,17 @@ async def test_process_job_keeps_the_message_of_the_projects_typed_errors(monkey
 
 async def test_process_job_handles_the_index_kind(monkeypatch, tmp_path):
     docs = [Document(page_content="hi", metadata={"source": "a.txt", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch_all_under_docs_dir", lambda s: (docs, 3))
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: None)
+    monkeypatch.setattr("citesearch.worker.dispatch_all_under_docs_dir", lambda s: (docs, 3))
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: None)
     pruned = []
-    monkeypatch.setattr("ask_the_docs.worker.prune_missing_docs_sources", lambda s: pruned.append(s))
+    monkeypatch.setattr("citesearch.worker.prune_missing_docs_sources", lambda s: pruned.append(s))
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, result, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     await process_job(make_settings(), {"job_id": "job-3", "kind": "index", "source": None})
 
@@ -162,11 +162,11 @@ async def test_process_job_handles_the_index_kind(monkeypatch, tmp_path):
 
 
 async def test_process_job_prunes_even_when_the_docs_dir_is_now_empty(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.worker.dispatch_all_under_docs_dir", lambda s: ([], 0))
+    monkeypatch.setattr("citesearch.worker.dispatch_all_under_docs_dir", lambda s: ([], 0))
     pruned = []
-    monkeypatch.setattr("ask_the_docs.worker.prune_missing_docs_sources", lambda s: pruned.append(s))
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.prune_missing_docs_sources", lambda s: pruned.append(s))
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     await process_job(make_settings(), {"job_id": "job-3", "kind": "index", "source": None})
 
@@ -174,7 +174,7 @@ async def test_process_job_prunes_even_when_the_docs_dir_is_now_empty(monkeypatc
 
 
 async def test_process_job_handles_the_remove_kind(monkeypatch, tmp_path):
-    from ask_the_docs.ingest import make_source_doc_id
+    from citesearch.ingest import make_source_doc_id
 
     settings = Settings(
         generator=ProviderConfig(provider="ollama", model="llama3.1:8b"),
@@ -182,14 +182,14 @@ async def test_process_job_handles_the_remove_kind(monkeypatch, tmp_path):
         docs_dir=tmp_path,
     )
     removed = []
-    monkeypatch.setattr("ask_the_docs.worker.remove_sources", lambda ids, s: removed.append(ids))
+    monkeypatch.setattr("citesearch.worker.remove_sources", lambda ids, s: removed.append(ids))
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, result, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     await process_job(settings, {"job_id": "job-r", "kind": "remove", "source": "a.pdf"})
 
@@ -204,16 +204,16 @@ async def test_process_job_is_safe_to_run_twice_for_the_same_job_id(monkeypatch)
     dispatch/build_index are idempotent (roadmap item 1) and update_job
     simply overwrites status each time, not because of anything new here."""
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
     build_calls = []
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: build_calls.append(d))
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: build_calls.append(d))
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, result, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     payload = {"job_id": "job-4", "kind": "ingest", "source": "a.pdf"}
     await process_job(make_settings(), payload)
@@ -225,10 +225,10 @@ async def test_process_job_is_safe_to_run_twice_for_the_same_job_id(monkeypatch)
 
 async def test_process_job_increments_ingest_job_total_on_success(monkeypatch):
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: None)
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: None)
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     before = _counter_value("ingest_job", status="success")
 
@@ -242,9 +242,9 @@ async def test_process_job_increments_ingest_job_total_on_failure(monkeypatch):
     def boom(source):
         raise RuntimeError("load failed")
 
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", boom)
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.dispatch", boom)
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     before = _counter_value("ingest_job", status="failure")
 
@@ -256,10 +256,10 @@ async def test_process_job_increments_ingest_job_total_on_failure(monkeypatch):
 
 async def test_process_job_observes_build_index_latency(monkeypatch):
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: None)
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: None)
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     before = _histogram_count("build_index_latency")
 
@@ -273,10 +273,10 @@ async def test_process_job_skips_latency_observation_when_enqueued_at_missing(mo
     """Review Focus: a payload from an older publisher (or any caller that
     never set enqueued_at) must not crash process_job."""
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: None)
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: None)
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     before = _histogram_count("worker_job_latency")
 
@@ -290,10 +290,10 @@ async def test_process_job_skips_latency_observation_when_enqueued_at_missing(mo
 
 async def test_process_job_skips_latency_observation_when_enqueued_at_unparsable(monkeypatch):
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: None)
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: None)
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     before = _histogram_count("worker_job_latency")
 
@@ -306,10 +306,10 @@ async def test_process_job_skips_latency_observation_when_enqueued_at_unparsable
 
 async def test_process_job_observes_worker_job_latency_when_enqueued_at_present(monkeypatch):
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: None)
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: None)
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
 
     before = _histogram_count("worker_job_latency")
 
@@ -327,10 +327,10 @@ async def test_process_job_observes_worker_job_latency_when_enqueued_at_present(
 
 async def test_process_job_does_not_block_the_event_loop_during_build_index(monkeypatch):
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
-    monkeypatch.setattr("ask_the_docs.worker.build_index", lambda d, s: time.sleep(0.3))
-    monkeypatch.setattr("ask_the_docs.worker.update_job", lambda *a, **k: _noop())
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.build_index", lambda d, s: time.sleep(0.3))
+    monkeypatch.setattr("citesearch.worker.update_job", lambda *a, **k: _noop())
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
     ticks = 0
 
     async def ticker():
@@ -381,7 +381,7 @@ async def test_consume_once_acks_a_successfully_processed_message(monkeypatch):
     async def fake_process_job(settings, payload):
         processed.append(payload)
 
-    monkeypatch.setattr("ask_the_docs.worker.process_job", fake_process_job)
+    monkeypatch.setattr("citesearch.worker.process_job", fake_process_job)
 
     await _consume_once(make_settings(), sub)
 
@@ -390,14 +390,14 @@ async def test_consume_once_acks_a_successfully_processed_message(monkeypatch):
 
 
 async def test_consume_once_keeps_a_long_job_alive_with_in_progress_heartbeats(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.worker.WORKER_HEARTBEAT_SECONDS", 0.02)
+    monkeypatch.setattr("citesearch.worker.WORKER_HEARTBEAT_SECONDS", 0.02)
     msg = FakeMsg(json.dumps({"job_id": "job-1", "kind": "ingest", "source": "a.pdf"}).encode())
     sub = FakeSub([[msg]])
 
     async def slow_process_job(settings, payload):
         await asyncio.sleep(0.2)
 
-    monkeypatch.setattr("ask_the_docs.worker.process_job", slow_process_job)
+    monkeypatch.setattr("citesearch.worker.process_job", slow_process_job)
 
     await _consume_once(make_settings(), sub)
 
@@ -418,7 +418,7 @@ async def test_consume_once_leaves_a_message_unacked_and_does_not_raise_when_pro
     async def failing_process_job(settings, payload):
         raise ConnectionError("redis down mid-job")
 
-    monkeypatch.setattr("ask_the_docs.worker.process_job", failing_process_job)
+    monkeypatch.setattr("citesearch.worker.process_job", failing_process_job)
 
     await _consume_once(make_settings(), sub)  # must not raise
 
@@ -442,7 +442,7 @@ async def test_consume_once_parents_process_job_on_the_extracted_trace_context(m
     async def fake_process_job(settings, payload):
         captured["trace_id"] = format(trace_api.get_current_span().get_span_context().trace_id, "032x")
 
-    monkeypatch.setattr("ask_the_docs.worker.process_job", fake_process_job)
+    monkeypatch.setattr("citesearch.worker.process_job", fake_process_job)
 
     await _consume_once(make_settings(), sub)
 
@@ -454,7 +454,7 @@ async def test_consume_once_extracts_trace_context_without_a_traceparent_key(mon
     an older publisher) must not crash extraction."""
     msg = FakeMsg(json.dumps({"job_id": "job-1", "kind": "ingest", "source": "a.pdf"}).encode())
     sub = FakeSub([[msg]])
-    monkeypatch.setattr("ask_the_docs.worker.process_job", lambda settings, payload: _noop())
+    monkeypatch.setattr("citesearch.worker.process_job", lambda settings, payload: _noop())
 
     await _consume_once(make_settings(), sub)  # must not raise
 
@@ -469,7 +469,7 @@ async def test_consume_once_drops_an_unparseable_message_without_crashing(monkey
     msg = FakeMsg(b"not valid json")
     sub = FakeSub([[msg]])
     called = []
-    monkeypatch.setattr("ask_the_docs.worker.process_job", lambda *a: called.append(a))
+    monkeypatch.setattr("citesearch.worker.process_job", lambda *a: called.append(a))
 
     await _consume_once(make_settings(), sub)  # must not raise
 
@@ -482,7 +482,7 @@ async def test_consume_once_terminates_a_payload_that_is_not_a_json_object(monke
     msg = FakeMsg(b"[1, 2]")
     sub = FakeSub([[msg]])
     called = []
-    monkeypatch.setattr("ask_the_docs.worker.process_job", lambda *a: called.append(a))
+    monkeypatch.setattr("citesearch.worker.process_job", lambda *a: called.append(a))
 
     await _consume_once(make_settings(), sub)  # must not raise
 
@@ -491,9 +491,9 @@ async def test_consume_once_terminates_a_payload_that_is_not_a_json_object(monke
 
 
 async def test_run_worker_subscribes_with_a_generous_ack_wait(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.worker.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.worker.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.worker.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.worker.configure_tracing", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.worker.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.worker.configure_metrics", lambda service_name, settings: None)
     calls = {}
 
     class FakeJetStream:
@@ -511,7 +511,7 @@ async def test_run_worker_subscribes_with_a_generous_ack_wait(monkeypatch):
     async def fake_connect(url):
         return FakeNatsClient()
 
-    monkeypatch.setattr("ask_the_docs.worker.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.worker.nats.connect", fake_connect)
 
     with pytest.raises(asyncio.CancelledError):
         await run_worker(make_settings())
@@ -527,11 +527,11 @@ async def test_run_worker_configures_tracing(monkeypatch):
     single span (the actual bug this test pins)."""
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.worker.configure_tracing",
+        "citesearch.worker.configure_tracing",
         lambda service_name, settings: captured.setdefault("service_name", service_name),
     )
-    monkeypatch.setattr("ask_the_docs.worker.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.worker.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.worker.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.worker.configure_metrics", lambda service_name, settings: None)
 
     class FakeJetStream:
         async def add_stream(self, **kwargs):
@@ -547,12 +547,12 @@ async def test_run_worker_configures_tracing(monkeypatch):
     async def fake_connect(url):
         return FakeNatsClient()
 
-    monkeypatch.setattr("ask_the_docs.worker.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.worker.nats.connect", fake_connect)
 
     with pytest.raises(asyncio.CancelledError):
         await run_worker(make_settings())
 
-    assert captured["service_name"] == "ask-the-docs-worker"
+    assert captured["service_name"] == "citesearch-worker"
 
 
 async def test_run_worker_configures_logging_and_metrics(monkeypatch):
@@ -563,15 +563,15 @@ async def test_run_worker_configures_logging_and_metrics(monkeypatch):
     sequence."""
     order = []
     monkeypatch.setattr(
-        "ask_the_docs.worker.configure_tracing",
+        "citesearch.worker.configure_tracing",
         lambda service_name, settings: order.append(("tracing", service_name)),
     )
     monkeypatch.setattr(
-        "ask_the_docs.worker.configure_logging",
+        "citesearch.worker.configure_logging",
         lambda service_name, settings: order.append(("logging", service_name)),
     )
     monkeypatch.setattr(
-        "ask_the_docs.worker.configure_metrics",
+        "citesearch.worker.configure_metrics",
         lambda service_name, settings: order.append(("metrics", service_name)),
     )
 
@@ -589,15 +589,15 @@ async def test_run_worker_configures_logging_and_metrics(monkeypatch):
     async def fake_connect(url):
         return FakeNatsClient()
 
-    monkeypatch.setattr("ask_the_docs.worker.nats.connect", fake_connect)
+    monkeypatch.setattr("citesearch.worker.nats.connect", fake_connect)
 
     with pytest.raises(asyncio.CancelledError):
         await run_worker(make_settings())
 
     assert order == [
-        ("tracing", "ask-the-docs-worker"),
-        ("logging", "ask-the-docs-worker"),
-        ("metrics", "ask-the-docs-worker"),
+        ("tracing", "citesearch-worker"),
+        ("logging", "citesearch-worker"),
+        ("metrics", "citesearch-worker"),
     ]
 
 
@@ -629,7 +629,7 @@ async def test_sample_queue_depth_logs_and_continues_on_consumer_info_failure(mo
     must not take the worker loop down -- it's logged and skipped."""
     js = FakeJetStreamWithConsumerInfo(raises=RuntimeError("consumer not found"))
 
-    with caplog.at_level(logging.WARNING, logger="ask_the_docs.worker"):
+    with caplog.at_level(logging.WARNING, logger="citesearch.worker"):
         await _sample_queue_depth(js)  # must not raise
 
     assert any("queue depth" in r.getMessage().lower() for r in caplog.records if r.levelno == logging.WARNING)
@@ -638,27 +638,27 @@ async def test_sample_queue_depth_logs_and_continues_on_consumer_info_failure(mo
 def _patch_warm_pipeline(monkeypatch, *, bump):
     state = {"generation": 1}
     docs = [Document(page_content="hi", metadata={"source": "a.pdf", "source_doc_id": "a"})]
-    monkeypatch.setattr("ask_the_docs.worker.dispatch", lambda source: docs)
+    monkeypatch.setattr("citesearch.worker.dispatch", lambda source: docs)
 
     def fake_build_index(d, s):
         state["generation"] += bump
 
-    monkeypatch.setattr("ask_the_docs.worker.build_index", fake_build_index)
-    monkeypatch.setattr("ask_the_docs.worker.get_index_generation", lambda s: state["generation"])
+    monkeypatch.setattr("citesearch.worker.build_index", fake_build_index)
+    monkeypatch.setattr("citesearch.worker.get_index_generation", lambda s: state["generation"])
     updates = []
 
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updates.append((job_id, status, error))
 
-    monkeypatch.setattr("ask_the_docs.worker.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.worker.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.worker.get_async_cache_client", lambda settings: RecordingAsyncRedis())
     return updates
 
 
 async def test_process_job_warms_bm25_once_after_a_job_that_changed_the_index(monkeypatch):
     updates = _patch_warm_pipeline(monkeypatch, bump=1)
     warmed = []
-    monkeypatch.setattr("ask_the_docs.worker.get_bm25_index", lambda s: warmed.append(s))
+    monkeypatch.setattr("citesearch.worker.get_bm25_index", lambda s: warmed.append(s))
 
     await process_job(make_settings(), {"job_id": "j", "kind": "ingest", "source": "a.pdf"})
 
@@ -669,7 +669,7 @@ async def test_process_job_warms_bm25_once_after_a_job_that_changed_the_index(mo
 async def test_process_job_does_not_warm_bm25_when_the_index_is_unchanged(monkeypatch):
     _patch_warm_pipeline(monkeypatch, bump=0)
     warmed = []
-    monkeypatch.setattr("ask_the_docs.worker.get_bm25_index", lambda s: warmed.append(s))
+    monkeypatch.setattr("citesearch.worker.get_bm25_index", lambda s: warmed.append(s))
 
     await process_job(make_settings(), {"job_id": "j", "kind": "ingest", "source": "a.pdf"})
 
@@ -682,7 +682,7 @@ async def test_process_job_stays_done_when_the_bm25_warm_fails(monkeypatch, capl
     def boom(settings):
         raise RuntimeError("valkey down")
 
-    monkeypatch.setattr("ask_the_docs.worker.get_bm25_index", boom)
+    monkeypatch.setattr("citesearch.worker.get_bm25_index", boom)
 
     with caplog.at_level(logging.WARNING):
         await process_job(make_settings(), {"job_id": "j", "kind": "ingest", "source": "a.pdf"})

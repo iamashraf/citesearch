@@ -9,9 +9,9 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from neo4j.exceptions import Neo4jError, ServiceUnavailable
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.graph_extract import Triplet
-from ask_the_docs.index import (
+from citesearch.config import ProviderConfig, Settings
+from citesearch.graph_extract import Triplet
+from citesearch.index import (
     _bump_index_generation,
     CHUNK_SIZE,
     INDEX_WRITE_BATCH_SIZE,
@@ -29,7 +29,7 @@ from ask_the_docs.index import (
     remove_sources,
     load_index,
 )
-from ask_the_docs.llm import OllamaUnavailableError
+from citesearch.llm import OllamaUnavailableError
 
 
 def make_settings(tmp_path, embeddings_backend: str = "ollama", graph_enabled: bool = False) -> Settings:
@@ -165,16 +165,16 @@ def test_chunk_documents_content_hash_changes_with_content_format():
 
 def test_chunk_documents_content_hash_changes_with_chunk_settings(monkeypatch):
     base = _content_hash(["hello"])
-    monkeypatch.setattr("ask_the_docs.index.CHUNK_SIZE", 256)
+    monkeypatch.setattr("citesearch.index.CHUNK_SIZE", 256)
     assert _content_hash(["hello"]) != base
-    monkeypatch.setattr("ask_the_docs.index.CHUNK_SIZE", 512)
-    monkeypatch.setattr("ask_the_docs.index.CHUNK_OVERLAP", 10)
+    monkeypatch.setattr("citesearch.index.CHUNK_SIZE", 512)
+    monkeypatch.setattr("citesearch.index.CHUNK_OVERLAP", 10)
     assert _content_hash(["hello"]) != base
 
 
 def test_build_index_reembeds_an_unchanged_source_when_the_embedding_model_changes(tmp_path, monkeypatch):
     counting = CountingEmbeddings()
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: counting)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: counting)
     settings = make_settings(tmp_path)
     doc = Document(page_content="hello world", metadata={"source": "a.txt", "source_doc_id": "a"})
     build_index([doc], settings)
@@ -254,7 +254,7 @@ def test_get_collection_name_differs_by_backend(tmp_path):
 
 
 def test_build_index_then_load_index_round_trips(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     doc = Document(
         page_content="Attention is all you need for this transformer paper.",
@@ -270,8 +270,8 @@ def test_build_index_then_load_index_round_trips(tmp_path, monkeypatch):
 
 
 def test_load_index_is_resident_across_calls_at_the_same_generation(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.index.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_index_generation", lambda settings: 1)
     settings = make_settings(tmp_path)
 
     first = load_index(settings)
@@ -281,9 +281,9 @@ def test_load_index_is_resident_across_calls_at_the_same_generation(tmp_path, mo
 
 
 def test_load_index_reloads_when_generation_changes(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     generations = iter([1, 2])
-    monkeypatch.setattr("ask_the_docs.index.get_index_generation", lambda settings: next(generations))
+    monkeypatch.setattr("citesearch.index.get_index_generation", lambda settings: next(generations))
     settings = make_settings(tmp_path)
 
     first = load_index(settings)
@@ -296,8 +296,8 @@ def test_load_index_does_not_collide_across_different_index_dirs_at_the_same_gen
     """Same backend (same collection name), same generation (0, both fresh)
     -- without persist_directory in the cache key, these would incorrectly
     share a cached Chroma client."""
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.index.get_index_generation", lambda settings: 0)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_index_generation", lambda settings: 0)
     settings_a = make_settings(tmp_path / "a")
     settings_b = make_settings(tmp_path / "b")
 
@@ -311,7 +311,7 @@ def test_load_index_reloads_only_once_under_concurrent_misses(tmp_path, monkeypa
     """Two threads missing on the same generation at the same time must
     not each independently reconstruct the Chroma client -- the second
     should block on the first (the lock) and then reuse its result."""
-    monkeypatch.setattr("ask_the_docs.index.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.index.get_index_generation", lambda settings: 1)
     settings = make_settings(tmp_path)
 
     build_count = {"n": 0}
@@ -324,7 +324,7 @@ def test_load_index_reloads_only_once_under_concurrent_misses(tmp_path, monkeypa
         release_thread1.wait(timeout=5)
         return FakeEmbeddings()
 
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", slow_get_embeddings)
+    monkeypatch.setattr("citesearch.index.get_embeddings", slow_get_embeddings)
 
     results = []
 
@@ -349,7 +349,7 @@ def test_load_index_reloads_only_once_under_concurrent_misses(tmp_path, monkeypa
 
 def test_build_index_reingesting_unchanged_doc_is_a_noop(tmp_path, monkeypatch):
     counting = CountingEmbeddings()
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: counting)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: counting)
     settings = make_settings(tmp_path)
     doc = Document(page_content="word " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
 
@@ -364,7 +364,7 @@ def test_build_index_reingesting_unchanged_doc_is_a_noop(tmp_path, monkeypatch):
 
 
 def test_build_index_reingesting_changed_doc_replaces_old_chunks(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     doc_v1 = Document(page_content="alpha " * 200, metadata={"source": "a.pdf", "source_doc_id": "docA"})
     doc_v2 = Document(page_content="omega " * 200, metadata={"source": "a.pdf", "source_doc_id": "docA"})
@@ -380,7 +380,7 @@ def test_build_index_reingesting_changed_doc_replaces_old_chunks(tmp_path, monke
 
 def test_build_index_mixed_batch_only_replaces_the_changed_source(tmp_path, monkeypatch):
     counting = CountingEmbeddings()
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: counting)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: counting)
     settings = make_settings(tmp_path)
     doc_a = Document(page_content="alpha " * 200, metadata={"source": "a.pdf", "source_doc_id": "docA"})
     doc_b_v1 = Document(page_content="beta " * 200, metadata={"source": "b.pdf", "source_doc_id": "docB"})
@@ -403,7 +403,7 @@ def test_build_index_treats_a_stale_partial_write_as_changed(tmp_path, monkeypat
     """Simulates a prior crash: a leftover chunk set whose content_hash
     doesn't match what the current input would produce. Must be replaced,
     not left in place alongside the fresh chunks."""
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     stale_chunk = Document(
         page_content="leftover from a crashed ingest",
@@ -420,7 +420,7 @@ def test_build_index_treats_a_stale_partial_write_as_changed(tmp_path, monkeypat
 
 
 def test_build_index_with_empty_docs_list_is_a_noop(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
 
     build_index([], settings)  # must not raise
@@ -429,7 +429,7 @@ def test_build_index_with_empty_docs_list_is_a_noop(tmp_path, monkeypatch):
 
 
 def test_build_index_wraps_non_ollama_write_failures(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
 
     class BrokenChroma:
         def get(self, where, include):
@@ -438,7 +438,7 @@ def test_build_index_wraps_non_ollama_write_failures(tmp_path, monkeypatch):
         def add_documents(self, docs, ids=None):
             raise RuntimeError("disk full")
 
-    monkeypatch.setattr("ask_the_docs.index.load_index", lambda settings: BrokenChroma())
+    monkeypatch.setattr("citesearch.index.load_index", lambda settings: BrokenChroma())
     doc = Document(page_content="hello", metadata={"source": "a.txt", "source_doc_id": "a"})
 
     with pytest.raises(IndexWriteError) as exc_info:
@@ -447,7 +447,7 @@ def test_build_index_wraps_non_ollama_write_failures(tmp_path, monkeypatch):
 
 
 def test_build_index_lets_ollama_unavailable_propagate_unwrapped(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
 
     class UnreachableChroma:
         def get(self, where, include):
@@ -456,7 +456,7 @@ def test_build_index_lets_ollama_unavailable_propagate_unwrapped(tmp_path, monke
         def add_documents(self, docs, ids=None):
             raise OllamaUnavailableError("could not reach ollama")
 
-    monkeypatch.setattr("ask_the_docs.index.load_index", lambda settings: UnreachableChroma())
+    monkeypatch.setattr("citesearch.index.load_index", lambda settings: UnreachableChroma())
     doc = Document(page_content="hello", metadata={"source": "a.txt", "source_doc_id": "a"})
 
     with pytest.raises(OllamaUnavailableError):
@@ -466,14 +466,14 @@ def test_build_index_lets_ollama_unavailable_propagate_unwrapped(tmp_path, monke
 def test_build_index_surfaces_an_unreachable_ollama_embedder_as_ollama_unavailable(tmp_path, monkeypatch):
     import requests
 
-    from ask_the_docs.embeddings import OllamaEmbeddings
+    from citesearch.embeddings import OllamaEmbeddings
 
     def refuse(url, json, timeout):
         raise requests.ConnectionError("refused")
 
     monkeypatch.setattr(requests, "post", refuse)
     monkeypatch.setattr(
-        "ask_the_docs.index.get_embeddings", lambda settings: OllamaEmbeddings(model="m", base_url="http://x")
+        "citesearch.index.get_embeddings", lambda settings: OllamaEmbeddings(model="m", base_url="http://x")
     )
     doc = Document(page_content="hello", metadata={"source": "a.txt", "source_doc_id": "a"})
 
@@ -495,7 +495,7 @@ def test_build_index_wraps_chroma_read_and_delete_failures(tmp_path, monkeypatch
         def add_documents(self, docs, ids=None):
             pass
 
-    monkeypatch.setattr("ask_the_docs.index.load_index", lambda settings: BrokenChroma())
+    monkeypatch.setattr("citesearch.index.load_index", lambda settings: BrokenChroma())
     doc = Document(page_content="hello", metadata={"source": "a.txt", "source_doc_id": "a"})
 
     with pytest.raises(IndexWriteError):
@@ -503,7 +503,7 @@ def test_build_index_wraps_chroma_read_and_delete_failures(tmp_path, monkeypatch
 
 
 def test_build_index_failed_insert_leaves_the_old_chunks_intact(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     build_index([Document(page_content="v1 text", metadata={"source": "a.pdf", "source_doc_id": "docA"})], settings)
     index = load_index(settings)
@@ -517,7 +517,7 @@ def test_build_index_failed_insert_leaves_the_old_chunks_intact(tmp_path, monkey
 
 
 def test_build_index_replace_leaves_only_the_new_deterministic_chunk_ids(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     build_index([Document(page_content="v1 text", metadata={"source": "a.pdf", "source_doc_id": "docA"})], settings)
     doc_v2 = Document(page_content="v2 text", metadata={"source": "a.pdf", "source_doc_id": "docA"})
@@ -530,7 +530,7 @@ def test_build_index_replace_leaves_only_the_new_deterministic_chunk_ids(tmp_pat
 
 def test_build_index_running_the_same_replace_twice_does_not_duplicate(tmp_path, monkeypatch):
     """Simulates redelivery/a concurrent worker that planned before the first finished."""
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     build_index([Document(page_content="v1 text", metadata={"source": "a.pdf", "source_doc_id": "docA"})], settings)
     doc_v2 = Document(page_content="v2 text", metadata={"source": "a.pdf", "source_doc_id": "docA"})
@@ -538,7 +538,7 @@ def test_build_index_running_the_same_replace_twice_does_not_duplicate(tmp_path,
     index = load_index(settings)
     stale_view = {"ids": [], "metadatas": []}
     monkeypatch.setattr(index, "get", lambda **kw: stale_view)
-    monkeypatch.setattr("ask_the_docs.index.load_index", lambda settings: index)
+    monkeypatch.setattr("citesearch.index.load_index", lambda settings: index)
 
     build_index([doc_v2], settings)
 
@@ -556,7 +556,7 @@ def _stored_ids_by_text(settings) -> dict[str, str]:
 
 
 def test_build_index_keeps_the_id_of_an_unchanged_chunk_that_moved(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     build_index([_markdown_doc("Alpha", "Beta")], settings)
     before = _stored_ids_by_text(settings)
@@ -569,7 +569,7 @@ def test_build_index_keeps_the_id_of_an_unchanged_chunk_that_moved(tmp_path, mon
 
 
 def test_build_index_stores_identical_chunks_of_one_document_once(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
 
     build_index([_markdown_doc("Notice", "Body", "Notice")], settings)
@@ -579,7 +579,7 @@ def test_build_index_stores_identical_chunks_of_one_document_once(tmp_path, monk
 
 
 def test_build_index_keeps_identical_text_from_two_documents(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     docs = [Document(page_content="same text", metadata={"source": s, "source_doc_id": s}) for s in ("a", "b")]
 
@@ -605,7 +605,7 @@ def _stored_chunk(settings, text: str):
 
 def test_build_index_embeds_only_new_chunks_and_refreshes_kept_ones(tmp_path, monkeypatch):
     recording = _RecordingEmbeddings()
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: recording)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: recording)
     settings = make_settings(tmp_path)
     build_index([_markdown_doc("Alpha", "Beta", "Gone")], settings)
     vector_before, metadata_before = _stored_chunk(settings, "Beta\nBeta body text.")
@@ -623,7 +623,7 @@ def test_build_index_embeds_only_new_chunks_and_refreshes_kept_ones(tmp_path, mo
 
 def test_build_index_a_pure_removal_embeds_nothing_and_bumps_the_generation(tmp_path, monkeypatch):
     recording = _RecordingEmbeddings()
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: recording)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: recording)
     settings = make_settings(tmp_path)
     build_index([_markdown_doc("Alpha", "Beta")], settings)
     generation = get_index_generation(settings)
@@ -638,7 +638,7 @@ def test_build_index_a_pure_removal_embeds_nothing_and_bumps_the_generation(tmp_
 
 def test_build_index_reingesting_an_unchanged_doc_with_duplicates_is_a_noop(tmp_path, monkeypatch):
     recording = _RecordingEmbeddings()
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: recording)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: recording)
     settings = make_settings(tmp_path)
     build_index([_markdown_doc("Notice", "Body", "Notice")], settings)
     generation = get_index_generation(settings)
@@ -651,7 +651,7 @@ def test_build_index_reingesting_an_unchanged_doc_with_duplicates_is_a_noop(tmp_
 
 
 def test_build_index_passes_kept_chunks_of_a_changed_source_to_build_graph(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     captured = _capture_build_graph(monkeypatch)
     settings = make_settings(tmp_path, graph_enabled=True)
     build_index([_markdown_doc("Alpha", "Beta")], settings)
@@ -662,7 +662,7 @@ def test_build_index_passes_kept_chunks_of_a_changed_source_to_build_graph(tmp_p
 
 
 def test_get_all_chunks_returns_every_indexed_chunk(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     docs = [
         Document(page_content="word " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"}),
@@ -678,7 +678,7 @@ def test_get_all_chunks_returns_every_indexed_chunk(tmp_path, monkeypatch):
 
 
 def _build_two_doc_index(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     docs = [
         Document(page_content="alpha " * 200, metadata={"source": "a.pdf", "source_doc_id": "docA"}),
@@ -721,13 +721,13 @@ def test_get_chunks_by_refs_returns_empty_list_for_no_refs(tmp_path, monkeypatch
     def no_fetch(settings):
         raise AssertionError("no refs must not touch Chroma")
 
-    monkeypatch.setattr("ask_the_docs.index.load_index", no_fetch)
+    monkeypatch.setattr("citesearch.index.load_index", no_fetch)
 
     assert get_chunks_by_refs(make_settings(tmp_path), []) == []
 
 
 def test_get_chunk_count_matches_number_of_chunks_built(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     doc = Document(page_content="word " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
 
@@ -739,7 +739,7 @@ def test_get_chunk_count_matches_number_of_chunks_built(tmp_path, monkeypatch):
 
 def test_build_graph_skipped_when_graph_disabled(tmp_path, monkeypatch):
     called = []
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: called.append(1) or [])
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: called.append(1) or [])
     settings = make_settings(tmp_path, graph_enabled=False)
 
     build_graph([make_chunk("doc1", 0, "text")], settings)
@@ -748,20 +748,20 @@ def test_build_graph_skipped_when_graph_disabled(tmp_path, monkeypatch):
 
 
 def test_build_graph_degrades_when_graph_client_unreachable(tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", lambda triplets, s: triplets)
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
+    monkeypatch.setattr("citesearch.index.resolve_entities", lambda triplets, s: triplets)
 
     def boom(settings):
         raise ServiceUnavailable("down")
 
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", boom)
+    monkeypatch.setattr("citesearch.index.get_graph_client", boom)
     detect_calls = []
     summarize_calls = []
     monkeypatch.setattr(
-        "ask_the_docs.index.run_community_detection", lambda d: detect_calls.append(d)
+        "citesearch.index.run_community_detection", lambda d: detect_calls.append(d)
     )
     monkeypatch.setattr(
-        "ask_the_docs.index.summarize_communities", lambda d, s: summarize_calls.append(d)
+        "citesearch.index.summarize_communities", lambda d, s: summarize_calls.append(d)
     )
     settings = make_settings(tmp_path, graph_enabled=True)
 
@@ -769,7 +769,7 @@ def test_build_graph_degrades_when_graph_client_unreachable(tmp_path, monkeypatc
         build_graph([make_chunk("doc1", 0, "text")], settings)  # must not raise
 
     assert any(
-        record.name == "ask_the_docs.index" and "graph" in record.message.lower()
+        record.name == "citesearch.index" and "graph" in record.message.lower()
         for record in caplog.records
     )
     # No driver was ever obtained, so there's nothing to run community
@@ -781,21 +781,21 @@ def test_build_graph_degrades_when_graph_client_unreachable(tmp_path, monkeypatc
 
 
 def test_build_graph_degrades_when_write_graph_raises(tmp_path, monkeypatch, caplog):
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", lambda triplets, s: triplets)
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "fake-driver")
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
+    monkeypatch.setattr("citesearch.index.resolve_entities", lambda triplets, s: triplets)
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "fake-driver")
 
     def boom(driver, chunk_triplets):
         raise Neo4jError("boom")
 
-    monkeypatch.setattr("ask_the_docs.index.write_graph", boom)
+    monkeypatch.setattr("citesearch.index.write_graph", boom)
     settings = make_settings(tmp_path, graph_enabled=True)
 
     with caplog.at_level(logging.WARNING):
         build_graph([make_chunk("doc1", 0, "text")], settings)  # must not raise
 
     assert any(
-        record.name == "ask_the_docs.index" and "graph" in record.message.lower()
+        record.name == "citesearch.index" and "graph" in record.message.lower()
         for record in caplog.records
     )
 
@@ -807,14 +807,14 @@ def test_build_graph_degrades_when_extract_triplets_raises(tmp_path, monkeypatch
     def boom(chunk_text, settings):
         raise OllamaUnavailableError("ollama is down")
 
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", boom)
+    monkeypatch.setattr("citesearch.index.extract_triplets", boom)
     settings = make_settings(tmp_path, graph_enabled=True)
 
     with caplog.at_level(logging.WARNING):
         build_graph([make_chunk("doc1", 0, "text")], settings)  # must not raise
 
     assert any(
-        record.name == "ask_the_docs.index" and "graph" in record.message.lower()
+        record.name == "citesearch.index" and "graph" in record.message.lower()
         for record in caplog.records
     )
 
@@ -830,15 +830,15 @@ def test_build_graph_continues_past_extraction_failure_for_one_chunk(tmp_path, m
         ]
 
     written = {}
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", flaky_extract)
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", lambda triplets, s: triplets)
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "fake-driver")
-    monkeypatch.setattr("ask_the_docs.index.clear_graph", lambda d: None)
+    monkeypatch.setattr("citesearch.index.extract_triplets", flaky_extract)
+    monkeypatch.setattr("citesearch.index.resolve_entities", lambda triplets, s: triplets)
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "fake-driver")
+    monkeypatch.setattr("citesearch.index.clear_graph", lambda d: None)
     monkeypatch.setattr(
-        "ask_the_docs.index.write_graph", lambda driver, chunk_triplets: written.update(ct=chunk_triplets)
+        "citesearch.index.write_graph", lambda driver, chunk_triplets: written.update(ct=chunk_triplets)
     )
-    monkeypatch.setattr("ask_the_docs.index.run_community_detection", lambda driver: None)
-    monkeypatch.setattr("ask_the_docs.index.summarize_communities", lambda driver, s: None)
+    monkeypatch.setattr("citesearch.index.run_community_detection", lambda driver: None)
+    monkeypatch.setattr("citesearch.index.summarize_communities", lambda driver, s: None)
 
     chunks = [
         make_chunk("doc1", 0, "doc1 text"),
@@ -875,11 +875,11 @@ def test_build_graph_pairs_resolved_triplets_with_correct_chunk_refs(tmp_path, m
         written["chunk_triplets"] = chunk_triplets
         written["driver"] = driver
 
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", fake_extract)
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", fake_resolve)
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "fake-driver")
-    monkeypatch.setattr("ask_the_docs.index.clear_graph", lambda d: None)
-    monkeypatch.setattr("ask_the_docs.index.write_graph", fake_write_graph)
+    monkeypatch.setattr("citesearch.index.extract_triplets", fake_extract)
+    monkeypatch.setattr("citesearch.index.resolve_entities", fake_resolve)
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "fake-driver")
+    monkeypatch.setattr("citesearch.index.clear_graph", lambda d: None)
+    monkeypatch.setattr("citesearch.index.write_graph", fake_write_graph)
 
     chunks = [
         make_chunk("doc1", 0, "doc1 text"),
@@ -910,15 +910,15 @@ def test_build_graph_noop_safe_with_empty_chunks_list(tmp_path, monkeypatch):
     resolve_calls = []
     get_client_calls = []
     write_calls = []
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: extract_calls.append(1) or [])
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: extract_calls.append(1) or [])
     monkeypatch.setattr(
-        "ask_the_docs.index.resolve_entities", lambda triplets, s: resolve_calls.append(1) or triplets
+        "citesearch.index.resolve_entities", lambda triplets, s: resolve_calls.append(1) or triplets
     )
     monkeypatch.setattr(
-        "ask_the_docs.index.get_graph_client", lambda s: get_client_calls.append(1) or "fake-driver"
+        "citesearch.index.get_graph_client", lambda s: get_client_calls.append(1) or "fake-driver"
     )
     monkeypatch.setattr(
-        "ask_the_docs.index.write_graph", lambda driver, chunk_triplets: write_calls.append(chunk_triplets)
+        "citesearch.index.write_graph", lambda driver, chunk_triplets: write_calls.append(chunk_triplets)
     )
     settings = make_settings(tmp_path, graph_enabled=True)
 
@@ -937,12 +937,12 @@ def test_build_graph_noop_safe_when_every_chunk_extracts_zero_triplets(tmp_path,
     # fences, so extract_triplets degrades every chunk to [] (Task 3).
     resolve_calls = []
     get_client_calls = []
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [])
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [])
     monkeypatch.setattr(
-        "ask_the_docs.index.resolve_entities", lambda triplets, s: resolve_calls.append(1) or triplets
+        "citesearch.index.resolve_entities", lambda triplets, s: resolve_calls.append(1) or triplets
     )
     monkeypatch.setattr(
-        "ask_the_docs.index.get_graph_client", lambda s: get_client_calls.append(1) or "fake-driver"
+        "citesearch.index.get_graph_client", lambda s: get_client_calls.append(1) or "fake-driver"
     )
     settings = make_settings(tmp_path, graph_enabled=True)
 
@@ -954,18 +954,18 @@ def test_build_graph_noop_safe_when_every_chunk_extracts_zero_triplets(tmp_path,
 
 def test_build_graph_runs_community_detection_and_summarization_after_write(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", lambda triplets, s: triplets)
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "fake-driver")
-    monkeypatch.setattr("ask_the_docs.index.clear_graph", lambda d: None)
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
+    monkeypatch.setattr("citesearch.index.resolve_entities", lambda triplets, s: triplets)
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "fake-driver")
+    monkeypatch.setattr("citesearch.index.clear_graph", lambda d: None)
     monkeypatch.setattr(
-        "ask_the_docs.index.write_graph", lambda *a, **k: calls.append(("write", a[0]))
+        "citesearch.index.write_graph", lambda *a, **k: calls.append(("write", a[0]))
     )
     monkeypatch.setattr(
-        "ask_the_docs.index.run_community_detection", lambda d: calls.append(("detect", d))
+        "citesearch.index.run_community_detection", lambda d: calls.append(("detect", d))
     )
     monkeypatch.setattr(
-        "ask_the_docs.index.summarize_communities", lambda d, s: calls.append(("summarize", d, s))
+        "citesearch.index.summarize_communities", lambda d, s: calls.append(("summarize", d, s))
     )
     settings = make_settings(tmp_path, graph_enabled=True)
 
@@ -984,14 +984,14 @@ def test_build_graph_clears_graph_after_extraction_and_before_write_on_every_run
     calls = []
     extracted = {"text": [Triplet("A", "uses", "B")]}
     monkeypatch.setattr(
-        "ask_the_docs.index.extract_triplets", lambda text, s: calls.append(("extract", text)) or extracted[text.split()[0]]
+        "citesearch.index.extract_triplets", lambda text, s: calls.append(("extract", text)) or extracted[text.split()[0]]
     )
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", lambda triplets, s: triplets)
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "fake-driver")
-    monkeypatch.setattr("ask_the_docs.index.clear_graph", lambda d: calls.append(("clear", d)))
-    monkeypatch.setattr("ask_the_docs.index.write_graph", lambda d, ct: calls.append(("write", len(ct))))
-    monkeypatch.setattr("ask_the_docs.index.run_community_detection", lambda d: None)
-    monkeypatch.setattr("ask_the_docs.index.summarize_communities", lambda d, s: None)
+    monkeypatch.setattr("citesearch.index.resolve_entities", lambda triplets, s: triplets)
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "fake-driver")
+    monkeypatch.setattr("citesearch.index.clear_graph", lambda d: calls.append(("clear", d)))
+    monkeypatch.setattr("citesearch.index.write_graph", lambda d, ct: calls.append(("write", len(ct))))
+    monkeypatch.setattr("citesearch.index.run_community_detection", lambda d: None)
+    monkeypatch.setattr("citesearch.index.summarize_communities", lambda d, s: None)
     settings = make_settings(tmp_path, graph_enabled=True)
 
     build_graph([make_chunk("doc1", 0, "text one")], settings)
@@ -1010,16 +1010,16 @@ def test_build_graph_clears_graph_after_extraction_and_before_write_on_every_run
 
 def test_build_graph_does_not_clear_existing_graph_when_extraction_fails_or_is_empty(tmp_path, monkeypatch):
     cleared = []
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "fake-driver")
-    monkeypatch.setattr("ask_the_docs.index.clear_graph", lambda d: cleared.append(d))
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "fake-driver")
+    monkeypatch.setattr("citesearch.index.clear_graph", lambda d: cleared.append(d))
     settings = make_settings(tmp_path, graph_enabled=True)
 
     def boom(text, s):
         raise OllamaUnavailableError("down")
 
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", boom)
+    monkeypatch.setattr("citesearch.index.extract_triplets", boom)
     build_graph([make_chunk("doc1", 0, "text")], settings)
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [])
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [])
     build_graph([make_chunk("doc1", 0, "text")], settings)
 
     assert cleared == []
@@ -1028,15 +1028,15 @@ def test_build_graph_does_not_clear_existing_graph_when_extraction_fails_or_is_e
 def _capture_build_graph(monkeypatch):
     captured = []
     monkeypatch.setattr(
-        "ask_the_docs.index.build_graph",
+        "citesearch.index.build_graph",
         lambda chunks, settings, changed_sources=None, all_chunks=None: captured.append((chunks, changed_sources, all_chunks)),
     )
-    monkeypatch.setattr("ask_the_docs.index.get_all_chunks", lambda settings: [make_chunk("docA", 0, "a"), make_chunk("docB", 0, "b")])
+    monkeypatch.setattr("citesearch.index.get_all_chunks", lambda settings: [make_chunk("docA", 0, "a"), make_chunk("docB", 0, "b")])
     return captured
 
 
 def test_build_index_passes_only_new_chunks_and_replaced_sources_to_build_graph(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     captured = _capture_build_graph(monkeypatch)
     settings = make_settings(tmp_path, graph_enabled=True)
     doc_a = Document(page_content="alpha " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
@@ -1052,7 +1052,7 @@ def test_build_index_passes_only_new_chunks_and_replaced_sources_to_build_graph(
 
 
 def test_build_index_unchanged_reingest_reports_no_changed_sources_and_no_new_chunks(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     captured = _capture_build_graph(monkeypatch)
     settings = make_settings(tmp_path, graph_enabled=True)
     doc_a = Document(page_content="alpha " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
@@ -1064,7 +1064,7 @@ def test_build_index_unchanged_reingest_reports_no_changed_sources_and_no_new_ch
 
 
 def test_build_index_reports_a_source_that_now_chunks_to_nothing_as_changed(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     captured = _capture_build_graph(monkeypatch)
     settings = make_settings(tmp_path, graph_enabled=True)
     build_index([Document(page_content="alpha " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})], settings)
@@ -1075,7 +1075,7 @@ def test_build_index_reports_a_source_that_now_chunks_to_nothing_as_changed(tmp_
 
 
 def test_build_index_full_graph_rebuild_flag_requests_a_full_rebuild(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     captured = _capture_build_graph(monkeypatch)
     settings = make_settings(tmp_path, graph_enabled=True)
     doc_a = Document(page_content="alpha " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
@@ -1087,25 +1087,25 @@ def test_build_index_full_graph_rebuild_flag_requests_a_full_rebuild(tmp_path, m
 
 
 def _patch_graph_pipeline(monkeypatch, *, write=None, detect=None, summarize=None, client_error=None):
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", lambda triplets, s: triplets)
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
+    monkeypatch.setattr("citesearch.index.resolve_entities", lambda triplets, s: triplets)
 
     def client(s):
         if client_error:
             raise client_error
         return "fake-driver"
 
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", client)
-    monkeypatch.setattr("ask_the_docs.index.clear_graph", lambda d: None)
-    monkeypatch.setattr("ask_the_docs.index.write_graph", lambda d, ct: write)
-    monkeypatch.setattr("ask_the_docs.index.run_community_detection", lambda d: detect)
-    monkeypatch.setattr("ask_the_docs.index.summarize_communities", lambda d, s: summarize)
+    monkeypatch.setattr("citesearch.index.get_graph_client", client)
+    monkeypatch.setattr("citesearch.index.clear_graph", lambda d: None)
+    monkeypatch.setattr("citesearch.index.write_graph", lambda d, ct: write)
+    monkeypatch.setattr("citesearch.index.run_community_detection", lambda d: detect)
+    monkeypatch.setattr("citesearch.index.summarize_communities", lambda d, s: summarize)
 
 
 def test_build_graph_returns_skipped_when_disabled_or_nothing_extracted(tmp_path, monkeypatch):
     chunk = [make_chunk("doc1", 0, "text")]
     assert build_graph(chunk, make_settings(tmp_path, graph_enabled=False)) == "skipped"
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [])
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [])
     assert build_graph(chunk, make_settings(tmp_path, graph_enabled=True)) == "skipped"
 
 
@@ -1132,14 +1132,14 @@ def test_build_graph_returns_failed_when_extraction_raises_for_every_chunk(tmp_p
     def boom(text, s):
         raise OllamaUnavailableError("ollama is down")
 
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", boom)
+    monkeypatch.setattr("citesearch.index.extract_triplets", boom)
     result = build_graph([make_chunk("doc1", 0, "text")], make_settings(tmp_path, graph_enabled=True))
     assert result == "failed: OllamaUnavailableError"
 
 
 def test_build_index_returns_graph_status_only_when_graph_enabled(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.index.build_graph", lambda chunks, settings, *a: "failed: Neo4jError")
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.build_graph", lambda chunks, settings, *a: "failed: Neo4jError")
     doc = Document(page_content="word " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
 
     assert build_index([doc], make_settings(tmp_path, graph_enabled=True)) == "failed: Neo4jError"
@@ -1147,10 +1147,10 @@ def test_build_index_returns_graph_status_only_when_graph_enabled(tmp_path, monk
 
 
 def test_build_index_calls_build_graph_with_its_chunks(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.index.build_graph",
+        "citesearch.index.build_graph",
         lambda chunks, settings, *a: captured.update(chunks=chunks, settings=settings),
     )
     settings = make_settings(tmp_path, graph_enabled=True)
@@ -1163,14 +1163,14 @@ def test_build_index_calls_build_graph_with_its_chunks(tmp_path, monkeypatch):
 
 
 def test_build_index_completes_vector_indexing_when_graph_build_degrades(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", lambda triplets, s: triplets)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.extract_triplets", lambda *a, **k: [Triplet("A", "uses", "B")])
+    monkeypatch.setattr("citesearch.index.resolve_entities", lambda triplets, s: triplets)
 
     def boom(settings):
         raise ServiceUnavailable("down")
 
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", boom)
+    monkeypatch.setattr("citesearch.index.get_graph_client", boom)
     settings = make_settings(tmp_path, graph_enabled=True)
     doc = Document(page_content="word " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
 
@@ -1180,12 +1180,12 @@ def test_build_index_completes_vector_indexing_when_graph_build_degrades(tmp_pat
 
 
 def test_build_index_completes_vector_indexing_when_graph_extraction_raises(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
 
     def boom(chunk_text, settings):
         raise OllamaUnavailableError("ollama is down")
 
-    monkeypatch.setattr("ask_the_docs.index.extract_triplets", boom)
+    monkeypatch.setattr("citesearch.index.extract_triplets", boom)
     settings = make_settings(tmp_path, graph_enabled=True)
     doc = Document(page_content="word " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"})
 
@@ -1198,7 +1198,7 @@ def test_build_index_reingesting_a_source_with_no_content_hash_metadata_replaces
     """Reproduces the reviewer's Critical finding: chunks indexed before
     content-hash dedup existed have no content_hash key at all, not a
     mismatched one -- m["content_hash"] must not KeyError on them."""
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     legacy_chunk = Document(
         page_content="pre-dedup content",
@@ -1234,7 +1234,7 @@ def test_bump_index_generation_writes_via_atomic_replace(tmp_path, monkeypatch):
     settings = make_settings(tmp_path)
     replaced = []
     real_replace = os.replace
-    monkeypatch.setattr("ask_the_docs.index.os.replace", lambda src, dst: (replaced.append((src, dst)), real_replace(src, dst)))
+    monkeypatch.setattr("citesearch.index.os.replace", lambda src, dst: (replaced.append((src, dst)), real_replace(src, dst)))
 
     _bump_index_generation(settings)
 
@@ -1245,7 +1245,7 @@ def test_bump_index_generation_writes_via_atomic_replace(tmp_path, monkeypatch):
 
 
 def test_build_index_bumps_generation_on_a_real_write(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     doc = Document(page_content="hello world", metadata={"source": "a.txt", "source_doc_id": "a"})
 
@@ -1255,7 +1255,7 @@ def test_build_index_bumps_generation_on_a_real_write(tmp_path, monkeypatch):
 
 
 def test_build_index_does_not_bump_generation_on_a_noop_reingest(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     doc = Document(page_content="hello world", metadata={"source": "a.txt", "source_doc_id": "a"})
 
@@ -1269,7 +1269,7 @@ def test_build_index_bumps_generation_on_a_same_chunk_count_replace(tmp_path, mo
     """Reproduces the reviewer's Important finding: a content change that
     happens to produce the same number of chunks must still be visible to
     cache-key construction -- chunk count alone can't distinguish it."""
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     doc_v1 = Document(page_content="hello world", metadata={"source": "a.txt", "source_doc_id": "a"})
     doc_v2 = Document(page_content="hello earth", metadata={"source": "a.txt", "source_doc_id": "a"})
@@ -1299,7 +1299,7 @@ def test_build_index_writes_large_inserts_in_bounded_batches(tmp_path, monkeypat
         def embed_query(self, text):
             return _vector(text)
 
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: RecordingEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: RecordingEmbeddings())
     settings = make_settings(tmp_path)
     docs = [
         Document(
@@ -1323,7 +1323,7 @@ def test_build_index_deletes_chunks_for_a_source_that_becomes_empty(tmp_path, mo
     so its old chunks were never deleted. The spec says changed content
     means delete all existing chunks for that source_doc_id -- "no new
     chunks" is a change too."""
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     doc_v1 = Document(page_content="real extracted text", metadata={"source": "a.pdf", "source_doc_id": "docA"})
     build_index([doc_v1], settings)
@@ -1335,7 +1335,7 @@ def test_build_index_deletes_chunks_for_a_source_that_becomes_empty(tmp_path, mo
 
 
 def test_build_index_bumps_generation_on_a_pure_delete(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     build_index([Document(page_content="real text", metadata={"source": "a.pdf", "source_doc_id": "docA"})], settings)
     gen_before = get_index_generation(settings)
@@ -1346,7 +1346,7 @@ def test_build_index_bumps_generation_on_a_pure_delete(tmp_path, monkeypatch):
 
 
 def test_build_index_bumps_generation_when_insert_fails_after_a_delete(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     build_index([Document(page_content="v1 text", metadata={"source": "a.pdf", "source_doc_id": "docA"})], settings)
     gen_before = get_index_generation(settings)
@@ -1360,7 +1360,7 @@ def test_build_index_bumps_generation_when_insert_fails_after_a_delete(tmp_path,
 
 
 def test_list_sources_returns_sorted_distinct_sources(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     docs = [
         Document(page_content="first b doc", metadata={"source": "b.pdf", "source_doc_id": "docB1"}),
@@ -1373,7 +1373,7 @@ def test_list_sources_returns_sorted_distinct_sources(tmp_path, monkeypatch):
 
 
 def test_list_sources_empty_index_returns_empty_list(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
 
     assert list_sources(settings) == []
@@ -1391,21 +1391,21 @@ class _Incremental:
             calls.append(("extract", text))
             return [Triplet(f"{text} subj", "uses", "B")]
 
-        monkeypatch.setattr("ask_the_docs.index.extract_triplets", extract or default_extract)
-        monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "drv")
-        monkeypatch.setattr("ask_the_docs.index.graph_supports_incremental", lambda d: supports)
-        monkeypatch.setattr("ask_the_docs.index.get_entity_names", lambda d: list(existing))
+        monkeypatch.setattr("citesearch.index.extract_triplets", extract or default_extract)
+        monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "drv")
+        monkeypatch.setattr("citesearch.index.graph_supports_incremental", lambda d: supports)
+        monkeypatch.setattr("citesearch.index.get_entity_names", lambda d: list(existing))
         monkeypatch.setattr(
-            "ask_the_docs.index.resolve_entities",
+            "citesearch.index.resolve_entities",
             resolve or (lambda t, s, existing_names=(): calls.append(("resolve", list(existing_names))) or t),
         )
-        monkeypatch.setattr("ask_the_docs.index.graph_remove_sources", lambda d, srcs: calls.append(("remove", set(srcs))))
-        monkeypatch.setattr("ask_the_docs.index.clear_graph", lambda d: calls.append(("clear",)))
+        monkeypatch.setattr("citesearch.index.graph_remove_sources", lambda d, srcs: calls.append(("remove", set(srcs))))
+        monkeypatch.setattr("citesearch.index.clear_graph", lambda d: calls.append(("clear",)))
         monkeypatch.setattr(
-            "ask_the_docs.index.write_graph", lambda d, ct: calls.append(("write", len(ct))) or write
+            "citesearch.index.write_graph", lambda d, ct: calls.append(("write", len(ct))) or write
         )
-        monkeypatch.setattr("ask_the_docs.index.run_community_detection", lambda d: calls.append(("detect",)))
-        monkeypatch.setattr("ask_the_docs.index.summarize_communities", lambda d, s: calls.append(("summarize",)))
+        monkeypatch.setattr("citesearch.index.run_community_detection", lambda d: calls.append(("detect",)))
+        monkeypatch.setattr("citesearch.index.summarize_communities", lambda d, s: calls.append(("summarize",)))
 
     def all_chunks(self):
         self.all_chunks_calls += 1
@@ -1467,7 +1467,7 @@ def test_incremental_update_merges_a_new_entity_onto_the_near_existing_canonical
         monkeypatch,
         extract=lambda text, s: [Triplet("the transformer architecture", "uses", "attention")],
     )
-    from ask_the_docs.entity_resolution import resolve_entities as real_resolve
+    from citesearch.entity_resolution import resolve_entities as real_resolve
 
     vectors = {"Transformer": [1.0, 0.0], "the transformer architecture": [0.99, 0.01], "attention": [0.0, 1.0]}
 
@@ -1475,9 +1475,9 @@ def test_incremental_update_merges_a_new_entity_onto_the_near_existing_canonical
         def embed_documents(self, texts):
             return [vectors[t] for t in texts]
 
-    monkeypatch.setattr("ask_the_docs.entity_resolution.get_embeddings", lambda s: Emb())
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", real_resolve)
-    monkeypatch.setattr("ask_the_docs.index.write_graph", lambda d, ct: written.update(ct=ct))
+    monkeypatch.setattr("citesearch.entity_resolution.get_embeddings", lambda s: Emb())
+    monkeypatch.setattr("citesearch.index.resolve_entities", real_resolve)
+    monkeypatch.setattr("citesearch.index.write_graph", lambda d, ct: written.update(ct=ct))
     settings = make_settings(tmp_path, graph_enabled=True)
 
     build_graph([make_chunk("docB", 0, "x")], settings, changed_sources={"docB"}, all_chunks=fake.all_chunks)
@@ -1497,7 +1497,7 @@ def test_incremental_error_before_write_falls_back_to_a_full_rebuild(tmp_path, m
             raise RuntimeError("unexpected")
         return t
 
-    monkeypatch.setattr("ask_the_docs.index.resolve_entities", flaky)
+    monkeypatch.setattr("citesearch.index.resolve_entities", flaky)
 
     status = build_graph([make_chunk("docB", 0, "new b")], make_settings(tmp_path, graph_enabled=True), changed_sources={"docB"}, all_chunks=fake.all_chunks)
 
@@ -1509,7 +1509,7 @@ def test_incremental_error_before_write_falls_back_to_a_full_rebuild(tmp_path, m
 def test_incremental_write_failure_falls_back_to_a_full_rebuild(tmp_path, monkeypatch):
     results = iter(["Neo4jError", None])
     fake = _Incremental(monkeypatch)
-    monkeypatch.setattr("ask_the_docs.index.write_graph", lambda d, ct: fake.calls.append(("write", len(ct))) or next(results))
+    monkeypatch.setattr("citesearch.index.write_graph", lambda d, ct: fake.calls.append(("write", len(ct))) or next(results))
 
     status = build_graph([make_chunk("docB", 0, "new b")], make_settings(tmp_path, graph_enabled=True), changed_sources={"docB"}, all_chunks=fake.all_chunks)
 
@@ -1532,8 +1532,8 @@ def test_incremental_update_does_not_touch_the_graph_when_extraction_wholly_fail
 
 
 def _index_two_docs(tmp_path, monkeypatch, graph_enabled=False):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.index.build_graph", lambda *a, **k: None)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.build_graph", lambda *a, **k: None)
     settings = make_settings(tmp_path, graph_enabled=graph_enabled)
     docs = [
         Document(page_content="alpha " * 400, metadata={"source": "a.pdf", "source_doc_id": "docA"}),
@@ -1574,8 +1574,8 @@ def test_remove_sources_of_an_absent_source_is_a_noop_without_a_bump(tmp_path, m
 
 def test_remove_sources_removes_graph_facts_only_when_graph_is_enabled(tmp_path, monkeypatch):
     removed = []
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "driver")
-    monkeypatch.setattr("ask_the_docs.index.graph_remove_sources", lambda d, ids: removed.append((d, ids)))
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "driver")
+    monkeypatch.setattr("citesearch.index.graph_remove_sources", lambda d, ids: removed.append((d, ids)))
     settings = _index_two_docs(tmp_path / "off", monkeypatch)
     remove_sources({"docA"}, settings)
     assert removed == []
@@ -1589,8 +1589,8 @@ def test_remove_sources_survives_a_graph_failure(tmp_path, monkeypatch, caplog):
     def boom(*a):
         raise ServiceUnavailable("neo4j down")
 
-    monkeypatch.setattr("ask_the_docs.index.get_graph_client", lambda s: "driver")
-    monkeypatch.setattr("ask_the_docs.index.graph_remove_sources", boom)
+    monkeypatch.setattr("citesearch.index.get_graph_client", lambda s: "driver")
+    monkeypatch.setattr("citesearch.index.graph_remove_sources", boom)
     settings = _index_two_docs(tmp_path, monkeypatch, graph_enabled=True)
 
     with caplog.at_level(logging.WARNING):
@@ -1605,15 +1605,15 @@ def test_remove_sources_wraps_chroma_failures(tmp_path, monkeypatch):
         def get(self, where, include):
             raise RuntimeError("chroma down")
 
-    monkeypatch.setattr("ask_the_docs.index.load_index", lambda settings: BrokenChroma())
+    monkeypatch.setattr("citesearch.index.load_index", lambda settings: BrokenChroma())
 
     with pytest.raises(IndexWriteError):
         remove_sources({"docA"}, make_settings(tmp_path))
 
 
 def test_prune_missing_docs_sources_removes_only_vanished_docs_dir_files(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
-    monkeypatch.setattr("ask_the_docs.index.build_graph", lambda *a, **k: None)
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.build_graph", lambda *a, **k: None)
     docs_dir = tmp_path / "docs"
     docs_dir.mkdir()
     present = docs_dir / "present.txt"
@@ -1638,7 +1638,7 @@ def test_prune_missing_docs_sources_removes_only_vanished_docs_dir_files(tmp_pat
 
 
 def test_prune_missing_docs_sources_is_a_noop_when_nothing_vanished(tmp_path, monkeypatch):
-    monkeypatch.setattr("ask_the_docs.index.get_embeddings", lambda settings: FakeEmbeddings())
+    monkeypatch.setattr("citesearch.index.get_embeddings", lambda settings: FakeEmbeddings())
     settings = make_settings(tmp_path)
     generation = get_index_generation(settings)
 
@@ -1651,7 +1651,7 @@ def test_prune_missing_docs_sources_wraps_chroma_read_failures(tmp_path, monkeyp
         def get(self, include):
             raise RuntimeError("chroma down")
 
-    monkeypatch.setattr("ask_the_docs.index.load_index", lambda settings: BrokenChroma())
+    monkeypatch.setattr("citesearch.index.load_index", lambda settings: BrokenChroma())
 
     with pytest.raises(IndexWriteError):
         prune_missing_docs_sources(make_settings(tmp_path))

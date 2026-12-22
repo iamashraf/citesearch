@@ -8,7 +8,7 @@ import logging
 
 import redis
 
-from ask_the_docs.config import Settings
+from citesearch.config import Settings
 
 logger = logging.getLogger(__name__)
 

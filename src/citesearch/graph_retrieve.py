@@ -7,10 +7,10 @@ import logging
 import neo4j
 from langchain_core.documents import Document
 
-from ask_the_docs.config import Settings
-from ask_the_docs.graph_client import get_graph_client
-from ask_the_docs.index import get_chunks_by_refs
-from ask_the_docs.llm import fence_untrusted, get_llm_client, strip_code_fence
+from citesearch.config import Settings
+from citesearch.graph_client import get_graph_client
+from citesearch.index import get_chunks_by_refs
+from citesearch.llm import fence_untrusted, get_llm_client, strip_code_fence
 
 logger = logging.getLogger(__name__)
 

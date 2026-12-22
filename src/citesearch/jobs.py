@@ -7,7 +7,7 @@ from typing import Literal
 
 import redis.asyncio as redis
 
-from ask_the_docs.config import Settings
+from citesearch.config import Settings
 
 JOB_TTL_SECONDS = 86400
 JOBS_INDEX_KEY = "jobs:index"

@@ -17,7 +17,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-from ask_the_docs.config import Settings
+from citesearch.config import Settings
 
 _configured = False
 _metrics_configured = False
@@ -67,5 +67,5 @@ def configure_logging(service_name: str, settings: Settings) -> None:
     provider.add_log_record_processor(BatchLogRecordProcessor(exporter))
     logs_api.set_logger_provider(provider)
     handler = LoggingHandler(level=logging.NOTSET, logger_provider=provider)
-    logging.getLogger("ask_the_docs").addHandler(handler)
+    logging.getLogger("citesearch").addHandler(handler)
     _logging_configured = True

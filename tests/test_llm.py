@@ -6,8 +6,8 @@ import httpx
 import pytest
 import requests
 
-from ask_the_docs.config import ProviderConfig
-from ask_the_docs.llm import (
+from citesearch.config import ProviderConfig
+from citesearch.llm import (
     AnthropicLLMClient,
     GenerationResult,
     LLMUnavailableError,
@@ -203,7 +203,7 @@ def test_anthropic_client_generate_calls_sdk(monkeypatch):
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
 
     client = AnthropicLLMClient(model="claude-sonnet-5-5", api_key="x")
     assert client.generate("hi") == "hello from claude"
@@ -222,7 +222,7 @@ def test_anthropic_client_generate_passes_system_kwarg_when_given(monkeypatch):
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
 
     client = AnthropicLLMClient(model="claude-sonnet-5-5", api_key="x")
     client.generate("hi", system="be terse")
@@ -248,7 +248,7 @@ def test_openai_client_generate_calls_sdk(monkeypatch):
         def __init__(self, api_key):
             self.chat = FakeChat()
 
-    monkeypatch.setattr("ask_the_docs.llm.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("citesearch.llm.OpenAI", FakeOpenAI)
 
     client = OpenAILLMClient(model="gpt-4o-mini", api_key="x")
     assert client.generate("hi") == "hello from gpt"
@@ -262,7 +262,7 @@ def test_openai_client_forwards_base_url_when_set(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-    monkeypatch.setattr("ask_the_docs.llm.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("citesearch.llm.OpenAI", FakeOpenAI)
 
     OpenAILLMClient(model="gpt-4o-mini", api_key="x", base_url="https://custom-gateway.example.com/v1")
 
@@ -276,7 +276,7 @@ def test_get_llm_client_forwards_base_url_for_openai(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-    monkeypatch.setattr("ask_the_docs.llm.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("citesearch.llm.OpenAI", FakeOpenAI)
 
     get_llm_client(
         ProviderConfig(
@@ -344,7 +344,7 @@ def test_anthropic_generate_with_usage_reads_token_counts(monkeypatch):
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
 
     client = AnthropicLLMClient(model="claude-sonnet-5-5", api_key="x")
     result = client.generate_with_usage("hi")
@@ -366,7 +366,7 @@ def test_anthropic_generate_with_usage_missing_usage_field_returns_none(monkeypa
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
 
     client = AnthropicLLMClient(model="claude-sonnet-5-5", api_key="x")
     result = client.generate_with_usage("hi")
@@ -390,7 +390,7 @@ def test_anthropic_generate_with_usage_reports_cache_token_counts(monkeypatch):
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
 
     result = AnthropicLLMClient(model="claude-haiku-5-5", api_key="x").generate_with_usage("hi")
 
@@ -414,7 +414,7 @@ def test_openai_generate_with_usage_reads_token_counts(monkeypatch):
         def __init__(self, api_key):
             self.chat = FakeChat()
 
-    monkeypatch.setattr("ask_the_docs.llm.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("citesearch.llm.OpenAI", FakeOpenAI)
 
     client = OpenAILLMClient(model="gpt-4o-mini", api_key="x")
     result = client.generate_with_usage("hi")
@@ -442,7 +442,7 @@ def test_openai_generate_with_usage_missing_usage_field_returns_none(monkeypatch
         def __init__(self, api_key):
             self.chat = FakeChat()
 
-    monkeypatch.setattr("ask_the_docs.llm.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("citesearch.llm.OpenAI", FakeOpenAI)
 
     client = OpenAILLMClient(model="gpt-4o-mini", api_key="x")
     result = client.generate_with_usage("hi")
@@ -469,7 +469,7 @@ def test_openai_client_generate_prepends_system_message_when_given(monkeypatch):
         def __init__(self, api_key):
             self.chat = FakeChat()
 
-    monkeypatch.setattr("ask_the_docs.llm.OpenAI", FakeOpenAI)
+    monkeypatch.setattr("citesearch.llm.OpenAI", FakeOpenAI)
 
     client = OpenAILLMClient(model="gpt-4o-mini", api_key="x")
     client.generate("hi", system="be terse")
@@ -649,20 +649,20 @@ def test_ollama_generate_structured_defaults_to_none_when_counts_absent(monkeypa
 
 
 def test_strip_code_fence_returns_non_str_input_unchanged():
-    from ask_the_docs.llm import strip_code_fence
+    from citesearch.llm import strip_code_fence
 
     assert strip_code_fence(None) is None
 
 
 def test_strip_code_fence_strips_json_tagged_and_bare_fences():
-    from ask_the_docs.llm import strip_code_fence
+    from citesearch.llm import strip_code_fence
 
     assert strip_code_fence('```json\n{"a": 1}\n```') == '{"a": 1}'
     assert strip_code_fence('```\n[1]\n```') == "[1]"
 
 
 def test_strip_code_fence_leaves_unfenced_text_unchanged():
-    from ask_the_docs.llm import strip_code_fence
+    from citesearch.llm import strip_code_fence
 
     assert strip_code_fence('{"a": 1}') == '{"a": 1}'
 
@@ -685,7 +685,7 @@ def _client_raising(monkeypatch, error):
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
     return AnthropicLLMClient(model="claude-haiku-5-5", api_key="x")
 
 
@@ -696,7 +696,7 @@ def test_anthropic_client_sends_api_key_when_given(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
     AnthropicLLMClient(model="claude-haiku-5-5", api_key="sk-x")
     assert captured == {"api_key": "sk-x"}
 
@@ -708,7 +708,7 @@ def test_anthropic_client_sends_bearer_token_when_given(monkeypatch):
         def __init__(self, **kwargs):
             captured.update(kwargs)
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
     AnthropicLLMClient(model="claude-haiku-5-5", auth_token="tok")
     assert captured == {"auth_token": "tok"}
 
@@ -730,7 +730,7 @@ def test_anthropic_client_uses_configured_max_tokens(monkeypatch):
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
     AnthropicLLMClient(model="claude-haiku-5-5", api_key="x", max_tokens=2048).generate("hi")
     assert captured["max_tokens"] == 2048
     assert "temperature" not in captured
@@ -765,7 +765,7 @@ def _ant_cli(monkeypatch, stdout=None, error=None):
             raise error
         return SimpleNamespace(stdout=stdout)
 
-    monkeypatch.setattr("ask_the_docs.llm.subprocess.run", fake_run)
+    monkeypatch.setattr("citesearch.llm.subprocess.run", fake_run)
 
 
 def test_credential_prefers_config_key_over_env_and_cli(monkeypatch):
@@ -827,5 +827,5 @@ def test_anthropic_client_skips_thinking_blocks_and_joins_text_blocks(monkeypatc
         def __init__(self, **kwargs):
             self.messages = FakeMessages()
 
-    monkeypatch.setattr("ask_the_docs.llm.Anthropic", FakeAnthropic)
+    monkeypatch.setattr("citesearch.llm.Anthropic", FakeAnthropic)
     assert AnthropicLLMClient(model="claude-sonnet-5-5", api_key="x").generate("hi") == "first second"

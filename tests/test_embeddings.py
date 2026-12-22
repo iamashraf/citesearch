@@ -3,9 +3,9 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.llm import OllamaUnavailableError
-from ask_the_docs.embeddings import (
+from citesearch.config import ProviderConfig, Settings
+from citesearch.llm import OllamaUnavailableError
+from citesearch.embeddings import (
     OLLAMA_EMBED_BATCH_BASE_TIMEOUT_SECONDS,
     OLLAMA_EMBED_BATCH_PER_TEXT_TIMEOUT_SECONDS,
     OLLAMA_EMBED_TIMEOUT_SECONDS,
@@ -29,7 +29,7 @@ def test_get_embeddings_returns_ollama_backend():
 
 
 def test_get_embeddings_returns_huggingface_backend(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.embeddings.SentenceTransformer", lambda model_name: object())
+    monkeypatch.setattr("citesearch.embeddings.SentenceTransformer", lambda model_name: object())
     assert isinstance(get_embeddings(make_settings("huggingface")), HuggingFaceEmbeddings)
 
 
@@ -40,7 +40,7 @@ def test_get_embeddings_loads_huggingface_model_only_once(monkeypatch):
         def __init__(self, model_name):
             load_count["count"] += 1
 
-    monkeypatch.setattr("ask_the_docs.embeddings.SentenceTransformer", CountingModel)
+    monkeypatch.setattr("citesearch.embeddings.SentenceTransformer", CountingModel)
     _get_embeddings_cached.cache_clear()
     settings = make_settings("huggingface")
 
@@ -99,7 +99,7 @@ def test_huggingface_embeddings_embed_query_uses_model_encode(monkeypatch):
             return [0.5, 0.25]
 
     monkeypatch.setattr(
-        "ask_the_docs.embeddings.SentenceTransformer", lambda model_name: FakeModel()
+        "citesearch.embeddings.SentenceTransformer", lambda model_name: FakeModel()
     )
 
     emb = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")
@@ -112,7 +112,7 @@ def test_huggingface_embeddings_embed_documents_uses_model_encode(monkeypatch):
             return [[0.1, 0.2], [0.3, 0.4]]
 
     monkeypatch.setattr(
-        "ask_the_docs.embeddings.SentenceTransformer", lambda model_name: FakeModel()
+        "citesearch.embeddings.SentenceTransformer", lambda model_name: FakeModel()
     )
 
     emb = HuggingFaceEmbeddings(model_name="BAAI/bge-small-en-v1.5")

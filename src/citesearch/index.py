@@ -17,20 +17,20 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
-from ask_the_docs.community import run_community_detection, summarize_communities
-from ask_the_docs.config import Settings
-from ask_the_docs.embeddings import get_embeddings
-from ask_the_docs.entity_resolution import resolve_entities
-from ask_the_docs.graph_client import get_graph_client
-from ask_the_docs.graph_extract import Triplet, extract_triplets
-from ask_the_docs.graph_store import (
+from citesearch.community import run_community_detection, summarize_communities
+from citesearch.config import Settings
+from citesearch.embeddings import get_embeddings
+from citesearch.entity_resolution import resolve_entities
+from citesearch.graph_client import get_graph_client
+from citesearch.graph_extract import Triplet, extract_triplets
+from citesearch.graph_store import (
     clear_graph,
     get_entity_names,
     graph_supports_incremental,
     write_graph,
 )
-from ask_the_docs.graph_store import remove_sources as graph_remove_sources
-from ask_the_docs.llm import OllamaUnavailableError
+from citesearch.graph_store import remove_sources as graph_remove_sources
+from citesearch.llm import OllamaUnavailableError
 
 logger = logging.getLogger(__name__)
 

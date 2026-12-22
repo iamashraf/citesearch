@@ -26,7 +26,7 @@ export async function proxyToBackend(path: string, init: RequestInit): Promise<R
     backendResponse = await fetch(`${BACKEND_URL}${path}`, init);
   } catch {
     return Response.json(
-      { error: "Couldn't reach the ask-the-docs backend." },
+      { error: "Couldn't reach the citesearch backend." },
       { status: 502 },
     );
   }

@@ -2,8 +2,8 @@ from datetime import datetime
 
 import pytest
 
-from ask_the_docs import jobs
-from ask_the_docs.jobs import JobStoreError, create_job, get_job, list_jobs, update_job
+from citesearch import jobs
+from citesearch.jobs import JobStoreError, create_job, get_job, list_jobs, update_job
 from tests.test_queue import make_settings
 
 

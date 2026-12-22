@@ -1,10 +1,10 @@
 
 from pathlib import Path
 
-from ask_the_docs.cli import ROUTING_CASES_PATH
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.router import Route, Turn
-from ask_the_docs.routing_eval import (
+from citesearch.cli import ROUTING_CASES_PATH
+from citesearch.config import ProviderConfig, Settings
+from citesearch.router import Route, Turn
+from citesearch.routing_eval import (
     RoutingCase,
     RoutingResult,
     load_routing_cases,
@@ -75,7 +75,7 @@ def test_run_routing_eval_passes_history_to_route(tmp_path, monkeypatch):
         captured["history"] = history
         return Route("doc", query, "", "llm")
 
-    monkeypatch.setattr("ask_the_docs.routing_eval.route", fake_route)
+    monkeypatch.setattr("citesearch.routing_eval.route", fake_route)
 
     run_routing_eval(make_settings(), path)
 
@@ -93,7 +93,7 @@ def test_doc_expected_misrouted_to_chitchat_is_critical(tmp_path, monkeypatch):
 """
     )
     monkeypatch.setattr(
-        "ask_the_docs.routing_eval.route",
+        "citesearch.routing_eval.route",
         lambda query, history, settings: Route("chitchat", "", "hi", "llm"),
     )
 
@@ -113,7 +113,7 @@ def test_chitchat_expected_misrouted_to_doc_is_not_critical(tmp_path, monkeypatc
 """
     )
     monkeypatch.setattr(
-        "ask_the_docs.routing_eval.route",
+        "citesearch.routing_eval.route",
         lambda query, history, settings: Route("doc", "thanks!", "", "llm"),
     )
 
@@ -133,7 +133,7 @@ def test_correct_doc_route_is_not_critical(tmp_path, monkeypatch):
 """
     )
     monkeypatch.setattr(
-        "ask_the_docs.routing_eval.route",
+        "citesearch.routing_eval.route",
         lambda query, history, settings: Route("doc", "what is LoRA?", "", "llm"),
     )
 

@@ -1,8 +1,8 @@
 from unittest.mock import Mock
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.llm import GenerationResult
-from ask_the_docs.query_analyzer import (
+from citesearch.config import ProviderConfig, Settings
+from citesearch.llm import GenerationResult
+from citesearch.query_analyzer import (
     QueryClassification,
     classify_query,
 )
@@ -41,7 +41,7 @@ class FakeLLMClient:
 
 def test_classify_query_parses_local_with_entities(monkeypatch):
     fake_client = FakeLLMClient(response='{"label": "local", "entities": ["BM25", "vector search"]}')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("how does BM25 relate to vector search?", make_settings())
 
@@ -50,7 +50,7 @@ def test_classify_query_parses_local_with_entities(monkeypatch):
 
 def test_classify_query_parses_global_with_no_entities(monkeypatch):
     fake_client = FakeLLMClient(response='{"label": "global", "entities": []}')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("what are the main themes of this corpus?", make_settings())
 
@@ -59,7 +59,7 @@ def test_classify_query_parses_global_with_no_entities(monkeypatch):
 
 def test_classify_query_parses_fenced_json(monkeypatch):
     fake_client = FakeLLMClient(response='```json\n{"label": "global", "entities": []}\n```')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("what are the main themes of this corpus?", make_settings())
 
@@ -68,7 +68,7 @@ def test_classify_query_parses_fenced_json(monkeypatch):
 
 def test_classify_query_parses_bare_fenced_json(monkeypatch):
     fake_client = FakeLLMClient(response='```\n{"label": "global", "entities": []}\n```')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("what are the main themes of this corpus?", make_settings())
 
@@ -77,7 +77,7 @@ def test_classify_query_parses_bare_fenced_json(monkeypatch):
 
 def test_classify_query_defaults_to_local_on_malformed_output(monkeypatch):
     fake_client = FakeLLMClient(response="not json")
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("anything", make_settings())
 
@@ -86,7 +86,7 @@ def test_classify_query_defaults_to_local_on_malformed_output(monkeypatch):
 
 def test_classify_query_defaults_to_local_on_invalid_label(monkeypatch):
     fake_client = FakeLLMClient(response='{"label": "sideways", "entities": []}')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("anything", make_settings())
 
@@ -95,7 +95,7 @@ def test_classify_query_defaults_to_local_on_invalid_label(monkeypatch):
 
 def test_classify_query_defaults_to_local_when_entities_not_a_list(monkeypatch):
     fake_client = FakeLLMClient(response='{"label": "local", "entities": "BM25"}')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("anything", make_settings())
 
@@ -104,7 +104,7 @@ def test_classify_query_defaults_to_local_when_entities_not_a_list(monkeypatch):
 
 def test_classify_query_defaults_to_local_on_non_str_output(monkeypatch):
     fake_client = FakeLLMClient(response=None)
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     result = classify_query("anything", make_settings())
 
@@ -113,7 +113,7 @@ def test_classify_query_defaults_to_local_on_non_str_output(monkeypatch):
 
 def test_classify_query_includes_query_in_prompt(monkeypatch):
     fake_client = FakeLLMClient(response='{"label": "local", "entities": []}')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     classify_query("how does BM25 relate to vector search?", make_settings())
 
@@ -129,7 +129,7 @@ GEN_AI_DURATION_ATTRS = {
 
 def test_classify_query_records_gen_ai_inference_duration(monkeypatch):
     fake_client = FakeLLMClient(response='{"label": "local", "entities": []}')
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     before = _histogram_count("gen_ai.client.inference.duration", **GEN_AI_DURATION_ATTRS)
     classify_query("anything", make_settings())
@@ -140,7 +140,7 @@ def test_classify_query_records_gen_ai_inference_duration(monkeypatch):
 def test_classify_query_records_gen_ai_inference_duration_on_fallback_path(monkeypatch):
     """The span/metrics record even when parsing fails and classify_query falls back to label="local"."""
     fake_client = FakeLLMClient(response="not json")
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda cfg: fake_client)
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda cfg: fake_client)
 
     before = _histogram_count("gen_ai.client.inference.duration", **GEN_AI_DURATION_ATTRS)
     classify_query("anything", make_settings())
@@ -151,7 +151,7 @@ def test_classify_query_records_gen_ai_inference_duration_on_fallback_path(monke
 def test_cache_classify_records_cache_read_tokens(monkeypatch):
     model = "cache-classify"
     result = GenerationResult(text="answer [1]", input_tokens=5, output_tokens=7, cache_read_input_tokens=40)
-    monkeypatch.setattr("ask_the_docs.query_analyzer.get_llm_client", lambda _: Mock(generate_with_usage=Mock(return_value=result)))
+    monkeypatch.setattr("citesearch.query_analyzer.get_llm_client", lambda _: Mock(generate_with_usage=Mock(return_value=result)))
 
     classify_query("anything", Settings(generator=ProviderConfig(provider="anthropic", model=model, api_key="x"), judge=ProviderConfig(provider="anthropic", model=model, api_key="x")))
 

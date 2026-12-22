@@ -13,7 +13,7 @@ architecture.
   Anthropic has no embeddings API.
 - An Anthropic API key. The generator and the judge both default to Claude.
   Export `ANTHROPIC_API_KEY` before `podman compose up`. Processes that run
-  on the host (the CLI, `uv run ask-the-docs serve`) can instead use an
+  on the host (the CLI, `uv run citesearch serve`) can instead use an
   `ant auth login` session. To run fully local with no key, set the
   Ollama variables described in `.env.example`.
 - The external `llm-observability` Docker/Podman network. `app`, `worker`,
@@ -407,7 +407,7 @@ Chat UI tests below.
 
 **Fictional chunks stay in your real index until the next full index.** The
 suite deletes its fixture files after each run, but their chunks stay in
-Chroma and BM25. A full `ask-the-docs index` (or the next full re-index job)
+Chroma and BM25. A full `citesearch index` (or the next full re-index job)
 prunes sources whose files under `docs_dir` no longer exist, which removes the
 chunks. The file watcher also sends a remove job when it sees a file deleted.
 Until then each run leaves roughly 150-200 orphaned chunks, which dilute

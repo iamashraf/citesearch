@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import requests
 from langchain_core.documents import Document
 
-from ask_the_docs.config import Settings, get_settings
+from citesearch.config import Settings, get_settings
 
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
 ALLOWED_URL_SCHEMES = {"http", "https"}

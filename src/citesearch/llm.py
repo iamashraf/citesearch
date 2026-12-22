@@ -16,7 +16,7 @@ import anthropic
 from anthropic import Anthropic
 from openai import OpenAI
 
-from ask_the_docs.config import ProviderConfig
+from citesearch.config import ProviderConfig
 
 FENCED_BLOCK_PATTERN = re.compile(r"^```(?:json)?\s*\n?(.*?)\n?```$", re.DOTALL)
 

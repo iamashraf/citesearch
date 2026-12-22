@@ -1,4 +1,4 @@
-from ask_the_docs.ingest import clean_text
+from citesearch.ingest import clean_text
 
 
 def test_clean_text_collapses_whitespace_and_blank_lines():

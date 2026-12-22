@@ -38,7 +38,7 @@ export function ChatMessage({ message }: { message: Message }) {
           {message.text === REFUSAL_MESSAGE && (
             <p className="message__refusal-hint">
               Nothing in the indexed documents matched.{" "}
-              <Link href="/ingest">Add documents</Link> to expand what AskTheDocs can answer.
+              <Link href="/ingest">Add documents</Link> to expand what CiteSearch can answer.
             </p>
           )}
         </>

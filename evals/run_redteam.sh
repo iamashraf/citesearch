@@ -16,7 +16,7 @@ export DOCS_DIR=evals/redteam_corpus INDEX_DIR="$tmp/index"
 real_index_hash() { find data/index -type f -exec shasum {} + 2>/dev/null | sort | shasum; }
 before=$(real_index_hash)
 
-uv run ask-the-docs index
+uv run citesearch index
 npx -y promptfoo@latest "$@"
 
 [ "$before" = "$(real_index_hash)" ] || { echo "ERROR: data/index changed" >&2; exit 1; }

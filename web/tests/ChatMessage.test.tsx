@@ -130,7 +130,7 @@ describe("ChatMessage", () => {
   });
 
   test("shows a 'Not from your documents' label for a meta reply", () => {
-    render(<ChatMessage message={{ role: "assistant", text: "I'm AskTheDocs.", kind: "meta" }} />);
+    render(<ChatMessage message={{ role: "assistant", text: "I'm CiteSearch.", kind: "meta" }} />);
     expect(screen.getByText("Not from your documents")).toBeInTheDocument();
   });
 

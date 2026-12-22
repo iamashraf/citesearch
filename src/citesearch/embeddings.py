@@ -8,8 +8,8 @@ import requests
 from langchain_core.embeddings import Embeddings
 from sentence_transformers import SentenceTransformer
 
-from ask_the_docs.config import Settings
-from ask_the_docs.llm import OllamaUnavailableError
+from citesearch.config import Settings
+from citesearch.llm import OllamaUnavailableError
 
 OLLAMA_EMBED_TIMEOUT_SECONDS = 30
 # embed_documents sends every text in the batch as one request, so a flat

@@ -7,7 +7,7 @@ import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 
 export function registerTracing(): void {
   const sdk = new NodeSDK({
-    resource: resourceFromAttributes({ [ATTR_SERVICE_NAME]: "ask-the-docs-web" }),
+    resource: resourceFromAttributes({ [ATTR_SERVICE_NAME]: "citesearch-web" }),
     traceExporter: new OTLPTraceExporter({
       url: process.env.OTEL_EXPORTER_ENDPOINT ?? "http://jaeger:4318/v1/traces",
     }),

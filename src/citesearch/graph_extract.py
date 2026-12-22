@@ -4,9 +4,9 @@ import json
 import logging
 from dataclasses import asdict, dataclass
 
-from ask_the_docs.cache import GRAPH_CACHE_TTL_SECONDS, cache_get, cache_set, get_cache_client, make_cache_key
-from ask_the_docs.config import Settings
-from ask_the_docs.llm import fence_untrusted, get_llm_client, strip_code_fence
+from citesearch.cache import GRAPH_CACHE_TTL_SECONDS, cache_get, cache_set, get_cache_client, make_cache_key
+from citesearch.config import Settings
+from citesearch.llm import fence_untrusted, get_llm_client, strip_code_fence
 
 logger = logging.getLogger(__name__)
 

@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import nats
 from opentelemetry import propagate
 
-from ask_the_docs.config import Settings
+from citesearch.config import Settings
 
 INGEST_JOBS_STREAM = "INGEST_JOBS"
 INGEST_JOBS_SUBJECT = "ingest.jobs"

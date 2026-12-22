@@ -1,5 +1,5 @@
 # Mirrors golden_questions.yaml + routing_cases.yaml; run from repo root: npx promptfoo@latest eval -c evals/promptfooconfig.yaml
-description: 'ask-the-docs: golden questions + routing cases'
+description: 'citesearch: golden questions + routing cases'
 prompts:
 - '{{query}}'
 providers:

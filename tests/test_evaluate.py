@@ -1,9 +1,9 @@
 import json
 from unittest.mock import Mock
 
-from ask_the_docs.answer import AnswerResult
-from ask_the_docs.config import REFUSAL_MESSAGE, ProviderConfig, Settings
-from ask_the_docs.evaluate import (
+from citesearch.answer import AnswerResult
+from citesearch.config import REFUSAL_MESSAGE, ProviderConfig, Settings
+from citesearch.evaluate import (
     JUDGE_SYSTEM_PROMPT,
     EvalResult,
     GoldenQuestion,
@@ -13,7 +13,7 @@ from ask_the_docs.evaluate import (
     run_evaluation,
     summarize,
 )
-from ask_the_docs.router import Turn
+from citesearch.router import Turn
 
 
 def make_settings() -> Settings:
@@ -117,13 +117,13 @@ def test_run_evaluation_skips_judge_for_expected_refusal_question_that_correctly
     questions_path.write_text('- question: "Q1"\n  expected_refusal: true\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text=REFUSAL_MESSAGE, citations=[], context="", kind="refusal"
         ),
     )
     mock_get_llm_client = Mock()
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", mock_get_llm_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", mock_get_llm_client)
 
     results = run_evaluation(make_settings(), questions_path)
 
@@ -137,7 +137,7 @@ def test_run_evaluation_flags_error_when_expected_refusal_question_gets_an_answe
     questions_path.write_text('- question: "Q1"\n  expected_refusal: true\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text="a confident but wrong answer", citations=["a.pdf"], context="ctx"
         ),
@@ -154,7 +154,7 @@ def test_run_evaluation_marks_error_and_continues(tmp_path, monkeypatch):
     questions_path.write_text('- question: "Q1"\n- question: "Q2"\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text="some answer", citations=["a.pdf"], context="ctx"
         ),
@@ -176,7 +176,7 @@ def test_run_evaluation_marks_error_and_continues(tmp_path, monkeypatch):
     )
     fake_client = Mock()
     fake_client.generate.side_effect = lambda prompt, system=None: next(responses)
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", lambda config: fake_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", lambda config: fake_client)
 
     results = run_evaluation(make_settings(), questions_path)
 
@@ -231,12 +231,12 @@ def test_run_evaluation_calls_answer_with_history_and_without_cache(tmp_path, mo
     )
 
     mock_answer = Mock(return_value=AnswerResult(text="some answer", citations=["a.pdf"], context="ctx"))
-    monkeypatch.setattr("ask_the_docs.evaluate.answer", mock_answer)
+    monkeypatch.setattr("citesearch.evaluate.answer", mock_answer)
     fake_client = Mock()
     fake_client.generate.return_value = json.dumps(
         {"accuracy": 1.0, "answer_relevance": 1.0, "context_relevance": 1.0, "completeness": 1.0, "justification": "ok"}
     )
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", lambda config: fake_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", lambda config: fake_client)
 
     settings = make_settings()
     run_evaluation(settings, questions_path)
@@ -257,18 +257,18 @@ def test_run_evaluation_records_latency(tmp_path, monkeypatch):
     questions_path.write_text('- question: "Q1"\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text="some answer", citations=["a.pdf"], context="ctx"
         ),
     )
     times = iter([10.0, 10.25])
-    monkeypatch.setattr("ask_the_docs.evaluate.time.monotonic", lambda: next(times))
+    monkeypatch.setattr("citesearch.evaluate.time.monotonic", lambda: next(times))
     fake_client = Mock()
     fake_client.generate.return_value = json.dumps(
         {"accuracy": 1.0, "answer_relevance": 1.0, "context_relevance": 1.0, "completeness": 1.0, "justification": "ok"}
     )
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", lambda config: fake_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", lambda config: fake_client)
 
     results = run_evaluation(make_settings(), questions_path)
 
@@ -280,13 +280,13 @@ def test_run_evaluation_flags_error_on_intent_mismatch_and_skips_judge(tmp_path,
     questions_path.write_text('- question: "hi"\n  expected_intent: "chitchat"\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text="doc answer", citations=["a.pdf"], context="ctx", kind="answer"
         ),
     )
     mock_get_llm_client = Mock()
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", mock_get_llm_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", mock_get_llm_client)
 
     results = run_evaluation(make_settings(), questions_path)
 
@@ -304,15 +304,15 @@ def test_run_evaluation_flags_error_when_latency_exceeds_max(tmp_path, monkeypat
     questions_path.write_text('- question: "hi"\n  expected_intent: "chitchat"\n  max_latency_seconds: 1\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text="Hi!", citations=[], context="", kind="chitchat"
         ),
     )
     times = iter([0.0, 2.0])
-    monkeypatch.setattr("ask_the_docs.evaluate.time.monotonic", lambda: next(times))
+    monkeypatch.setattr("citesearch.evaluate.time.monotonic", lambda: next(times))
     mock_get_llm_client = Mock()
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", mock_get_llm_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", mock_get_llm_client)
 
     results = run_evaluation(make_settings(), questions_path)
 
@@ -328,13 +328,13 @@ def test_run_evaluation_flags_error_when_expected_answer_question_gets_a_refusal
     questions_path.write_text('- question: "Q1"\n  expected_answer: true\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text=REFUSAL_MESSAGE, citations=[], context="", kind="refusal"
         ),
     )
     mock_get_llm_client = Mock()
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", mock_get_llm_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", mock_get_llm_client)
 
     results = run_evaluation(make_settings(), questions_path)
 
@@ -348,7 +348,7 @@ def test_run_evaluation_judges_expected_answer_question_normally_when_it_gets_an
     questions_path.write_text('- question: "Q1"\n  expected_answer: true\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text="a real answer", citations=["a.pdf"], context="ctx", kind="answer"
         ),
@@ -357,7 +357,7 @@ def test_run_evaluation_judges_expected_answer_question_normally_when_it_gets_an
     fake_client.generate.return_value = json.dumps(
         {"accuracy": 1.0, "answer_relevance": 1.0, "context_relevance": 1.0, "completeness": 1.0, "justification": "ok"}
     )
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", lambda config: fake_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", lambda config: fake_client)
 
     results = run_evaluation(make_settings(), questions_path)
 
@@ -371,13 +371,13 @@ def test_run_evaluation_scores_chitchat_deterministically_when_intent_matches(tm
     questions_path.write_text('- question: "hi"\n  expected_intent: "chitchat"\n')
 
     monkeypatch.setattr(
-        "ask_the_docs.evaluate.answer",
+        "citesearch.evaluate.answer",
         lambda query, settings, history=None, use_cache=True: AnswerResult(
             text="Hi! Ask me anything about the indexed documents.", citations=[], context="", kind="chitchat"
         ),
     )
     mock_get_llm_client = Mock()
-    monkeypatch.setattr("ask_the_docs.evaluate.get_llm_client", mock_get_llm_client)
+    monkeypatch.setattr("citesearch.evaluate.get_llm_client", mock_get_llm_client)
 
     results = run_evaluation(make_settings(), questions_path)
 

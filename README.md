@@ -1,4 +1,4 @@
-# AskTheDocs
+# CiteSearch
 
 Ask questions about your own documents and get answers with cited sources.
 
@@ -18,7 +18,7 @@ Ask questions about your own documents and get answers with cited sources.
 
 ![Ingesting a document, asking grounded questions about it, then asking something outside its scope and getting a clean refusal](dev-docs/demo.gif)
 
-[![AskTheDocs architecture: ingest path and answer path](docs/rag-pipeline.png)](docs/rag-pipeline.html)
+[![CiteSearch architecture: ingest path and answer path](docs/rag-pipeline.png)](docs/rag-pipeline.html)
 
 The diagram links to [an interactive version](docs/rag-pipeline.html). It is a standalone HTML file, so download it and open it in a browser.
 
@@ -183,9 +183,9 @@ Layers, failure behavior, and gaps are in
 
 | Eval | What it checks | Run |
 |---|---|---|
-| Golden questions | An LLM judge scores accuracy, relevance, and completeness | `uv run ask-the-docs evaluate` |
-| Retrieval | hit@1, hit@k, and MRR over 30 labeled questions. Exits non-zero below hit@k 0.85 | `uv run ask-the-docs eval-retrieval` |
-| Routing | Intent accuracy over labeled cases. Exits non-zero only when a `doc` question is routed elsewhere | `uv run ask-the-docs eval-routing` |
+| Golden questions | An LLM judge scores accuracy, relevance, and completeness | `uv run citesearch evaluate` |
+| Retrieval | hit@1, hit@k, and MRR over 30 labeled questions. Exits non-zero below hit@k 0.85 | `uv run citesearch eval-retrieval` |
+| Routing | Intent accuracy over labeled cases. Exits non-zero only when a `doc` question is routed elsewhere | `uv run citesearch eval-routing` |
 | promptfoo | The golden and routing cases with citation-range and faithfulness checks | `npx promptfoo@latest eval -c evals/promptfooconfig.yaml` |
 | Red team | Leak, off-topic, and hijack checks against a poisoned corpus, run locally | `evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml` |
 
@@ -243,7 +243,7 @@ See [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md) for architecture and
 
 ## Layout
 
-- `src/ask_the_docs/`: the package. Main modules: `ingest`, `index`,
+- `src/citesearch/`: the package. Main modules: `ingest`, `index`,
   `embeddings`, `bm25_index`, `retrieve`, `reranker`, `router`, `answer`,
   `input_rail`, `graph_*`, `community`, `cache`, `queue`, `worker`,
   `evaluate`, `cli`, `api`

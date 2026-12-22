@@ -1,8 +1,8 @@
 from watchfiles import Change
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.queue import QueuePublishError
-from ask_the_docs.watcher import watch_docs_dir
+from citesearch.config import ProviderConfig, Settings
+from citesearch.queue import QueuePublishError
+from citesearch.watcher import watch_docs_dir
 
 
 def make_settings(**overrides) -> Settings:
@@ -42,10 +42,10 @@ def _patch_pipeline(monkeypatch, publish=None):
             await publish(job_id, kind, source)
         published.append((job_id, kind, source))
 
-    monkeypatch.setattr("ask_the_docs.watcher.get_async_cache_client", lambda settings: RecordingAsyncRedis())
-    monkeypatch.setattr("ask_the_docs.watcher.create_job", fake_create_job)
-    monkeypatch.setattr("ask_the_docs.watcher.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.watcher.publish_ingest_job", fake_publish_ingest_job)
+    monkeypatch.setattr("citesearch.watcher.get_async_cache_client", lambda settings: RecordingAsyncRedis())
+    monkeypatch.setattr("citesearch.watcher.create_job", fake_create_job)
+    monkeypatch.setattr("citesearch.watcher.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.watcher.publish_ingest_job", fake_publish_ingest_job)
     return created, published, updated
 
 
@@ -56,7 +56,7 @@ async def test_watch_docs_dir_publishes_an_ingest_job_for_a_new_file(tmp_path, m
     async def fake_awatch(path):
         yield {(Change.added, str(tmp_path / "a.pdf"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)
@@ -71,7 +71,7 @@ async def test_watch_docs_dir_publishes_an_ingest_job_for_a_modified_file(tmp_pa
     async def fake_awatch(path):
         yield {(Change.modified, str(tmp_path / "a.txt"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)
@@ -85,7 +85,7 @@ async def test_watch_docs_dir_publishes_a_remove_job_for_a_deleted_file(tmp_path
     async def fake_awatch(path):
         yield {(Change.deleted, str(tmp_path / "a.pdf")), (Change.deleted, str(tmp_path / "notes.swp"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)
@@ -101,7 +101,7 @@ async def test_watch_docs_dir_ingests_instead_of_removing_a_deleted_path_that_ex
     async def fake_awatch(path):
         yield {(Change.deleted, str(tmp_path / "a.txt")), (Change.added, str(tmp_path / "a.txt"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)
@@ -116,7 +116,7 @@ async def test_watch_docs_dir_ignores_disallowed_extensions(tmp_path, monkeypatc
     async def fake_awatch(path):
         yield {(Change.added, str(tmp_path / "notes.swp"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)
@@ -136,7 +136,7 @@ async def test_watch_docs_dir_publishes_once_per_file_per_batch(tmp_path, monkey
             (Change.modified, str(tmp_path / "a.pdf")),
         }
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)
@@ -154,7 +154,7 @@ async def test_watch_docs_dir_creates_a_job_record_before_publishing(tmp_path, m
     async def fake_awatch(path):
         yield {(Change.added, str(tmp_path / "a.pdf"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)
@@ -182,7 +182,7 @@ async def test_watch_docs_dir_marks_job_failed_and_continues_after_publish_error
         yield {(Change.added, str(tmp_path / "a.pdf"))}
         yield {(Change.added, str(tmp_path / "b.pdf"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, updated = _patch_pipeline(monkeypatch, publish=failing_publish)
 
     await watch_docs_dir(settings)
@@ -208,7 +208,7 @@ async def test_watch_docs_dir_skips_a_file_outside_docs_dir(tmp_path, monkeypatc
     async def fake_awatch(path):
         yield {(Change.added, str(outside)), (Change.added, str(settings.docs_dir / "a.pdf"))}
 
-    monkeypatch.setattr("ask_the_docs.watcher.awatch", fake_awatch)
+    monkeypatch.setattr("citesearch.watcher.awatch", fake_awatch)
     created, published, _ = _patch_pipeline(monkeypatch)
 
     await watch_docs_dir(settings)

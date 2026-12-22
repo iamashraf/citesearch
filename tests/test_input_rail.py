@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from ask_the_docs import input_rail
-from ask_the_docs.config import ProviderConfig, Settings
+from citesearch import input_rail
+from citesearch.config import ProviderConfig, Settings
 
 
 class FakeRails:

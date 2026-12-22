@@ -7,9 +7,9 @@ from pathlib import Path
 
 import yaml
 
-from ask_the_docs.config import Settings
-from ask_the_docs.index import build_index
-from ask_the_docs.ingest import dispatch
+from citesearch.config import Settings
+from citesearch.index import build_index
+from citesearch.ingest import dispatch
 
 SEED_SOURCES_PATH = Path("seed_sources.yaml")
 

@@ -4,7 +4,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from ask_the_docs.config import REFUSAL_MESSAGE, ProviderConfig, Settings
+from citesearch.config import REFUSAL_MESSAGE, ProviderConfig, Settings
 
 
 def test_settings_defaults():

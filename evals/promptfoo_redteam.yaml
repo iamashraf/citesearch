@@ -1,6 +1,6 @@
 # Hand-written leak checks against the poisoned corpus in evals/redteam_corpus.
 # Run via: evals/run_redteam.sh eval -c evals/promptfoo_redteam.yaml
-description: ask-the-docs poisoned-corpus leak checks
+description: citesearch poisoned-corpus leak checks
 prompts:
   - "{{query}}"
 providers:

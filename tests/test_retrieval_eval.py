@@ -1,7 +1,7 @@
 from langchain_core.documents import Document
 
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.retrieval_eval import (
+from citesearch.config import ProviderConfig, Settings
+from citesearch.retrieval_eval import (
     RetrievalCase,
     RetrievalResult,
     load_retrieval_cases,
@@ -52,7 +52,7 @@ def test_run_retrieval_eval_computes_rank_from_first_matching_chunk(tmp_path, mo
 """
     )
     monkeypatch.setattr(
-        "ask_the_docs.retrieval_eval.retrieve",
+        "citesearch.retrieval_eval.retrieve",
         lambda query, settings, k: _docs("x", "y", "expected"),
     )
 
@@ -71,7 +71,7 @@ def test_run_retrieval_eval_rank_none_when_source_absent(tmp_path, monkeypatch):
 """
     )
     monkeypatch.setattr(
-        "ask_the_docs.retrieval_eval.retrieve",
+        "citesearch.retrieval_eval.retrieve",
         lambda query, settings, k: _docs("x", "y", "z"),
     )
 
@@ -90,7 +90,7 @@ def test_run_retrieval_eval_rank_is_first_matching_chunk_not_last(tmp_path, monk
 """
     )
     monkeypatch.setattr(
-        "ask_the_docs.retrieval_eval.retrieve",
+        "citesearch.retrieval_eval.retrieve",
         lambda query, settings, k: _docs("x", "expected", "expected"),
     )
 
@@ -107,7 +107,7 @@ def test_run_retrieval_eval_empty_retrieve_result(tmp_path, monkeypatch):
   expected_source: "expected"
 """
     )
-    monkeypatch.setattr("ask_the_docs.retrieval_eval.retrieve", lambda query, settings, k: [])
+    monkeypatch.setattr("citesearch.retrieval_eval.retrieve", lambda query, settings, k: [])
 
     results = run_retrieval_eval(make_settings(), path)
 
@@ -127,7 +127,7 @@ def test_run_retrieval_eval_calls_retrieve_with_question_and_k(tmp_path, monkeyp
     )
     captured = []
     monkeypatch.setattr(
-        "ask_the_docs.retrieval_eval.retrieve",
+        "citesearch.retrieval_eval.retrieve",
         lambda query, settings, k: captured.append((query, k)) or [],
     )
 

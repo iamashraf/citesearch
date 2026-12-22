@@ -1,7 +1,7 @@
 import redis
 
-from ask_the_docs.cache import cache_get, cache_set, get_cache_client, make_cache_key
-from ask_the_docs.config import ProviderConfig, Settings
+from citesearch.cache import cache_get, cache_set, get_cache_client, make_cache_key
+from citesearch.config import ProviderConfig, Settings
 
 
 class FakeRedis:

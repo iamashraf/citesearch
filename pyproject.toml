@@ -1,5 +1,5 @@
 [project]
-name = "ask-the-docs"
+name = "citesearch"
 version = "0.1.0"
 description = "RAG over your own documents with local storage and search: hybrid search, reranking, optional Graph RAG, Claude or Ollama for answers, and a chat UI."
 readme = "README.md"
@@ -44,7 +44,7 @@ dependencies = [
 ]
 
 [project.scripts]
-ask-the-docs = "ask_the_docs.cli:main"
+citesearch = "citesearch.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

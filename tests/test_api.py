@@ -5,16 +5,16 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-from ask_the_docs.answer import AnswerResult
-from ask_the_docs.api import app
-from ask_the_docs.config import ProviderConfig, Settings
-from ask_the_docs.evaluate import EvalResult, JudgeScore
-from ask_the_docs.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
-from ask_the_docs.jobs import JobStoreError
-from ask_the_docs.llm import LLMUnavailableError, OllamaUnavailableError
-from ask_the_docs.queue import QueuePublishError
-from ask_the_docs.reranker import DEFAULT_RERANKER_MODEL
-from ask_the_docs.router import Turn
+from citesearch.answer import AnswerResult
+from citesearch.api import app
+from citesearch.config import ProviderConfig, Settings
+from citesearch.evaluate import EvalResult, JudgeScore
+from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
+from citesearch.jobs import JobStoreError
+from citesearch.llm import LLMUnavailableError, OllamaUnavailableError
+from citesearch.queue import QueuePublishError
+from citesearch.reranker import DEFAULT_RERANKER_MODEL
+from citesearch.router import Turn
 
 
 def make_settings() -> Settings:
@@ -25,15 +25,15 @@ def make_settings() -> Settings:
 
 
 def test_startup_triggers_seeding(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
-    monkeypatch.setattr("ask_the_docs.api.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.load_index", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.get_bm25_index", lambda settings: (None, []))
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.configure_tracing", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.load_index", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.get_bm25_index", lambda settings: (None, []))
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.api.seed_if_needed", lambda settings: captured.setdefault("called", True)
+        "citesearch.api.seed_if_needed", lambda settings: captured.setdefault("called", True)
     )
 
     with TestClient(app):
@@ -43,38 +43,38 @@ def test_startup_triggers_seeding(monkeypatch):
 
 
 def test_startup_configures_tracing(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
-    monkeypatch.setattr("ask_the_docs.api.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.load_index", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.get_bm25_index", lambda settings: (None, []))
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.seed_if_needed", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.load_index", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.get_bm25_index", lambda settings: (None, []))
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.api.configure_tracing",
+        "citesearch.api.configure_tracing",
         lambda service_name, settings: captured.setdefault("service_name", service_name),
     )
 
     with TestClient(app):
         pass
 
-    assert captured["service_name"] == "ask-the-docs-app"
+    assert captured["service_name"] == "citesearch-app"
 
 
 def test_startup_warms_the_reranker_when_rerank_enabled(monkeypatch):
     """The reranker's CrossEncoder model is cached in-process but loaded
     lazily on first use -- without this, the first real user request after
     a restart pays that load cost instead of it happening at startup."""
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
-    monkeypatch.setattr("ask_the_docs.api.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.load_index", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.get_bm25_index", lambda settings: (None, []))
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.seed_if_needed", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.configure_tracing", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.load_index", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.get_bm25_index", lambda settings: (None, []))
     captured = {}
     monkeypatch.setattr(
-        "ask_the_docs.api.get_reranker", lambda model_name: captured.setdefault("model_name", model_name)
+        "citesearch.api.get_reranker", lambda model_name: captured.setdefault("model_name", model_name)
     )
 
     with TestClient(app):
@@ -88,15 +88,15 @@ def test_startup_warms_the_resident_index_and_bm25_caches(monkeypatch):
     rebuilt once per generation, not once per request) -- warming them
     here moves that one-time cost off the first real /v1/ask request,
     same reasoning as the reranker warm-up above."""
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
-    monkeypatch.setattr("ask_the_docs.api.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.get_reranker", lambda model_name: None)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.seed_if_needed", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.configure_tracing", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.get_reranker", lambda model_name: None)
     called = []
-    monkeypatch.setattr("ask_the_docs.api.load_index", lambda settings: called.append("load_index"))
-    monkeypatch.setattr("ask_the_docs.api.get_bm25_index", lambda settings: called.append("get_bm25_index") or (None, []))
+    monkeypatch.setattr("citesearch.api.load_index", lambda settings: called.append("load_index"))
+    monkeypatch.setattr("citesearch.api.get_bm25_index", lambda settings: called.append("get_bm25_index") or (None, []))
 
     with TestClient(app):
         pass
@@ -112,18 +112,18 @@ def test_startup_survives_a_warm_up_failure(monkeypatch):
     (a stale cache entry crashing app startup) -- this is the guard that
     failure's root-cause fix (bm25_index.py's broadened except) didn't by
     itself add at the call site that invokes it."""
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
-    monkeypatch.setattr("ask_the_docs.api.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.get_reranker", lambda model_name: None)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.seed_if_needed", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.configure_tracing", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.get_reranker", lambda model_name: None)
 
     def broken_load_index(settings):
         raise RuntimeError("index directory is unreadable")
 
-    monkeypatch.setattr("ask_the_docs.api.load_index", broken_load_index)
-    monkeypatch.setattr("ask_the_docs.api.get_bm25_index", lambda settings: (None, []))
+    monkeypatch.setattr("citesearch.api.load_index", broken_load_index)
+    monkeypatch.setattr("citesearch.api.get_bm25_index", lambda settings: (None, []))
 
     with TestClient(app) as client:
         response = client.get("/health")
@@ -137,15 +137,15 @@ def test_startup_skips_reranker_warmup_when_rerank_disabled(monkeypatch):
         settings.rerank_enabled = False
         return settings
 
-    monkeypatch.setattr("ask_the_docs.api.get_settings", settings_with_rerank_disabled)
-    monkeypatch.setattr("ask_the_docs.api.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_tracing", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_logging", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.configure_metrics", lambda service_name, settings: None)
-    monkeypatch.setattr("ask_the_docs.api.load_index", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.get_bm25_index", lambda settings: (None, []))
+    monkeypatch.setattr("citesearch.api.get_settings", settings_with_rerank_disabled)
+    monkeypatch.setattr("citesearch.api.seed_if_needed", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.configure_tracing", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_logging", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.configure_metrics", lambda service_name, settings: None)
+    monkeypatch.setattr("citesearch.api.load_index", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.get_bm25_index", lambda settings: (None, []))
     called = []
-    monkeypatch.setattr("ask_the_docs.api.get_reranker", lambda model_name: called.append(model_name))
+    monkeypatch.setattr("citesearch.api.get_reranker", lambda model_name: called.append(model_name))
 
     with TestClient(app):
         pass
@@ -157,21 +157,21 @@ def test_startup_configures_logging_and_metrics_alongside_tracing(monkeypatch):
     """lifespan must wire up configure_logging/configure_metrics alongside
     configure_tracing -- the app emits logs and records metrics, so both
     need their OTel providers set up before the app starts serving."""
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
-    monkeypatch.setattr("ask_the_docs.api.seed_if_needed", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.load_index", lambda settings: None)
-    monkeypatch.setattr("ask_the_docs.api.get_bm25_index", lambda settings: (None, []))
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.seed_if_needed", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.load_index", lambda settings: None)
+    monkeypatch.setattr("citesearch.api.get_bm25_index", lambda settings: (None, []))
     order = []
     monkeypatch.setattr(
-        "ask_the_docs.api.configure_tracing",
+        "citesearch.api.configure_tracing",
         lambda service_name, settings: order.append(("tracing", service_name)),
     )
     monkeypatch.setattr(
-        "ask_the_docs.api.configure_logging",
+        "citesearch.api.configure_logging",
         lambda service_name, settings: order.append(("logging", service_name)),
     )
     monkeypatch.setattr(
-        "ask_the_docs.api.configure_metrics",
+        "citesearch.api.configure_metrics",
         lambda service_name, settings: order.append(("metrics", service_name)),
     )
 
@@ -179,9 +179,9 @@ def test_startup_configures_logging_and_metrics_alongside_tracing(monkeypatch):
         pass
 
     assert order == [
-        ("tracing", "ask-the-docs-app"),
-        ("logging", "ask-the-docs-app"),
-        ("metrics", "ask-the-docs-app"),
+        ("tracing", "citesearch-app"),
+        ("logging", "citesearch-app"),
+        ("metrics", "citesearch-app"),
     ]
 
 
@@ -193,8 +193,8 @@ def test_health_returns_ok():
 
 
 def test_ingest_returns_202_with_a_job_id(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.validate_source", lambda source: None)
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.validate_source", lambda source: None)
     captured = {}
 
     async def fake_create_job(client, job_id, kind, source):
@@ -203,9 +203,9 @@ def test_ingest_returns_202_with_a_job_id(monkeypatch):
     async def fake_publish(settings, job_id, kind, source):
         captured["publish"] = (job_id, kind, source)
 
-    monkeypatch.setattr("ask_the_docs.api.create_job", fake_create_job)
-    monkeypatch.setattr("ask_the_docs.api.publish_ingest_job", fake_publish)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.create_job", fake_create_job)
+    monkeypatch.setattr("citesearch.api.publish_ingest_job", fake_publish)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).post("/v1/ingest", json={"source": "a.pdf"})
 
@@ -219,8 +219,8 @@ def test_ingest_returns_202_with_a_job_id(monkeypatch):
 
 
 def test_ingest_marks_the_job_failed_and_returns_503_when_publish_fails(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.validate_source", lambda source: None)
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.validate_source", lambda source: None)
 
     async def fake_create_job(client, job_id, kind, source):
         pass
@@ -233,10 +233,10 @@ def test_ingest_marks_the_job_failed_and_returns_503_when_publish_fails(monkeypa
     async def fake_update_job(client, job_id, *, status, result=None, error=None):
         updated["call"] = (job_id, status, error)
 
-    monkeypatch.setattr("ask_the_docs.api.create_job", fake_create_job)
-    monkeypatch.setattr("ask_the_docs.api.publish_ingest_job", failing_publish)
-    monkeypatch.setattr("ask_the_docs.api.update_job", fake_update_job)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.create_job", fake_create_job)
+    monkeypatch.setattr("citesearch.api.publish_ingest_job", failing_publish)
+    monkeypatch.setattr("citesearch.api.update_job", fake_update_job)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).post("/v1/ingest", json={"source": "a.pdf"})
 
@@ -245,8 +245,8 @@ def test_ingest_marks_the_job_failed_and_returns_503_when_publish_fails(monkeypa
 
 
 def test_ingest_still_returns_503_when_marking_the_job_failed_also_fails(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.validate_source", lambda source: None)
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.validate_source", lambda source: None)
 
     async def fake_create_job(client, job_id, kind, source):
         pass
@@ -257,24 +257,24 @@ def test_ingest_still_returns_503_when_marking_the_job_failed_also_fails(monkeyp
     async def failing_update_job(client, job_id, *, status, result=None, error=None):
         raise JobStoreError("redis down")
 
-    monkeypatch.setattr("ask_the_docs.api.create_job", fake_create_job)
-    monkeypatch.setattr("ask_the_docs.api.publish_ingest_job", failing_publish)
-    monkeypatch.setattr("ask_the_docs.api.update_job", failing_update_job)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.create_job", fake_create_job)
+    monkeypatch.setattr("citesearch.api.publish_ingest_job", failing_publish)
+    monkeypatch.setattr("citesearch.api.update_job", failing_update_job)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     assert TestClient(app).post("/v1/ingest", json={"source": "a.pdf"}).status_code == 503
     assert TestClient(app).post("/v1/index").status_code == 503
 
 
 def test_ingest_returns_503_when_job_store_write_fails(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.validate_source", lambda source: None)
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.validate_source", lambda source: None)
 
     async def failing_create_job(client, job_id, kind, source):
         raise JobStoreError("redis down")
 
-    monkeypatch.setattr("ask_the_docs.api.create_job", failing_create_job)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.create_job", failing_create_job)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).post("/v1/ingest", json={"source": "a.pdf"})
 
@@ -288,12 +288,12 @@ def test_ingest_rejects_empty_source():
 
 @pytest.mark.parametrize("exc_class", [PathSecurityError, UrlSecurityError, UnsupportedFileTypeError])
 def test_ingest_returns_400_for_security_and_type_errors(monkeypatch, exc_class):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
     def raise_error(source):
         raise exc_class("bad source")
 
-    monkeypatch.setattr("ask_the_docs.api.validate_source", raise_error)
+    monkeypatch.setattr("citesearch.api.validate_source", raise_error)
 
     response = TestClient(app).post("/v1/ingest", json={"source": "bad"})
 
@@ -301,12 +301,12 @@ def test_ingest_returns_400_for_security_and_type_errors(monkeypatch, exc_class)
 
 
 def test_ingest_returns_404_for_missing_file(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
     def raise_error(source):
         raise FileNotFoundError(source)
 
-    monkeypatch.setattr("ask_the_docs.api.validate_source", raise_error)
+    monkeypatch.setattr("citesearch.api.validate_source", raise_error)
 
     response = TestClient(app).post("/v1/ingest", json={"source": "missing.pdf"})
 
@@ -314,7 +314,7 @@ def test_ingest_returns_404_for_missing_file(monkeypatch):
 
 
 def test_index_returns_202_with_a_job_id(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
     async def fake_create_job(client, job_id, kind, source):
@@ -323,9 +323,9 @@ def test_index_returns_202_with_a_job_id(monkeypatch):
     async def fake_publish(settings, job_id, kind, source):
         captured["publish"] = (job_id, kind, source)
 
-    monkeypatch.setattr("ask_the_docs.api.create_job", fake_create_job)
-    monkeypatch.setattr("ask_the_docs.api.publish_ingest_job", fake_publish)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.create_job", fake_create_job)
+    monkeypatch.setattr("citesearch.api.publish_ingest_job", fake_publish)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).post("/v1/index")
 
@@ -336,7 +336,7 @@ def test_index_returns_202_with_a_job_id(monkeypatch):
 
 
 def test_get_job_status_returns_the_job_record(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     known_id = str(uuid.uuid4())
     record = {
         "job_id": known_id, "kind": "ingest", "source": "a.pdf", "status": "done",
@@ -346,8 +346,8 @@ def test_get_job_status_returns_the_job_record(monkeypatch):
     async def fake_get_job(client, job_id):
         return record if job_id == known_id else None
 
-    monkeypatch.setattr("ask_the_docs.api.get_job", fake_get_job)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.get_job", fake_get_job)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).get(f"/v1/jobs/{known_id}")
 
@@ -356,13 +356,13 @@ def test_get_job_status_returns_the_job_record(monkeypatch):
 
 
 def test_get_job_status_returns_404_for_an_unknown_job(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
     async def fake_get_job(client, job_id):
         return None
 
-    monkeypatch.setattr("ask_the_docs.api.get_job", fake_get_job)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.get_job", fake_get_job)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).get(f"/v1/jobs/{uuid.uuid4()}")
 
@@ -370,14 +370,14 @@ def test_get_job_status_returns_404_for_an_unknown_job(monkeypatch):
 
 
 def test_get_job_status_returns_404_for_a_malformed_job_id_without_touching_the_store(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     looked_up = []
 
     async def fake_get_job(client, job_id):
         looked_up.append(job_id)
 
-    monkeypatch.setattr("ask_the_docs.api.get_job", fake_get_job)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.get_job", fake_get_job)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).get("/v1/jobs/not-a-uuid")
 
@@ -386,7 +386,7 @@ def test_get_job_status_returns_404_for_a_malformed_job_id_without_touching_the_
 
 
 def test_list_jobs_returns_the_jobs_from_list_jobs(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     records = [
         {
             "job_id": "job-2", "kind": "index", "source": None, "status": "queued",
@@ -405,8 +405,8 @@ def test_list_jobs_returns_the_jobs_from_list_jobs(monkeypatch):
         captured["limit"] = limit
         return records
 
-    monkeypatch.setattr("ask_the_docs.api.list_jobs", fake_list_jobs)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.list_jobs", fake_list_jobs)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).get("/v1/jobs")
 
@@ -417,15 +417,15 @@ def test_list_jobs_returns_the_jobs_from_list_jobs(monkeypatch):
 
 
 def test_list_jobs_passes_through_a_custom_limit(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
     async def fake_list_jobs(client, limit):
         captured["limit"] = limit
         return []
 
-    monkeypatch.setattr("ask_the_docs.api.list_jobs", fake_list_jobs)
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.list_jobs", fake_list_jobs)
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).get("/v1/jobs?limit=5")
 
@@ -434,8 +434,8 @@ def test_list_jobs_passes_through_a_custom_limit(monkeypatch):
 
 
 def test_list_jobs_rejects_a_limit_above_the_cap(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).get("/v1/jobs?limit=201")
 
@@ -443,8 +443,8 @@ def test_list_jobs_rejects_a_limit_above_the_cap(monkeypatch):
 
 
 def test_list_jobs_rejects_a_non_positive_limit(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.get_async_cache_client", lambda settings: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_async_cache_client", lambda settings: object())
 
     response = TestClient(app).get("/v1/jobs?limit=0")
 
@@ -452,7 +452,7 @@ def test_list_jobs_rejects_a_non_positive_limit(monkeypatch):
 
 
 def test_ask_returns_answer_and_citations(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
     def fake_answer(query, settings, k, history=None):
@@ -460,7 +460,7 @@ def test_ask_returns_answer_and_citations(monkeypatch):
         captured["k"] = k
         return AnswerResult(text="42", citations=["a.pdf"], context="ctx")
 
-    monkeypatch.setattr("ask_the_docs.api.answer", fake_answer)
+    monkeypatch.setattr("citesearch.api.answer", fake_answer)
 
     response = TestClient(app).post("/v1/ask", json={"query": "What is X?"})
 
@@ -471,14 +471,14 @@ def test_ask_returns_answer_and_citations(monkeypatch):
 
 
 def test_ask_passes_history_to_answer(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
     def fake_answer(query, settings, k, history=None):
         captured["history"] = history
         return AnswerResult(text="ok", citations=[])
 
-    monkeypatch.setattr("ask_the_docs.api.answer", fake_answer)
+    monkeypatch.setattr("citesearch.api.answer", fake_answer)
 
     history = [
         {"role": "user", "content": "What is X?"},
@@ -495,14 +495,14 @@ def test_ask_passes_history_to_answer(monkeypatch):
 
 
 def test_ask_without_history_passes_empty_list(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     captured = {}
 
     def fake_answer(query, settings, k, history=None):
         captured["history"] = history
         return AnswerResult(text="ok", citations=[])
 
-    monkeypatch.setattr("ask_the_docs.api.answer", fake_answer)
+    monkeypatch.setattr("citesearch.api.answer", fake_answer)
 
     response = TestClient(app).post("/v1/ask", json={"query": "hi"})
 
@@ -511,12 +511,12 @@ def test_ask_without_history_passes_empty_list(monkeypatch):
 
 
 def test_ask_returns_kind_for_chitchat(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
     def fake_answer(query, settings, k, history=None):
         return AnswerResult(text="Hello!", citations=[], kind="chitchat")
 
-    monkeypatch.setattr("ask_the_docs.api.answer", fake_answer)
+    monkeypatch.setattr("citesearch.api.answer", fake_answer)
 
     response = TestClient(app).post("/v1/ask", json={"query": "hi there"})
 
@@ -528,8 +528,8 @@ def test_ask_sets_session_id_span_attribute_when_provided(monkeypatch):
     """Review Focus: session_id is how Tempo groups every trace in one chat
     conversation together (TraceQL `span.session.id = ...`) -- it must land
     on the request's current span, not get silently dropped."""
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.answer", lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[]))
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.answer", lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[]))
 
     class FakeSpan:
         def __init__(self):
@@ -545,7 +545,7 @@ def test_ask_sets_session_id_span_attribute_when_provided(monkeypatch):
         def get_current_span():
             return fake_span
 
-    monkeypatch.setattr("ask_the_docs.api.trace", FakeTrace)
+    monkeypatch.setattr("citesearch.api.trace", FakeTrace)
 
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "session_id": "chat-abc-123"})
 
@@ -554,8 +554,8 @@ def test_ask_sets_session_id_span_attribute_when_provided(monkeypatch):
 
 
 def test_ask_without_session_id_does_not_set_span_attribute(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
-    monkeypatch.setattr("ask_the_docs.api.answer", lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[]))
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.answer", lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[]))
 
     class FakeSpan:
         def __init__(self):
@@ -571,7 +571,7 @@ def test_ask_without_session_id_does_not_set_span_attribute(monkeypatch):
         def get_current_span():
             return fake_span
 
-    monkeypatch.setattr("ask_the_docs.api.trace", FakeTrace)
+    monkeypatch.setattr("citesearch.api.trace", FakeTrace)
 
     response = TestClient(app).post("/v1/ask", json={"query": "hi"})
 
@@ -604,12 +604,12 @@ def test_ask_rejects_oversized_history_list():
 
 
 def test_ask_accepts_history_at_the_size_limit(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
     def fake_answer(query, settings, k, history=None):
         return AnswerResult(text="ok", citations=[], kind="answer")
 
-    monkeypatch.setattr("ask_the_docs.api.answer", fake_answer)
+    monkeypatch.setattr("citesearch.api.answer", fake_answer)
 
     history = [{"role": "user", "content": "hi"}] * 50
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "history": history})
@@ -632,9 +632,9 @@ def test_ask_rejects_query_over_the_length_cap():
 
 
 def test_ask_accepts_query_at_the_length_cap(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     monkeypatch.setattr(
-        "ask_the_docs.api.answer",
+        "citesearch.api.answer",
         lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[], context=""),
     )
 
@@ -648,9 +648,9 @@ def test_ask_rejects_k_over_the_cap():
 
 
 def test_ask_accepts_k_at_the_cap(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
     monkeypatch.setattr(
-        "ask_the_docs.api.answer",
+        "citesearch.api.answer",
         lambda query, settings, k, history=None: AnswerResult(text="ok", citations=[], context=""),
     )
 
@@ -659,12 +659,12 @@ def test_ask_accepts_k_at_the_cap(monkeypatch):
 
 
 def test_ask_returns_503_when_ollama_unavailable(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
     def raise_error(query, settings, k, history=None):
         raise OllamaUnavailableError("could not reach ollama")
 
-    monkeypatch.setattr("ask_the_docs.api.answer", raise_error)
+    monkeypatch.setattr("citesearch.api.answer", raise_error)
 
     response = TestClient(app).post("/v1/ask", json={"query": "hi"})
 
@@ -672,12 +672,12 @@ def test_ask_returns_503_when_ollama_unavailable(monkeypatch):
 
 
 def test_ask_returns_503_when_hosted_llm_unavailable(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", lambda: object())
+    monkeypatch.setattr("citesearch.api.get_settings", lambda: object())
 
     def raise_error(query, settings, k, history=None):
         raise LLMUnavailableError("anthropic rate limited")
 
-    monkeypatch.setattr("ask_the_docs.api.answer", raise_error)
+    monkeypatch.setattr("citesearch.api.answer", raise_error)
 
     response = TestClient(app).post("/v1/ask", json={"query": "hi"})
 
@@ -686,7 +686,7 @@ def test_ask_returns_503_when_hosted_llm_unavailable(monkeypatch):
 
 
 def test_evaluate_returns_results(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
     results = [
         EvalResult(
             question="Q1",
@@ -704,7 +704,7 @@ def test_evaluate_returns_results(monkeypatch):
         ),
         EvalResult(question="Q2", score=None, error="boom"),
     ]
-    monkeypatch.setattr("ask_the_docs.api.run_evaluation", lambda settings, path: results)
+    monkeypatch.setattr("citesearch.api.run_evaluation", lambda settings, path: results)
 
     response = TestClient(app).post("/v1/evaluate", json={})
 
@@ -727,14 +727,14 @@ def test_evaluate_returns_results(monkeypatch):
 
 
 def test_evaluate_overrides_embeddings_backend(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
     captured = {}
 
     def fake_run_evaluation(settings, path):
         captured["backend"] = settings.embeddings_backend
         return []
 
-    monkeypatch.setattr("ask_the_docs.api.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.api.run_evaluation", fake_run_evaluation)
 
     response = TestClient(app).post("/v1/evaluate", json={"embeddings": "huggingface"})
 
@@ -748,14 +748,14 @@ def test_evaluate_rejects_invalid_embeddings_value():
 
 
 def test_evaluate_overrides_hybrid_alpha(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
     captured = {}
 
     def fake_run_evaluation(settings, path):
         captured["alpha"] = settings.hybrid_alpha
         return []
 
-    monkeypatch.setattr("ask_the_docs.api.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.api.run_evaluation", fake_run_evaluation)
 
     response = TestClient(app).post("/v1/evaluate", json={"hybrid_alpha": 0.8})
 
@@ -764,14 +764,14 @@ def test_evaluate_overrides_hybrid_alpha(monkeypatch):
 
 
 def test_evaluate_overrides_rerank_enabled(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
     captured = {}
 
     def fake_run_evaluation(settings, path):
         captured["rerank"] = settings.rerank_enabled
         return []
 
-    monkeypatch.setattr("ask_the_docs.api.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.api.run_evaluation", fake_run_evaluation)
 
     response = TestClient(app).post("/v1/evaluate", json={"rerank_enabled": False})
 
@@ -780,14 +780,14 @@ def test_evaluate_overrides_rerank_enabled(monkeypatch):
 
 
 def test_evaluate_overrides_query_rewrite_enabled(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
     captured = {}
 
     def fake_run_evaluation(settings, path):
         captured["rewrite"] = settings.query_rewrite_enabled
         return []
 
-    monkeypatch.setattr("ask_the_docs.api.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.api.run_evaluation", fake_run_evaluation)
 
     response = TestClient(app).post("/v1/evaluate", json={"query_rewrite_enabled": False})
 
@@ -801,10 +801,10 @@ def test_evaluate_rejects_hybrid_alpha_out_of_range():
 
 
 def test_evaluate_accepts_hybrid_alpha_boundary_values(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
     captured = []
     monkeypatch.setattr(
-        "ask_the_docs.api.run_evaluation",
+        "citesearch.api.run_evaluation",
         lambda settings, path: captured.append(settings.hybrid_alpha) or [],
     )
 
@@ -816,7 +816,7 @@ def test_evaluate_accepts_hybrid_alpha_boundary_values(monkeypatch):
 
 
 def test_evaluate_combines_multiple_overrides_in_one_call(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
     captured = {}
 
     def fake_run_evaluation(settings, path):
@@ -826,7 +826,7 @@ def test_evaluate_combines_multiple_overrides_in_one_call(monkeypatch):
         captured["rewrite"] = settings.query_rewrite_enabled
         return []
 
-    monkeypatch.setattr("ask_the_docs.api.run_evaluation", fake_run_evaluation)
+    monkeypatch.setattr("citesearch.api.run_evaluation", fake_run_evaluation)
 
     response = TestClient(app).post(
         "/v1/evaluate",
@@ -843,10 +843,10 @@ def test_evaluate_combines_multiple_overrides_in_one_call(monkeypatch):
 
 
 def test_package_logger_configured_for_info_with_a_handler():
-    """Importing api.py must configure the ask_the_docs logger so
+    """Importing api.py must configure the citesearch logger so
     INFO-level messages (e.g. seed.py's progress logs) actually reach
     console output -- uvicorn only configures its own loggers, not ours."""
-    package_logger = logging.getLogger("ask_the_docs")
+    package_logger = logging.getLogger("citesearch")
     assert package_logger.getEffectiveLevel() <= logging.INFO
     assert len(package_logger.handlers) >= 1
 
@@ -857,14 +857,14 @@ class _FakeAsyncRedisClient:
 
 
 def test_ready_reports_each_dependency_independently(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
 
     def failing_get_chunk_count(settings):
         raise RuntimeError("chroma down")
 
-    monkeypatch.setattr("ask_the_docs.api.get_chunk_count", failing_get_chunk_count)
+    monkeypatch.setattr("citesearch.api.get_chunk_count", failing_get_chunk_count)
     monkeypatch.setattr(
-        "ask_the_docs.api.get_async_cache_client", lambda settings: _FakeAsyncRedisClient()
+        "citesearch.api.get_async_cache_client", lambda settings: _FakeAsyncRedisClient()
     )
 
     def fake_get(url, timeout):
@@ -882,10 +882,10 @@ def test_ready_reports_each_dependency_independently(monkeypatch):
 
 
 def test_ready_returns_200_when_all_dependencies_are_reachable(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.api.get_settings", make_settings)
-    monkeypatch.setattr("ask_the_docs.api.get_chunk_count", lambda settings: 0)
+    monkeypatch.setattr("citesearch.api.get_settings", make_settings)
+    monkeypatch.setattr("citesearch.api.get_chunk_count", lambda settings: 0)
     monkeypatch.setattr(
-        "ask_the_docs.api.get_async_cache_client", lambda settings: _FakeAsyncRedisClient()
+        "citesearch.api.get_async_cache_client", lambda settings: _FakeAsyncRedisClient()
     )
 
     def fake_get(url, timeout):

@@ -1,7 +1,7 @@
 import pytest
 import redis
 
-from ask_the_docs import bm25_index, index
+from citesearch import bm25_index, index
 
 
 @pytest.fixture(autouse=True)
@@ -40,5 +40,5 @@ def graph_cache(monkeypatch):
     """Keeps graph triplet/summary caching off the real Valkey and lets tests inspect it."""
     fake = FakeCache()
     for module in ("graph_extract", "community"):
-        monkeypatch.setattr(f"ask_the_docs.{module}.get_cache_client", lambda settings: fake, raising=False)
+        monkeypatch.setattr(f"citesearch.{module}.get_cache_client", lambda settings: fake, raising=False)
     return fake

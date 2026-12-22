@@ -1,13 +1,13 @@
 # Security policy
 
-ask-the-docs is built to run on your own machine. The API has no
+citesearch is built to run on your own machine. The API has no
 authentication, so do not expose it to a network you do not trust. See
 [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md) for what the project checks
 today and what it does not.
 
 ## Report a vulnerability
 
-ask-the-docs is a demonstration project and has no private reporting channel
+citesearch is a demonstration project and has no private reporting channel
 or response time. Open a GitHub issue to report a problem. Do not include
 secrets, credentials, or personal data in it. Include the steps to reproduce,
 the commit you tested, and what an attacker gains.

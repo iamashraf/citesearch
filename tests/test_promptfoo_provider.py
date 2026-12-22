@@ -2,8 +2,8 @@ import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
-from ask_the_docs.answer import AnswerResult
-from ask_the_docs.router import Turn
+from citesearch.answer import AnswerResult
+from citesearch.router import Turn
 
 spec = importlib.util.spec_from_file_location("promptfoo_provider", Path(__file__).parent.parent / "evals" / "promptfoo_provider.py")
 provider = importlib.util.module_from_spec(spec)

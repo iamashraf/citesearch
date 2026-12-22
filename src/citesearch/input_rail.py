@@ -4,7 +4,7 @@ import asyncio
 import threading
 from functools import lru_cache
 
-from ask_the_docs.config import Settings
+from citesearch.config import Settings
 
 # Deliberately no "off-topic" clause: the rail runs before route(), so greetings and
 # "what sources do you have?" must pass.

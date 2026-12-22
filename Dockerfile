@@ -36,4 +36,4 @@ RUN --mount=type=bind,from=ghcr.io/astral-sh/uv@sha256:32a7bb39b496babbd997b0a39
     --mount=type=cache,target=/tmp/uv-cache,uid=1000,gid=1000 \
     uv sync --frozen --no-dev
 
-ENTRYPOINT ["ask-the-docs"]
+ENTRYPOINT ["citesearch"]

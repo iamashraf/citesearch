@@ -6,8 +6,8 @@ import pymupdf
 import pytest
 import requests
 
-from ask_the_docs.index import chunk_documents
-from ask_the_docs.ingest import (
+from citesearch.index import chunk_documents
+from citesearch.ingest import (
     discover_sources,
     dispatch,
     dispatch_all_under_docs_dir,
@@ -41,7 +41,7 @@ def _allow_public_host(monkeypatch):
 
 def _patch_url_settings(monkeypatch, max_url_fetch_size_mb: int = 10):
     monkeypatch.setattr(
-        "ask_the_docs.ingest.get_settings",
+        "citesearch.ingest.get_settings",
         lambda: SimpleNamespace(
             max_url_fetch_size_mb=max_url_fetch_size_mb, url_fetch_timeout_seconds=10
         ),
@@ -269,7 +269,7 @@ def test_load_url_rejects_too_many_redirects(monkeypatch):
 
     import pytest
 
-    from ask_the_docs.ingest import UrlSecurityError
+    from citesearch.ingest import UrlSecurityError
 
     with pytest.raises(UrlSecurityError):
         load_url("http://example.com/start")
@@ -286,33 +286,33 @@ def test_load_url_enforces_size_limit(monkeypatch):
 
     import pytest
 
-    from ask_the_docs.ingest import UrlSecurityError
+    from citesearch.ingest import UrlSecurityError
 
     with pytest.raises(UrlSecurityError):
         load_url("http://example.com/big")
 
 
 def test_dispatch_routes_http_url_to_load_url(monkeypatch):
-    monkeypatch.setattr("ask_the_docs.ingest.load_url", lambda url: SENTINEL)
+    monkeypatch.setattr("citesearch.ingest.load_url", lambda url: SENTINEL)
     assert dispatch("http://example.com/paper") == SENTINEL
 
 
 def test_dispatch_routes_local_path_to_load_path(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.ingest.get_settings",
+        "citesearch.ingest.get_settings",
         lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
     )
     doc_path = tmp_path / "paper.pdf"
     doc_path.write_bytes(b"%PDF fake")
-    monkeypatch.setattr("ask_the_docs.ingest.load_path", lambda path: SENTINEL)
+    monkeypatch.setattr("citesearch.ingest.load_path", lambda path: SENTINEL)
 
     assert dispatch("paper.pdf") == SENTINEL
 
 
 def test_validate_source_checks_url_without_fetching_it(monkeypatch):
     called = []
-    monkeypatch.setattr("ask_the_docs.ingest.validate_url", lambda url: called.append(url))
-    monkeypatch.setattr("ask_the_docs.ingest.load_url", lambda url: (_ for _ in ()).throw(AssertionError("must not fetch")))
+    monkeypatch.setattr("citesearch.ingest.validate_url", lambda url: called.append(url))
+    monkeypatch.setattr("citesearch.ingest.load_url", lambda url: (_ for _ in ()).throw(AssertionError("must not fetch")))
 
     validate_source("http://example.com/paper")
 
@@ -321,18 +321,18 @@ def test_validate_source_checks_url_without_fetching_it(monkeypatch):
 
 def test_validate_source_checks_local_path_without_loading_it(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.ingest.get_settings",
+        "citesearch.ingest.get_settings",
         lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
     )
     doc_path = tmp_path / "paper.pdf"
     doc_path.write_bytes(b"%PDF fake")
-    monkeypatch.setattr("ask_the_docs.ingest.load_path", lambda path: (_ for _ in ()).throw(AssertionError("must not load")))
+    monkeypatch.setattr("citesearch.ingest.load_path", lambda path: (_ for _ in ()).throw(AssertionError("must not load")))
 
     validate_source("paper.pdf")  # must not raise, must not load
 
 
 def test_validate_source_raises_for_an_ssrf_url(monkeypatch):
-    from ask_the_docs.ingest import UrlSecurityError
+    from citesearch.ingest import UrlSecurityError
 
     monkeypatch.setattr(socket, "getaddrinfo", lambda host, port: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))])
 
@@ -342,7 +342,7 @@ def test_validate_source_raises_for_an_ssrf_url(monkeypatch):
 
 def test_validate_source_raises_for_a_missing_local_file(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "ask_the_docs.ingest.get_settings",
+        "citesearch.ingest.get_settings",
         lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
     )
 
@@ -354,7 +354,7 @@ def test_dispatch_all_under_docs_dir_returns_docs_and_file_count(tmp_path, monke
     (tmp_path / "a.txt").write_text("hello")
     (tmp_path / "b.txt").write_text("world")
     monkeypatch.setattr(
-        "ask_the_docs.ingest.get_settings",
+        "citesearch.ingest.get_settings",
         lambda: SimpleNamespace(docs_dir=tmp_path, max_file_size_mb=25),
     )
     settings = SimpleNamespace(docs_dir=tmp_path)
