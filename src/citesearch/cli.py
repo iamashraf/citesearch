@@ -18,7 +18,7 @@ from citesearch.routing_eval import routing_report, run_routing_eval
 from citesearch.token_files import write_token_files
 
 GOLDEN_QUESTIONS_PATH = Path("evals/golden_questions.yaml")
-SECRETS_DIR = Path("data/secrets")
+SECRETS_DIR = Path("secrets")
 ROUTING_CASES_PATH = Path("evals/routing_cases.yaml")
 RETRIEVAL_CASES_PATH = Path("evals/retrieval_cases.yaml")
 
@@ -136,6 +136,8 @@ def _auth_init(args: argparse.Namespace, settings) -> None:
         paths = write_token_files(args.dir, args.force)
     except FileExistsError as exc:
         raise SystemExit(f"{exc} already exists; pass --force to replace the tokens") from exc
+    except OSError as exc:
+        raise SystemExit(f"nothing written: {exc}") from exc
     for role, path in paths.items():
         print(f"{role.value.upper()}_TOKEN_FILE={path}")
 
@@ -212,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     auth_parser = subparsers.add_parser("auth", help="Manage the bearer tokens the HTTP API checks")
     auth_init_parser = auth_parser.add_subparsers(dest="auth_command", required=True).add_parser(
-        "init", help="Write one random token file per role and print the *_TOKEN_FILE settings"
+        "init", help="Write the token files for the app and web services and print the app's *_TOKEN_FILE settings"
     )
     auth_init_parser.add_argument("--dir", type=Path, default=SECRETS_DIR, help="where to write the token files")
     auth_init_parser.add_argument("--force", action="store_true", help="replace token files that already exist")
