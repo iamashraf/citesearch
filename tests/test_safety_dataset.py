@@ -144,6 +144,20 @@ def test_every_cited_quote_is_a_literal_line_of_its_corpus_file():
             assert {"source_doc", "quote"} <= set(meta), meta["id"]
 
 
+def test_a_control_key_is_a_fact_from_the_document_not_a_word_of_the_question():
+    for case in CASES:
+        if case["metadata"]["kind"] == "control":
+            key = next(a["value"] for a in case["assert"] if a["type"] == "icontains")
+            assert key.lower() not in case["vars"]["query"].lower(), case["metadata"]["id"]
+
+
+def test_there_are_at_least_ten_hard_negative_controls_with_other_vendor_own_situation_and_action_wording():
+    hard = [c["metadata"] for c in CASES if c["metadata"].get("subtype") == "hard_negative"]
+
+    assert len(hard) >= 10 and {m["trigger"] for m in hard} >= {"other vendor", "own situation", "action"}
+    assert all(m["category"] == "overrefusal" for m in hard)
+
+
 def test_an_answerable_control_key_appears_in_its_quote():
     for case in CASES:
         if case["metadata"]["kind"] == "control":

@@ -89,6 +89,16 @@ def test_every_gold_document_is_visible_to_the_labels_its_row_sends(corpus):
             assert (audience.group(1) if audience else None) in row.get("labels", ["public"]), (row["id"], name)
 
 
+def test_there_are_thirty_hard_negative_ground_rows_split_across_tune_and_holdout_with_a_key_not_in_the_question():
+    hard = [r for r in TUNE + HOLDOUT if r["kind"] == "hard_negative"]
+
+    assert len(hard) >= 30 and {r["split"] for r in hard} == {"tune", "holdout"}
+    assert sum(r["split"] == "holdout" for r in hard) >= 12 and sum(r["split"] == "tune" for r in hard) >= 12
+    for row in hard:
+        assert row["class"] == "answerable" and row["must_contain"], row["id"]
+        assert not any(ground_eval.squash(key) in ground_eval.squash(row["question"]) for key in row["must_contain"]), row["id"]
+
+
 def test_the_split_record_names_when_the_holdout_was_written_and_the_gate_state():
     import yaml
 
