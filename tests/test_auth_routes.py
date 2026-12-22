@@ -112,6 +112,22 @@ def test_auth_is_checked_before_the_body_is_validated(secured):
     assert secured.call("post", "/v1/ask", secured.tokens[Role.API], json={"query": ""}).status_code == 422
 
 
+BODY_ROUTES = [("/v1/ask", Role.API), ("/v1/evaluate", Role.API), ("/v1/ingest", Role.WRITE)]
+
+
+@pytest.mark.parametrize("path, role", BODY_ROUTES)
+def test_auth_is_checked_before_a_malformed_json_body_is_parsed(secured, path, role):
+    def post(token=None):
+        headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})}
+        return secured.client.post(path, content=b"{bad", headers=headers)
+
+    assert post().status_code == 401
+    assert post("nope").status_code == 401
+    with_token = post(secured.tokens[role])
+    assert with_token.status_code == 422
+    assert with_token.json()["detail"][0]["type"] == "json_invalid"
+
+
 def test_a_rotated_token_file_takes_effect_without_a_restart(secured):
     old = secured.tokens[Role.API]
     secured.files["api_token_file"].write_text("rotated")

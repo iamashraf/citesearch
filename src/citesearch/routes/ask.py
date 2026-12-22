@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from citesearch.access import caller_labels
 from citesearch.config import Settings, get_settings
-from citesearch.deps import Answerer, Evaluator, get_answerer, get_evaluator
+from citesearch.deps import Answerer, Evaluator, get_answerer, get_evaluator, json_body
 from citesearch.evaluate import summarize
 from citesearch.router import Turn
 from citesearch.security import Role, require
@@ -31,6 +31,9 @@ class AskRequest(BaseModel):
     include_superseded: bool = False
 
 
+ask_body = json_body(AskRequest)
+
+
 class AskResponse(BaseModel):
     answer: str
     citations: list[str]
@@ -39,7 +42,7 @@ class AskResponse(BaseModel):
 
 @router.post("/v1/ask")
 def ask(
-    request: AskRequest, settings: Settings = Depends(get_settings), answerer: Answerer = Depends(get_answerer)
+    request: AskRequest = Depends(ask_body), settings: Settings = Depends(get_settings), answerer: Answerer = Depends(get_answerer)
 ) -> AskResponse:
     if request.session_id is not None:
         # Lets Tempo group every trace in one chat conversation together (TraceQL `span.session.id = ...`).
@@ -60,6 +63,9 @@ class EvaluateRequest(BaseModel):
     hybrid_alpha: float | None = Field(default=None, ge=0.0, le=1.0)
     rerank_enabled: bool | None = None
     query_rewrite_enabled: bool | None = None
+
+
+evaluate_body = json_body(EvaluateRequest)
 
 
 class JudgeScoreOut(BaseModel):
@@ -92,7 +98,7 @@ class EvaluateResponse(BaseModel):
 
 @router.post("/v1/evaluate")
 def evaluate(
-    request: EvaluateRequest, settings: Settings = Depends(get_settings), evaluator: Evaluator = Depends(get_evaluator)
+    request: EvaluateRequest = Depends(evaluate_body), settings: Settings = Depends(get_settings), evaluator: Evaluator = Depends(get_evaluator)
 ) -> EvaluateResponse:
     overrides = {}
     if request.embeddings:
