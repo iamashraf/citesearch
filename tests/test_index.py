@@ -552,7 +552,7 @@ def _markdown_doc(*sections: str) -> Document:
 
 def _stored_ids_by_text(settings) -> dict[str, str]:
     stored = load_index(settings).get(include=["documents"])
-    return dict(zip(stored["documents"], stored["ids"]))
+    return dict(zip(stored["documents"], stored["ids"], strict=True))
 
 
 def test_build_index_keeps_the_id_of_an_unchanged_chunk_that_moved(tmp_path, monkeypatch):

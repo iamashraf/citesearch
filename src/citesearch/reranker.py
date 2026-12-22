@@ -18,7 +18,7 @@ class Reranker:
     def rerank_scored(self, query: str, candidates: list[Document], k: int) -> list[tuple[Document, float]]:
         pairs = [(query, doc.page_content) for doc in candidates]
         scores = self._model.predict(pairs)
-        ranked = sorted(zip(candidates, map(float, scores)), key=lambda pair: pair[1], reverse=True)
+        ranked = sorted(zip(candidates, map(float, scores), strict=True), key=lambda pair: pair[1], reverse=True)
         return ranked[:k]
 
     def rerank(self, query: str, candidates: list[Document], k: int) -> list[Document]:

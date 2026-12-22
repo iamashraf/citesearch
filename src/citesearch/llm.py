@@ -8,6 +8,7 @@ import dataclasses
 import json
 import os
 import re
+import shutil
 import subprocess
 from typing import Protocol
 
@@ -268,8 +269,10 @@ class OpenAILLMClient:
 
 def _ant_cli_token() -> str | None:
     """The `ant auth login` OAuth access token, or None; it lasts hours, so callers read it per client."""
+    if not (ant := shutil.which("ant")):
+        return None
     try:
-        out = subprocess.run(["ant", "auth", "print-credentials"], capture_output=True, text=True, timeout=20)
+        out = subprocess.run([ant, "auth", "print-credentials"], capture_output=True, text=True, timeout=20)  # noqa: S603 - fixed argv, absolute path from which()
         return json.loads(out.stdout).get("access_token") or None
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError):
         return None

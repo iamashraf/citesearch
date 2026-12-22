@@ -74,4 +74,13 @@ dev = [
 
 [tool.ruff.lint]
 # Pinned so a ruff upgrade cannot change the default rule set under CI.
-select = ["E4", "E7", "E9", "F"]
+select = ["E4", "E7", "E9", "F", "S", "B"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency idiom: Depends/Query in argument defaults is intended.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[tool.ruff.lint.per-file-ignores]
+# assert, fixture credentials and a fixture md5 are normal in tests.
+"tests/**" = ["S101", "S105", "S106", "S324"]
+"e2e/**" = ["S101"]

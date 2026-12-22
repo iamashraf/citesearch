@@ -132,7 +132,7 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> 
     if settings.ground_min_score is not None and scores[0] < settings.ground_min_score:
         return _response(settings, request, "none", [], "below_gate")
     items = {}
-    for chunk, score in zip(chunks, scores):
+    for chunk, score in zip(chunks, scores, strict=True):
         item = _evidence(chunk, score, settings)
         items.setdefault(item["id"], item)  # ids are unique within a response
     return _response(settings, request, "found", list(items.values()))

@@ -758,9 +758,14 @@ def test_anthropic_client_does_not_swallow_bad_request_errors(monkeypatch):
         client.generate("hi")
 
 
+ANT_PATH = "/opt/bin/ant"
+
+
 def _ant_cli(monkeypatch, stdout=None, error=None):
+    monkeypatch.setattr("citesearch.llm.shutil.which", lambda name: ANT_PATH if name == "ant" else None)
+
     def fake_run(cmd, **kwargs):
-        assert cmd == ["ant", "auth", "print-credentials"]
+        assert cmd == [ANT_PATH, "auth", "print-credentials"]
         if error:
             raise error
         return SimpleNamespace(stdout=stdout)
@@ -785,6 +790,14 @@ def test_credential_falls_back_to_ant_cli_token(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     _ant_cli(monkeypatch, stdout='{"access_token": "tok"}')
     assert resolve_anthropic_credential(ProviderConfig(provider="anthropic", model="m")) == {"auth_token": "tok"}
+
+
+def test_ant_cli_is_not_run_when_not_on_path(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr("citesearch.llm.shutil.which", lambda name: None)
+    monkeypatch.setattr("citesearch.llm.subprocess.run", lambda *a, **k: pytest.fail("ran without an ant on PATH"))
+    with pytest.raises(LLMUnavailableError):
+        resolve_anthropic_credential(ProviderConfig(provider="anthropic", model="m"))
 
 
 @pytest.mark.parametrize(

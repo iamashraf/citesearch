@@ -441,7 +441,7 @@ def get_all_chunks(settings: Settings) -> list[Document]:
     result = load_index(settings).get(include=["metadatas", "documents"])
     return [
         Document(page_content=content, metadata=metadata)
-        for content, metadata in zip(result["documents"], result["metadatas"])
+        for content, metadata in zip(result["documents"], result["metadatas"], strict=True)
     ]
 
 
@@ -477,7 +477,7 @@ def get_chunks_by_refs(settings: Settings, refs: list[str]) -> list[Document]:
     result = load_index(settings).get(where=where, include=["metadatas", "documents"])
     return [
         Document(page_content=content, metadata=metadata)
-        for content, metadata in zip(result["documents"], result["metadatas"])
+        for content, metadata in zip(result["documents"], result["metadatas"], strict=True)
     ]
 
 
