@@ -210,7 +210,7 @@ exceptions (path, URL and file-type refusals, the job store, the
 model) to codes and logs one warning for each, with the exception class, the
 route template and the request id. The ingest route alone maps a missing file to
 `not_found`; anywhere else it is an `internal` error. `errors_http.py` turns validation failures into `invalid` with the first
-failing field and no submitted values, and answers any other exception with `internal`. The web proxy in
+failing field and no submitted values, and `app.py` answers any other exception with `internal`. The web proxy in
 `web/lib/errors.ts` is the one place a code becomes a message for the user.
 
 `SERVE_MODE=provider` mounts only the ground router and the two probes
