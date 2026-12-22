@@ -31,7 +31,7 @@ yet.
 
 - Tokens that are shared secrets with no expiry or per-user identity. This is a
   known limit of the local-use design. Use mutual TLS (with `--tls-client-san` to name the
-  allowed callers) or your own access control for anything wider.
+  read callers and `--tls-ingest-san` for a separate documents identity) or your own access control for anything wider.
 - No cap on the size of a request body. The auth check runs before the body is
   read, so only a caller with a valid token can make the server read one. Set a
   limit in a reverse proxy for anything wider than local use.

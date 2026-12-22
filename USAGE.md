@@ -195,7 +195,9 @@ Set `SERVE_MODE=provider` to mount only `/v1/ground`, `/v1/capabilities`,
 To limit which clients may call, serve with mutual TLS and name the allowed
 URI SANs: `citesearch serve --tls-cert s.pem --tls-key s.key --tls-client-ca ca.pem --tls-client-san spiffe://synapse.internal/knowledge`.
 `--tls-client-san` can repeat, and `TLS_CLIENT_SAN` takes a comma-separated list.
-Any other certificate gets 403 `forbidden`, on every route including `/healthz`.
+A separate identity for the documents routes uses `--tls-ingest-san` (or `TLS_INGEST_SAN`). A read SAN cannot call
+`/v1/documents`, and an ingest SAN cannot call the read routes. The same SAN in both sets is refused at startup.
+Any other certificate gets 403 `forbidden`, checked per request, on every route including `/healthz`.
 
 ## Enable Graph RAG
 

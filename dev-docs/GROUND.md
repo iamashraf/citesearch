@@ -113,7 +113,8 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
 | `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |
-| `TLS_CLIENT_SAN` | empty | Comma-separated URI SANs a client certificate may carry. See TLS and mutual TLS |
+| `TLS_CLIENT_SAN` | empty | Comma-separated URI SANs allowed on the read routes. See TLS and mutual TLS |
+| `TLS_INGEST_SAN` | empty | Comma-separated URI SANs allowed on `/v1/documents` only. See TLS and mutual TLS |
 
 The query length limit (300) is fixed.
 
@@ -159,19 +160,26 @@ curl -H "Authorization: Bearer $(cat secrets/app/ground.token)" -H "Content-Type
 | --- | --- |
 | `--tls-cert`, `--tls-key` | Serve HTTPS. Both are required together |
 | `--tls-client-ca` | Also require a client certificate signed by this CA |
-| `--tls-client-san` | URI SAN the client certificate must carry. Repeatable. Needs `--tls-client-ca` |
+| `--tls-client-san` | URI SAN allowed on the read routes. Repeatable. Needs `--tls-client-ca` |
+| `--tls-ingest-san` | URI SAN allowed on `/v1/documents` only. Repeatable. Needs `--tls-client-ca` |
 
 `citesearch serve --tls-cert s.pem --tls-key s.key --tls-client-ca ca.pem --tls-client-san spiffe://synapse.internal/knowledge`
 
 A partial set of flags exits with an error instead of serving plain HTTP. Keep the bearer token on as a second factor.
 
-The setting `TLS_CLIENT_SAN` (comma-separated) adds to the flags. It also needs `--tls-client-ca`.
+The settings `TLS_CLIENT_SAN` and `TLS_INGEST_SAN` (comma-separated) add to the flags. They also need `--tls-client-ca`. Startup exits if the same SAN is in both sets, because the identities would not be separate.
 
-With a SAN set, every request on a connection whose verified certificate has none of the allowed URI SANs gets 403 `{"error":"forbidden"}`. `/healthz` and `/readyz` are not exempt: the handshake already needs a client certificate, so a probe needs one anyway.
+When either set is given, each request is checked against its route group. A client certificate with no SAN in the group's set gets 403 `{"error":"forbidden"}`.
 
-uvicorn does not give the app the peer certificate. `citesearch.mtls` runs `uvicorn` with an HTTP protocol subclass that reads the certificate once per connection, after the handshake. This forces the h11 HTTP parser in place of httptools when a SAN is set.
+| Route group | Paths | Allowed SANs |
+| --- | --- | --- |
+| Read | `/v1/ground`, `/v1/capabilities`, and any path not listed below | `--tls-client-san` |
+| Documents | `/v1/documents` and subpaths | `--tls-ingest-san` |
+| Probes | `/healthz`, `/readyz` | either set |
 
-A second SAN set (for a future ingest route) would add a path-to-SAN-set map in that protocol. It is not built.
+A read SAN calling the documents group gets 403, and an ingest SAN calling the read group gets 403. The probes are not open to everyone: the handshake already needs a client certificate. The documents routes are not built yet.
+
+uvicorn does not give the app the peer certificate. `citesearch.mtls` runs `uvicorn` with an HTTP protocol subclass that reads the certificate once per connection, after the handshake. It checks the path of every request against that stored set, so a keep-alive connection that mixes paths is judged per request. This forces the h11 HTTP parser in place of httptools when a SAN is set.
 
 Tests run a real TLS handshake on 127.0.0.1 with throwaway certificates: an allowed SAN gets 200, another SAN or none gets 403, and no certificate is reset at the handshake.
 

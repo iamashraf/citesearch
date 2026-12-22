@@ -506,6 +506,36 @@ def test_serve_refuses_a_san_without_mutual_tls_because_there_would_be_no_verifi
         args.func(args, make_settings())
 
 
+def test_serve_ingest_san_flags_and_the_setting_form_the_ingest_set(monkeypatch):
+    captured = _serve_kwargs(
+        monkeypatch, *MTLS, "--tls-client-san", "spiffe://a/x", "--tls-ingest-san", "spiffe://a/i", tls_ingest_san=" spiffe://a/j, ,spiffe://a/i"
+    )
+
+    assert captured["http"].allowed == {"spiffe://a/x"}
+    assert captured["http"].ingest_allowed == {"spiffe://a/i", "spiffe://a/j"}
+
+
+def test_serve_ingest_san_alone_turns_the_check_on(monkeypatch):
+    assert _serve_kwargs(monkeypatch, *MTLS, tls_ingest_san="spiffe://a/i")["http"].ingest_allowed == {"spiffe://a/i"}
+
+
+@pytest.mark.parametrize("argv", [["--tls-ingest-san", "spiffe://a/i"], ["--tls-cert", "s.pem", "--tls-key", "s.key", "--tls-ingest-san", "spiffe://a/i"]])
+def test_serve_refuses_an_ingest_san_without_mutual_tls(monkeypatch, argv):
+    monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: pytest.fail("must not start"))
+    args = build_parser().parse_args(["serve", *argv])
+
+    with pytest.raises(SystemExit):
+        args.func(args, make_settings())
+
+
+def test_serve_refuses_the_same_san_in_both_sets_because_the_identities_would_not_be_separate(monkeypatch):
+    monkeypatch.setattr("citesearch.cli.uvicorn.run", lambda app, **kwargs: pytest.fail("must not start"))
+    args = build_parser().parse_args(["serve", *MTLS, "--tls-client-san", "spiffe://a/x", "--tls-ingest-san", "spiffe://a/x"])
+
+    with pytest.raises(SystemExit, match="spiffe://a/x"):
+        args.func(args, make_settings())
+
+
 def test_worker_runs_the_worker_loop(monkeypatch):
     captured = {}
 

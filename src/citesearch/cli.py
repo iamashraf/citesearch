@@ -116,19 +116,22 @@ def _eval_retrieval(args: argparse.Namespace, settings) -> None:
 
 
 def _tls_options(args: argparse.Namespace, settings) -> dict:
-    """uvicorn TLS kwargs; a client CA makes a client certificate mandatory (mutual TLS), and allowed URI SANs add a per-connection check. A partial setup exits instead of serving plain."""
+    """uvicorn TLS kwargs; a client CA makes a client certificate mandatory (mutual TLS), and allowed URI SANs add a per-request route-group check (read SANs, ingest SANs). A partial setup exits instead of serving plain."""
     sans = {*(args.tls_client_san or []), *(san.strip() for san in settings.tls_client_san.split(",") if san.strip())}
+    ingest = {*(args.tls_ingest_san or []), *(san.strip() for san in settings.tls_ingest_san.split(",") if san.strip())}
     if not (args.tls_cert and args.tls_key):
-        if args.tls_cert or args.tls_key or args.tls_client_ca or sans:
+        if args.tls_cert or args.tls_key or args.tls_client_ca or sans or ingest:
             sys.exit("--tls-cert and --tls-key are required together, and before --tls-client-ca")
         return {}
-    if sans and not args.tls_client_ca:
-        sys.exit("--tls-client-san needs --tls-client-ca: without it there is no verified client certificate to check")
+    if (sans or ingest) and not args.tls_client_ca:
+        sys.exit("--tls-client-san and --tls-ingest-san need --tls-client-ca: without it there is no verified client certificate to check")
+    if sans & ingest:
+        sys.exit(f"the same SAN is in both the read and ingest sets, so the identities are not separate: {', '.join(sorted(sans & ingest))}")
     options = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
     if args.tls_client_ca:
         options |= {"ssl_ca_certs": args.tls_client_ca, "ssl_cert_reqs": ssl.CERT_REQUIRED}
-    if sans:
-        options["http"] = san_protocol(sans)
+    if sans or ingest:
+        options["http"] = san_protocol(sans, ingest)
     return options
 
 
@@ -233,6 +236,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve_parser.add_argument("--tls-key", help="server private key (PEM)")
     serve_parser.add_argument("--tls-client-ca", help="CA (PEM) that client certificates must chain to; turns on mutual TLS")
     serve_parser.add_argument("--tls-client-san", action="append", help="URI SAN a client certificate must carry (repeatable, or TLS_CLIENT_SAN, comma-separated); needs --tls-client-ca")
+    serve_parser.add_argument("--tls-ingest-san", action="append", help="URI SAN allowed on /v1/documents only (repeatable, or TLS_INGEST_SAN, comma-separated); needs --tls-client-ca")
     serve_parser.set_defaults(func=_serve)
 
     auth_parser = subparsers.add_parser("auth", help="Manage the bearer tokens the HTTP API checks")
