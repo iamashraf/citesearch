@@ -13,7 +13,7 @@ Ask questions about your own documents and get answers with cited sources.
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue.svg">
-  <a href="https://github.com/iamashraf/ask-the-docs/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/iamashraf/ask-the-docs/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/iamashraf/citesearch/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/iamashraf/citesearch/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 ![Ingesting a document, asking grounded questions about it, then asking something outside its scope and getting a clean refusal](dev-docs/demo.gif)
@@ -61,7 +61,7 @@ start the sibling `llm-observability` repo's stack first. Without it the app
 runs normally, and the OTLP exporters retry and log warnings.
 
 ```bash
-git clone https://github.com/iamashraf/ask-the-docs.git && cd ask-the-docs
+git clone https://github.com/iamashraf/citesearch.git && cd citesearch
 cp .env.example .env.local        # reference copy -> your local config
 export ANTHROPIC_API_KEY=sk-ant-...  # compose passes it into app and worker
 ollama pull nomic-embed-text      # needs Ollama installed and running on your machine
@@ -101,7 +101,7 @@ citation check failing twice) and the optional graph search. Two shortcuts are n
 - **Cache hit.** A cached answer returns before routing.
 - **Chitchat, meta, or off-topic.** Greetings and "what documents do you have?" skip retrieval. Requests for another task (a poem, code, role-play) get a fixed refusal.
 
-The [runtime diagram](https://iamashraf.github.io/ask-the-docs/runtime-architecture.html)
+The [runtime diagram](https://iamashraf.github.io/citesearch/runtime-architecture.html)
 shows services and trust boundaries. [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md)
 has the full flow and the reasons behind the tech stack.
 
