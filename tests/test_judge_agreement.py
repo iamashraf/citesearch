@@ -157,7 +157,7 @@ def test_calibration_context_is_real_chunk_text_in_the_pipelines_header_format()
     header = re.compile(r"^\[(\d+)\] \(source: ([^)]+)\)\n", re.MULTILINE)
     for item in yaml.safe_load(CALIBRATION.read_text()):
         context = item["context"]
-        if context.strip() in {"", "(no documents)"} or item["id"] <= "cal-30":
+        if context.strip() in {"", "(no documents)"} or int(item["id"].split("-")[1]) <= 30:
             continue
         blocks = [b for b in re.split(r"\n\n(?=\[\d+\] \(source: )", context) if b.strip()]
         for block in blocks:
