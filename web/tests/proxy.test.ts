@@ -104,6 +104,49 @@ describe("proxy: state-changing /api requests", () => {
     });
   });
 
+  describe("the Host allowlist (DNS rebinding)", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    test("a rebound page is refused: an evil Host with a matching Origin and same-origin headers", async () => {
+      const res = await through(call({ Host: "evil.example:3000", "Content-Type": JSON_TYPE, Origin: "http://evil.example:3000", "Sec-Fetch-Site": "same-origin" }));
+
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "forbidden" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test("a read is refused too, since a rebound page could read the answers", () => {
+      const verdict = proxy(call({ Host: "evil.example:3000" }, "GET", "http://evil.example:3000/api/jobs"));
+
+      expect(verdict.status).toBe(403);
+    });
+
+    test("a request with no Host is refused", () => {
+      const request = new NextRequest("http://localhost:3000/api/jobs");
+      request.headers.delete("host");
+
+      expect(proxy(request).status).toBe(403);
+    });
+
+    test.each(["localhost:3000", "127.0.0.1:3000", "LOCALHOST:3000"])("the default allows %s", (host) => {
+      expect(proxy(call({ Host: host }, "GET", "http://localhost:3000/api/jobs")).status).toBe(200);
+    });
+
+    test("the default refuses localhost on another port", () => {
+      expect(proxy(call({ Host: "localhost:3001" }, "GET")).status).toBe(403);
+    });
+
+    test("ALLOWED_HOSTS replaces the default, and ignores spaces around each entry", () => {
+      vi.stubEnv("ALLOWED_HOSTS", "docs.lan:8080, localhost:4000");
+
+      expect(proxy(call({ Host: "docs.lan:8080" }, "GET")).status).toBe(200);
+      expect(proxy(call({ Host: "localhost:4000" }, "GET")).status).toBe(200);
+      expect(proxy(call({ Host: "localhost:3000" }, "GET")).status).toBe(403);
+    });
+  });
+
   test.each(["PUT", "PATCH", "DELETE"])("%s is guarded like POST", (method) => {
     expect(proxy(call({ "Content-Type": "text/plain", "Sec-Fetch-Site": "cross-site" }, method)).status).toBe(403);
   });

@@ -162,6 +162,8 @@ services:
     build: ./web
     environment:
       - BACKEND_URL=http://app:8000
+      # The Host values the web server answers to; set it when you publish the port under another name.
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost:3000,127.0.0.1:3000}
       # The web server adds these bearer tokens to its calls; it never sends them to the browser.
       - API_TOKEN_FILE=/run/secrets/api.token
       - WRITE_TOKEN_FILE=/run/secrets/write.token

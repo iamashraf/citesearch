@@ -54,8 +54,13 @@ POST, PUT, PATCH or DELETE unless both hold:
 
 Limits: this does not sign anyone in, because the UI has no login. Any process on
 the machine, and any local user who can reach port 3000, can still call the routes.
-It does not stop DNS rebinding: a rebound page is same-origin to itself and sends
-`Sec-Fetch-Site: same-origin`. Compose publishes the port on `127.0.0.1` only.
+Compose publishes the port on `127.0.0.1` only.
+
+The proxy also refuses, for every method, a `Host` that is not on a list. The list
+is the `ALLOWED_HOSTS` variable (comma separated, default `localhost:3000,127.0.0.1:3000`).
+A rebound page reaches the server under its own hostname and would otherwise be
+same-origin to itself, able to send writes and read answers. Set `ALLOWED_HOSTS`
+when you publish the port under another name or port.
 Tested with unit tests of `proxy.ts` and the route handlers. Not tested in a
 browser or a built image.
 

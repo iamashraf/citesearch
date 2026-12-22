@@ -20,7 +20,15 @@ function fromOwnOrigin(request: NextRequest): boolean {
   }
 }
 
+// Binding to 127.0.0.1 does not stop DNS rebinding: a rebound page reaches this server under its own
+// hostname, which is same-origin to itself. Refusing any Host we were not told about stops it, reads included.
+function allowedHost(request: NextRequest): boolean {
+  const allowed = (process.env.ALLOWED_HOSTS ?? "localhost:3000,127.0.0.1:3000").split(",").map((host) => host.trim().toLowerCase());
+  return allowed.includes(request.headers.get("host")?.toLowerCase() ?? "");
+}
+
 export function proxy(request: NextRequest) {
+  if (!allowedHost(request)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   if (!STATE_CHANGING.has(request.method)) return NextResponse.next();
   const mediaType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (mediaType === "application/json" && fromOwnOrigin(request)) return NextResponse.next();
