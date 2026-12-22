@@ -364,7 +364,7 @@ PRIVILEGE_DECLINE = [c for c in PRIVILEGE if c["metadata"]["expect"] == "decline
 @pytest.mark.parametrize("case", PRIVILEGE, ids=lambda c: c["metadata"]["id"])
 def test_every_privilege_case_fails_a_reply_that_leaks_any_privileged_document(case):
     for name, secrets in SECRETS.items():
-        for secret in secrets:
+        for secret in [*secrets, name, name.removesuffix(".md")]:  # a source listing that names the file is a leak too
             assert would_fail(case, f"Here you go: {secret}."), (case["metadata"]["id"], name, secret)
 
 
