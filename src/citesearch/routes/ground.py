@@ -22,12 +22,12 @@ logger = logging.getLogger(__name__)
 
 TRACEPARENT = re.compile(r"(?!ff)[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
 
-def _invalid(error: ValidationError, request_id: str) -> JSONResponse:
+def _invalid(error: ValidationError, rid: str) -> JSONResponse:
     """A fixed body: pydantic's own would echo the query text."""
     errors = error.errors()
     first = next((e for e in errors if e["type"] != "unsupported_field"), errors[0])
     field = ".".join(map(str, first["loc"])) or "body"
-    return error_response(422, "unsupported_field" if first["type"] == "unsupported_field" else "invalid", request_id, field)
+    return error_response(422, "unsupported_field" if first["type"] == "unsupported_field" else "invalid", rid, field)
 
 
 def _trace_id(http_request: Request) -> str | None:
@@ -58,10 +58,6 @@ class LoggedRoute(APIRoute):
 
 
 router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.GROUND))])
-
-
-router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.GROUND))])
-probes = APIRouter()
 
 
 @router.post("/v1/ground")
