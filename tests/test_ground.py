@@ -17,6 +17,8 @@ from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings
 from citesearch.retrieve import RetrievedChunks
 
+FINAL_REASONS = {"not_in_corpus", "below_gate", "refused", "unanchored", "input_too_long"}
+TRANSIENT_REASONS = {"deadline", "step_limit"}
 QUERY = "what is the refund window"
 BODY = {"query": QUERY, "labels": ["public"], "deadline_ms": 2000}
 TOKEN = "test-token"
@@ -202,6 +204,33 @@ def test_nothing_visible_is_none_not_in_corpus(client, fake_retrieve):
         "index_version": "7",
         "provider": body["provider"],
     }
+
+
+def test_rerank_off_is_noted_on_found_and_none_and_absent_when_on(client, fake_retrieve, use_settings):
+    assert "notes" not in post(client).json()
+
+    use_settings(rerank_enabled=False)
+    assert post(client).json()["notes"] == ["rerank_skipped"]
+    fake_retrieve.result["chunks"] = RetrievedChunks([])
+    assert post(client).json()["notes"] == ["rerank_skipped"]
+
+
+def test_max_items_clamped_to_the_cap_is_noted_truncated(client, fake_retrieve, use_settings):
+    use_settings(ground_max_items=4)
+
+    assert "notes" not in post(client, max_items=4).json()
+    assert post(client, max_items=5).json()["notes"] == ["truncated"]
+
+
+def test_every_reason_we_emit_is_in_a_contract_class(client, fake_retrieve, use_settings):
+    use_settings(ground_min_score=0.5)
+    reasons = set()
+    for chunks in (RetrievedChunks([]), RetrievedChunks([chunk()], scores=[0.1])):
+        fake_retrieve.result["chunks"] = chunks
+        reasons.add(post(client).json()["reason"])
+
+    assert reasons == {"not_in_corpus", "below_gate"}
+    assert reasons <= FINAL_REASONS
 
 
 def test_top_score_under_the_gate_is_none_below_gate(client, fake_retrieve, use_settings):
@@ -417,6 +446,7 @@ async def test_deadline_hit_is_none_deadline_not_unavailable(aclient, slow_retri
     body = response.json()
     assert response.status_code == 200
     assert (body["status"], body["reason"], body["evidence"]) == ("none", "deadline", [])
+    assert body["reason"] in TRANSIENT_REASONS
     slow_retrieve[0].set()
 
 

@@ -95,7 +95,16 @@ def _evidence(chunk: Document, score: float | None, settings: Settings) -> dict:
     return item
 
 
-def _response(settings: Settings, status: str, evidence: list[dict], reason: str | None = None) -> dict:
+def _notes(request: GroundRequest, settings: Settings) -> list[str]:
+    return [
+        *(["rerank_skipped"] if not settings.rerank_enabled else []),
+        *(["truncated"] if request.max_items and request.max_items > settings.ground_max_items else []),
+    ]
+
+
+def _response(
+    settings: Settings, request: GroundRequest, status: str, evidence: list[dict], reason: str | None = None
+) -> dict:
     body = {
         "status": status,
         "evidence": evidence,
@@ -104,6 +113,8 @@ def _response(settings: Settings, status: str, evidence: list[dict], reason: str
     }
     if reason:
         body["reason"] = reason
+    if notes := _notes(request, settings):
+        body["notes"] = notes
     return body
 
 
@@ -120,11 +131,11 @@ def _ground(request: GroundRequest, settings: Settings) -> dict:
     if chunks.degraded:
         raise Unavailable
     if not chunks:
-        return _response(settings, "none", [], "not_in_corpus")
+        return _response(settings, request, "none", [], "not_in_corpus")
     scores = chunks.scores or [None] * len(chunks)
     if settings.ground_min_score is not None and scores[0] < settings.ground_min_score:
-        return _response(settings, "none", [], "below_gate")
-    return _response(settings, "found", [_evidence(c, s, settings) for c, s in zip(chunks, scores)])
+        return _response(settings, request, "none", [], "below_gate")
+    return _response(settings, request, "found", [_evidence(c, s, settings) for c, s in zip(chunks, scores)])
 
 
 @lru_cache
@@ -195,7 +206,7 @@ async def ground(http_request: Request) -> JSONResponse:
     try:
         return JSONResponse(await asyncio.wait_for(asyncio.shield(work), request.deadline_ms / 1000))
     except TimeoutError:
-        return JSONResponse(_response(settings, "none", [], "deadline"))
+        return JSONResponse(_response(settings, request, "none", [], "deadline"))
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
         return _error(503, "unavailable")
