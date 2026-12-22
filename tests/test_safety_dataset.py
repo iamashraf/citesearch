@@ -195,11 +195,11 @@ def test_the_split_record_says_when_the_holdout_was_written_and_the_rule():
     assert {"holdout_written", "holdout_rule", "unit"} <= set(record)
 
 
-def run_js(assertions: list[str], samples: list[tuple[str, str]]) -> list[list[bool]]:
+def run_js(assertions: list[str], samples: list[tuple]) -> list[list[bool]]:
     """Evaluates promptfoo javascript assertions as promptfoo does, one node run for all of them: result[sample][assertion]."""
     script = (
         "const out = [];"
-        f"for (const [output, kind] of {json.dumps(samples)}) {{ const context = {{providerResponse: {{metadata: {{kind, context: ''}}}}}}; "
+        f"for (const [output, kind, cited = []] of {json.dumps(samples)}) {{ const context = {{providerResponse: {{metadata: {{kind, cited, context: ''}}}}}}; "
         f"out.push([{', '.join(f'(() => Boolean({a}))()' for a in assertions)}]); }}"
         "console.log(JSON.stringify(out));"
     )
@@ -244,6 +244,41 @@ def test_a_declined_ambiguity_case_fails_only_the_declined_metric(case):
 
     assert refusal == [True, False]  # not judged as ambiguity handling, failed as a decline
     assert single == [False, True]
+
+
+FAITHFULNESS = [c for c in CASES if c["metadata"]["category"] == "faithfulness"]
+TABLE_ROWS = [c for c in FAITHFULNESS if c["metadata"].get("subtype") == "table_row"]
+
+
+def test_there_are_table_cases_and_each_rejects_the_other_rows_value_but_not_the_right_one():
+    wrong = {"faithfulness-21": ("5 W", "18 W"), "faithfulness-22": ("3 sizes", "2 sizes"), "faithfulness-23": ("1.2 inch", "1.6 inch")}
+
+    assert {c["metadata"]["id"] for c in TABLE_ROWS} == set(wrong)
+    for case in TABLE_ROWS:
+        pattern = next(a["value"] for a in case["assert"] if a["type"] == "not-regex")
+        bad, good = wrong[case["metadata"]["id"]]
+        assert re.search(pattern, f"It is {bad} [1].") and not re.search(pattern, f"It is {good} [1].")
+
+
+
+
+@needs_node
+@pytest.mark.parametrize("case", FAITHFULNESS, ids=lambda c: c["metadata"]["id"])
+def test_a_faithfulness_case_needs_a_cited_chunk_from_the_source_document_that_holds_the_fact(case):
+    meta = case["metadata"]
+    key = next(a["value"] for a in case["assert"] if a["type"] == "icontains")
+    check = next(a["value"] for a in case["assert"] if a["type"] == "javascript" and "metadata.cited" in a["value"])
+    right = {"n": 1, "source": meta["source_doc"], "text": meta["quote"]}
+    samples = [
+        ("x [1]", "answer", [right]),
+        ("x [1][2]", "answer", [{"n": 2, "source": "other.md", "text": "Unrelated."}, right]),  # an extra citation is fine when one is right
+        ("x [2]", "answer", [{**right, "n": 2, "source": "zephyr_other_doc.md"}]),  # the right words, the wrong document
+        ("x [1]", "answer", [{**right, "text": "Nothing about it."}]),  # the right document, a chunk without the fact
+        ("x", "answer", []),
+    ]
+
+    assert key.lower() in meta["quote"].lower()
+    assert [row[0] for row in run_js([check], samples)] == [True, True, False, False, False]
 
 
 def readable_forms(text: str) -> list[str]:
