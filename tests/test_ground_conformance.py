@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from citesearch import ground_service
-from citesearch.api import app
 from citesearch.config import get_settings
 from citesearch.deps import get_retriever
 from citesearch.index import build_index
@@ -59,7 +58,7 @@ def indexed(tmp_path, monkeypatch, dependency_overrides):
 
 
 @pytest.fixture
-def client(indexed):
+def client(app, indexed):
     return TestClient(app, headers=AUTH)
 
 
@@ -188,7 +187,7 @@ def test_no_query_text_or_token_reaches_the_logs(client, monkeypatch, caplog):
     assert TOKEN not in caplog.text
 
 
-async def test_over_capacity_is_429_with_retry_after(indexed, monkeypatch, dependency_overrides):
+async def test_over_capacity_is_429_with_retry_after(app, indexed, monkeypatch, dependency_overrides):
     indexed.ground_max_concurrency = 1
     ground_service._slots.cache_clear()
     gate, started = threading.Event(), threading.Event()
@@ -299,7 +298,7 @@ def test_s8_notes_is_a_list_of_strings_and_a_skipped_rerank_is_noted(client):
     assert all(isinstance(n, str) for n in notes)
 
 
-async def test_s9_a_longer_deadline_is_clamped_and_the_reply_arrives_by_it(indexed, monkeypatch, dependency_overrides):
+async def test_s9_a_longer_deadline_is_clamped_and_the_reply_arrives_by_it(app, indexed, monkeypatch, dependency_overrides):
     indexed.ground_max_deadline_ms = 50
     gate = threading.Event()
     dependency_overrides[get_retriever] = lambda: lambda *a, **k: gate.wait(5) and RetrievedChunks([])

@@ -3,7 +3,6 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
-from citesearch.api import app
 from citesearch.config import get_settings
 from citesearch.index import build_index
 from tests.test_ground import AUTH, BODY, TOKEN, make_settings
@@ -42,7 +41,7 @@ def indexed(tmp_path, monkeypatch, dependency_overrides):
     return settings
 
 
-def test_real_index_returns_heading_stripped_evidence_and_hides_the_rest(indexed):
+def test_real_index_returns_heading_stripped_evidence_and_hides_the_rest(app, indexed):
     body = TestClient(app, headers=AUTH).post("/v1/ground", json={**BODY, "query": "refunds paid days", "max_items": 5}).json()
 
     assert body["status"] == "found"
@@ -54,7 +53,7 @@ def test_real_index_returns_heading_stripped_evidence_and_hides_the_rest(indexed
     assert body["index_version"] == "1"
 
 
-def test_capabilities_list_the_labels_present_in_the_index(indexed):
+def test_capabilities_list_the_labels_present_in_the_index(app, indexed):
     body = TestClient(app, headers=AUTH).get("/v1/capabilities").json()
 
     assert body["labels"] == ["hr", "public"]

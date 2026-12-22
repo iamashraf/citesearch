@@ -2,7 +2,6 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-from citesearch.api import app
 from citesearch.config import Settings, get_settings
 
 
@@ -17,7 +16,7 @@ class _OkEmbeddings:
 
 
 @pytest.fixture
-def client(dependency_overrides):
+def client(app, dependency_overrides):
     dependency_overrides[get_settings] = lambda: Settings()
     return TestClient(app)
 

@@ -3,7 +3,6 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from citesearch.api import app
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_job_store, get_publisher, get_source_validator
 from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
@@ -65,7 +64,7 @@ def publisher(dependency_overrides):
 
 
 @pytest.fixture
-def client():
+def client(app):
     return TestClient(app)
 
 

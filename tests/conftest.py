@@ -20,12 +20,18 @@ def _clear_process_local_index_caches():
 
 
 @pytest.fixture
-def dependency_overrides():
-    """The app's dependency overrides, cleared after the test."""
-    from citesearch.api import app
+def app():
+    """A full-mode app built from explicit settings, so a SERVE_MODE exported in the shell cannot remove the app routes."""
+    from citesearch.app import create_app
+    from citesearch.config import Settings
 
-    yield app.dependency_overrides
-    app.dependency_overrides.clear()
+    return create_app(Settings(serve_mode="full"))
+
+
+@pytest.fixture
+def dependency_overrides(app):
+    """The app's dependency overrides."""
+    return app.dependency_overrides
 
 
 @pytest.fixture

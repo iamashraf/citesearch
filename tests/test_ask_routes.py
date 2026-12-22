@@ -2,7 +2,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from citesearch.answer import AnswerResult
-from citesearch.api import app
 from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.deps import get_answerer, get_evaluator
 from citesearch.evaluate import EvalResult, JudgeScore
@@ -20,7 +19,7 @@ def make_settings() -> Settings:
     )
 
 
-def test_ask_returns_answer_and_citations(monkeypatch, dependency_overrides):
+def test_ask_returns_answer_and_citations(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
     captured = {}
 
@@ -39,7 +38,7 @@ def test_ask_returns_answer_and_citations(monkeypatch, dependency_overrides):
     assert captured["k"] == 5
 
 
-def test_ask_passes_history_to_answer(monkeypatch, dependency_overrides):
+def test_ask_passes_history_to_answer(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
     captured = {}
 
@@ -63,7 +62,7 @@ def test_ask_passes_history_to_answer(monkeypatch, dependency_overrides):
     assert all(isinstance(turn, Turn) for turn in captured["history"])
 
 
-def test_ask_without_history_passes_empty_list(monkeypatch, dependency_overrides):
+def test_ask_without_history_passes_empty_list(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
     captured = {}
 
@@ -79,7 +78,7 @@ def test_ask_without_history_passes_empty_list(monkeypatch, dependency_overrides
     assert captured["history"] == []
 
 
-def test_ask_returns_kind_for_chitchat(monkeypatch, dependency_overrides):
+def test_ask_returns_kind_for_chitchat(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
 
     def fake_answer(query, settings, k, history=None, **_):
@@ -93,7 +92,7 @@ def test_ask_returns_kind_for_chitchat(monkeypatch, dependency_overrides):
     assert response.json() == {"answer": "Hello!", "citations": [], "kind": "chitchat"}
 
 
-def test_ask_sets_session_id_span_attribute_when_provided(monkeypatch, dependency_overrides):
+def test_ask_sets_session_id_span_attribute_when_provided(app, monkeypatch, dependency_overrides):
     """Review Focus: session_id is how Tempo groups every trace in one chat
     conversation together (TraceQL `span.session.id = ...`) -- it must land
     on the request's current span, not get silently dropped."""
@@ -122,7 +121,7 @@ def test_ask_sets_session_id_span_attribute_when_provided(monkeypatch, dependenc
     assert fake_span.attributes.get("session.id") == "chat-abc-123"
 
 
-def test_ask_without_session_id_does_not_set_span_attribute(monkeypatch, dependency_overrides):
+def test_ask_without_session_id_does_not_set_span_attribute(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
     dependency_overrides[get_answerer] = lambda: lambda query, settings, k, history=None, **_: AnswerResult(text="ok", citations=[])
 
@@ -148,31 +147,31 @@ def test_ask_without_session_id_does_not_set_span_attribute(monkeypatch, depende
     assert fake_span.attributes == {}
 
 
-def test_ask_rejects_oversized_history_turn():
+def test_ask_rejects_oversized_history_turn(app):
     history = [{"role": "user", "content": "x" * 4001}]
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "history": history})
     assert response.status_code == 422
 
 
-def test_ask_rejects_unknown_history_role():
+def test_ask_rejects_unknown_history_role(app):
     history = [{"role": "system", "content": "hi"}]
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "history": history})
     assert response.status_code == 422
 
 
-def test_ask_rejects_empty_history_content():
+def test_ask_rejects_empty_history_content(app):
     history = [{"role": "user", "content": ""}]
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "history": history})
     assert response.status_code == 422
 
 
-def test_ask_rejects_oversized_history_list():
+def test_ask_rejects_oversized_history_list(app):
     history = [{"role": "user", "content": "hi"}] * 51
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "history": history})
     assert response.status_code == 422
 
 
-def test_ask_accepts_history_at_the_size_limit(monkeypatch, dependency_overrides):
+def test_ask_accepts_history_at_the_size_limit(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
 
     def fake_answer(query, settings, k, history=None, **_):
@@ -185,22 +184,22 @@ def test_ask_accepts_history_at_the_size_limit(monkeypatch, dependency_overrides
     assert response.status_code == 200
 
 
-def test_ask_rejects_empty_query():
+def test_ask_rejects_empty_query(app):
     response = TestClient(app).post("/v1/ask", json={"query": ""})
     assert response.status_code == 422
 
 
-def test_ask_rejects_non_positive_k():
+def test_ask_rejects_non_positive_k(app):
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "k": 0})
     assert response.status_code == 422
 
 
-def test_ask_rejects_query_over_the_length_cap():
+def test_ask_rejects_query_over_the_length_cap(app):
     response = TestClient(app).post("/v1/ask", json={"query": "a" * 4001})
     assert response.status_code == 422
 
 
-def test_ask_accepts_query_at_the_length_cap(monkeypatch, dependency_overrides):
+def test_ask_accepts_query_at_the_length_cap(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
     dependency_overrides[get_answerer] = lambda: (
         lambda query, settings, k, history=None, **_: AnswerResult(text="ok", citations=[], context="")
@@ -210,12 +209,12 @@ def test_ask_accepts_query_at_the_length_cap(monkeypatch, dependency_overrides):
     assert response.status_code == 200
 
 
-def test_ask_rejects_k_over_the_cap():
+def test_ask_rejects_k_over_the_cap(app):
     response = TestClient(app).post("/v1/ask", json={"query": "hi", "k": 51})
     assert response.status_code == 422
 
 
-def test_ask_accepts_k_at_the_cap(monkeypatch, dependency_overrides):
+def test_ask_accepts_k_at_the_cap(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
     dependency_overrides[get_answerer] = lambda: (
         lambda query, settings, k, history=None, **_: AnswerResult(text="ok", citations=[], context="")
@@ -225,7 +224,7 @@ def test_ask_accepts_k_at_the_cap(monkeypatch, dependency_overrides):
     assert response.status_code == 200
 
 
-def test_ask_returns_503_when_ollama_unavailable(monkeypatch, dependency_overrides):
+def test_ask_returns_503_when_ollama_unavailable(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
 
     def raise_error(query, settings, k, history=None, **_):
@@ -238,7 +237,7 @@ def test_ask_returns_503_when_ollama_unavailable(monkeypatch, dependency_overrid
     assert response.status_code == 503
 
 
-def test_ask_returns_503_when_hosted_llm_unavailable(monkeypatch, dependency_overrides):
+def test_ask_returns_503_when_hosted_llm_unavailable(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = lambda: object()
 
     def raise_error(query, settings, k, history=None, **_):
@@ -252,7 +251,7 @@ def test_ask_returns_503_when_hosted_llm_unavailable(monkeypatch, dependency_ove
     assert "rate limited" in response.json()["detail"]
 
 
-def test_evaluate_returns_results(monkeypatch, dependency_overrides):
+def test_evaluate_returns_results(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = make_settings
     results = [
         EvalResult(
@@ -293,7 +292,7 @@ def test_evaluate_returns_results(monkeypatch, dependency_overrides):
     }
 
 
-def test_evaluate_overrides_embeddings_backend(monkeypatch, dependency_overrides):
+def test_evaluate_overrides_embeddings_backend(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = make_settings
     captured = {}
 
@@ -309,12 +308,12 @@ def test_evaluate_overrides_embeddings_backend(monkeypatch, dependency_overrides
     assert captured["backend"] == "huggingface"
 
 
-def test_evaluate_rejects_invalid_embeddings_value():
+def test_evaluate_rejects_invalid_embeddings_value(app):
     response = TestClient(app).post("/v1/evaluate", json={"embeddings": "bogus"})
     assert response.status_code == 422
 
 
-def test_evaluate_overrides_hybrid_alpha(monkeypatch, dependency_overrides):
+def test_evaluate_overrides_hybrid_alpha(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = make_settings
     captured = {}
 
@@ -330,7 +329,7 @@ def test_evaluate_overrides_hybrid_alpha(monkeypatch, dependency_overrides):
     assert captured["alpha"] == 0.8
 
 
-def test_evaluate_overrides_rerank_enabled(monkeypatch, dependency_overrides):
+def test_evaluate_overrides_rerank_enabled(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = make_settings
     captured = {}
 
@@ -346,7 +345,7 @@ def test_evaluate_overrides_rerank_enabled(monkeypatch, dependency_overrides):
     assert captured["rerank"] is False
 
 
-def test_evaluate_overrides_query_rewrite_enabled(monkeypatch, dependency_overrides):
+def test_evaluate_overrides_query_rewrite_enabled(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = make_settings
     captured = {}
 
@@ -362,12 +361,12 @@ def test_evaluate_overrides_query_rewrite_enabled(monkeypatch, dependency_overri
     assert captured["rewrite"] is False
 
 
-def test_evaluate_rejects_hybrid_alpha_out_of_range():
+def test_evaluate_rejects_hybrid_alpha_out_of_range(app):
     response = TestClient(app).post("/v1/evaluate", json={"hybrid_alpha": 1.5})
     assert response.status_code == 422
 
 
-def test_evaluate_accepts_hybrid_alpha_boundary_values(monkeypatch, dependency_overrides):
+def test_evaluate_accepts_hybrid_alpha_boundary_values(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = make_settings
     captured = []
     dependency_overrides[get_evaluator] = lambda: (
@@ -381,7 +380,7 @@ def test_evaluate_accepts_hybrid_alpha_boundary_values(monkeypatch, dependency_o
     assert captured == [0.0, 1.0]
 
 
-def test_evaluate_combines_multiple_overrides_in_one_call(monkeypatch, dependency_overrides):
+def test_evaluate_combines_multiple_overrides_in_one_call(app, monkeypatch, dependency_overrides):
     dependency_overrides[get_settings] = make_settings
     captured = {}
 

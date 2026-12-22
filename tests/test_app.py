@@ -131,6 +131,12 @@ def test_serve_mode_defaults_to_full_and_mounts_every_route():
     assert {*GROUND_ROUTES, *HEALTH_ROUTES, *APP_ROUTES} <= paths(create_app(make_settings()))
 
 
+def test_the_shared_app_fixture_stays_in_full_mode_whatever_the_environment_says(monkeypatch):
+    monkeypatch.setenv("SERVE_MODE", "provider")
+
+    assert "/v1/ask" in paths(create_app(Settings(serve_mode="full")))
+
+
 def test_provider_mode_mounts_only_ground_capabilities_and_health():
     app = create_app(Settings(serve_mode="provider"))
 

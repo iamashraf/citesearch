@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
 from citesearch import ground_service
-from citesearch.api import app
 from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.deps import get_retriever
@@ -80,7 +79,7 @@ def fake_retrieve(monkeypatch, use_settings, dependency_overrides):
 
 
 @pytest.fixture
-def client():
+def client(app):
     return TestClient(app, headers=AUTH)
 
 
@@ -524,7 +523,7 @@ def slow_retrieve(monkeypatch, use_settings, dependency_overrides):
 
 
 @pytest.fixture
-def aclient():
+def aclient(app):
     """In-process async client: the event loop outlives a timed-out request, as it does under uvicorn."""
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test", headers=AUTH)
 
@@ -625,7 +624,7 @@ async def test_worker_failure_after_the_deadline_does_not_leak_its_slot(aclient,
 
 
 @pytest.fixture
-def bare_client():
+def bare_client(app):
     return TestClient(app)
 
 
