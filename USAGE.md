@@ -116,7 +116,7 @@ front of it. The API checks bearer tokens, described next.
 
 ## API tokens
 
-Each `/v1` route needs a bearer token. There are three roles, and a token opens
+Each `/v1` route needs a bearer token. There are four roles, and a token opens
 only its own role.
 
 | Role | Setting | Routes |
@@ -124,12 +124,13 @@ only its own role.
 | `ground` | `GROUND_TOKEN_FILE` | `POST /v1/ground`, `GET /v1/capabilities` |
 | `api` | `API_TOKEN_FILE` | `POST /v1/ask`, `POST /v1/evaluate`, `GET /v1/jobs`, `GET /v1/jobs/{id}` |
 | `write` | `WRITE_TOKEN_FILE` | `POST /v1/ingest`, `POST /v1/index` |
+| `documents` | `DOCUMENTS_TOKEN_FILE` | `PUT`, `DELETE`, `GET /v1/documents/{id}` and `GET /v1/documents` (optional, see `dev-docs/GROUND.md`) |
 
 `/healthz` and `/readyz` need no token. In full mode `/health` and `/ready` need none either.
 
 ```bash
-uv run citesearch auth init              # writes secrets/app/{ground,api,write}.token and secrets/web/{api,write}.token, mode 600
-uv run citesearch auth init --force      # replaces all five
+uv run citesearch auth init              # writes secrets/app/{ground,api,write,documents}.token and secrets/web/{api,write}.token, mode 600
+uv run citesearch auth init --force      # replaces all six
 ```
 
 Each service gets its own directory, which compose mounts read-only into that

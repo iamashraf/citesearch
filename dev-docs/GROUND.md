@@ -1,6 +1,6 @@
 # Grounding provider API
 
-citesearch can act as an evidence provider for a host app. The host sends a question and the labels its caller may read. citesearch returns verbatim chunks of source text, never a written answer. This follows grounding contract v0.2 (a draft).
+citesearch can act as an evidence provider for a host app. The host sends a question and the labels its caller may read. citesearch returns verbatim chunks of source text, never a written answer. This follows grounding contract v0.3 (a draft). The write path (`/v1/documents`) is optional and off until a documents token is set.
 
 ## What it does
 
@@ -77,7 +77,7 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 
 ### Capabilities
 
-`GET /v1/capabilities` returns `contract: "0.2"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
+`GET /v1/capabilities` returns `contract: "0.3"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
 
 | Field | Value |
 | --- | --- |
@@ -88,7 +88,7 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 | `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
 | `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
 
-`index_version` is also on every ground reply, so a host can see when the index changed.
+`index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true), `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
 
 ## The label rule
 
@@ -113,10 +113,41 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
 | `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |
+| `DOCUMENTS_TOKEN_FILE` | unset | File holding the write token for `/v1/documents`. Unset: those routes are 404 and the ingest keys are absent. It must differ from every other token file. It cannot be combined with `GRAPH_ENABLED` |
+| `MAX_DOCUMENT_BYTES` | 65536 | Largest PUT text in UTF-8 bytes. One more byte is 413 |
+| `MAX_DOCUMENTS` | 1000 | Live plus pending documents. A new id past this is 413 on `documents` |
+| `INGEST_LABELS` | empty | Comma-separated allowlist for PUT labels. A label outside it is 403 `label_not_allowed`. Empty: any label |
 | `TLS_CLIENT_SAN` | empty | Comma-separated URI SANs allowed on the read routes. See TLS and mutual TLS |
 | `TLS_INGEST_SAN` | empty | Comma-separated URI SANs allowed on `/v1/documents` only. See TLS and mutual TLS |
 
 The query length limit (300) is fixed.
+
+## Write path: /v1/documents
+
+A host can add, replace and withdraw documents. The write token (`DOCUMENTS_TOKEN_FILE`, role `documents`) opens only these routes. The ground token does not open them, and the write token does not open `/v1/ground`. The routes are mounted in both serve modes. With a client CA, `--tls-ingest-san` is required, so only write identities reach them.
+
+| Request | Answer |
+| --- | --- |
+| `PUT /v1/documents/{id}` | 202 with state `pending` and `Retry-After: 2`. An exact repeat of the live revision is 200 with the same `index_version`. A repeat of the pending revision is 202 |
+| `PUT ...?dry_run=true` | 200 `{valid, id, revision, record_sha256, content_sha256, index_version}`. Runs every check and chunks the text. It stores nothing and never calls the embedder |
+| `DELETE /v1/documents/{id}?reason=withdrawn` | 200 with a final tombstone. A later PUT of the id is 409 `withdrawn`. `reason=unrouted` keeps nothing, and the id may return |
+| `GET /v1/documents/{id}` | The state, never the text. 404 for an unknown id |
+| `GET /v1/documents` | Records ordered by id (code point), 100 per page. `cursor`, `state` and `updated_since` (a time with a zone, else 422) filter it |
+
+Errors use the shared body. A PUT is refused with 413 (body, text or `documents` over a limit), 415, 422 (`invalid` with the field, or `sha_mismatch`), 403 (`label_not_allowed`) or 409 (`stale_revision`, `revision_conflict`, `withdrawn`). A wait on the writer lock over 10 seconds is 503 `busy`.
+
+### How a PUT becomes visible
+
+The PUT checks the record, stores the raw text and answers 202. The API process then embeds and commits the document in the background, one at a time. Only the API process writes the index. The NATS worker has no part in documents.
+
+- **State.** `index_dir/documents/state.json` holds an epoch, a generation and one record per id (live, pending, failed or tombstone). A write goes to a temp file, then fsync, rename and a directory fsync. It is the only commit point.
+- **`index_version`** is `<epoch>-<generation>`. The epoch is new with each state file, so a rebuilt directory never repeats a value. An accept, a repeat and a failure keep it. A commit, a DELETE of a live document and a supersedes swap change it, once each.
+- **Readers.** A row is served only while its token is the live token of its id. Rows of a pending, replaced, withdrawn or unknown revision are hidden. The evidence `document_id` is the PUT id, and the evidence id is `citesearch:<id>@r<revision>#<n>`.
+- **Revisions.** A PUT is compared with the newest accepted revision, pending or live. `revision` defaults to 1. `content_sha256` is the sha256 of the raw text bytes before any cleaning.
+- **Failures.** Ollama down: the record stays pending and retries after 5 seconds, doubling to a cap of 120. After 6 attempts or 10 minutes it is `failed` with code `unavailable`. A missing or altered text file fails at once as `internal`. A failed new revision never takes down the live one.
+- **Start.** The app creates the state file, records the embeddings backend and model in it, and refuses to start if they change. It skips the seed corpus, so the provider starts empty. A sweep removes rows and texts that no record names and makes every pending record due.
+- **Ownership.** An index with a state file refuses `build_index`, `remove_sources`, prune and seeding, so the CLI and the NATS worker cannot write it. Use a dedicated `INDEX_DIR`.
+- **Logs.** Each write logs one `document.write` line with the id, revision, a hash prefix, both index versions, the result and the trace id. It never holds text, titles or label values.
 
 ## Differences from citetrail
 
