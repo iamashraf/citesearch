@@ -193,7 +193,11 @@ provider instead of patching a module.
 `require(role)` is the dependency that checks it. The token file named by
 `<role>_token_file` is read on every request. A missing or wrong token is 401. A
 role with no usable token is 503. A token never opens another role. At startup
-`assert_distinct_tokens` refuses to run if two roles hold the same secret.
+`assert_distinct_tokens` refuses to run if two roles hold the same secret, and
+`require` checks the same on every request, because tokens rotate live. A
+role that is unusable (missing, blank, a directory, unreadable, or equal to
+another role's token) is logged once with its state and the exception class,
+never the path or the token.
 `errors_http.py` builds the auth and ground error bodies, `{error, field?,
 retry_after_ms?, request_id?}`. The ask, ingest and jobs routes keep FastAPI's
 `{detail}` body for their own errors.

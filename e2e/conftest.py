@@ -25,7 +25,7 @@ def wait_for_job(api: requests.Session, base_url: str, job_id: str, timeout: flo
 
 def _session(role: str) -> requests.Session:
     """The token file is E2E_<ROLE>_TOKEN_FILE, else the one citesearch auth init writes."""
-    default = Path(__file__).parent.parent / "data" / "secrets" / f"{role}_token"
+    default = Path(__file__).parent.parent / "secrets" / "app" / f"{role}.token"
     token = Path(os.environ.get(f"E2E_{role.upper()}_TOKEN_FILE", default)).read_text().strip()
     session = requests.Session()
     session.headers["Authorization"] = f"Bearer {token}"

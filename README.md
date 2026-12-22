@@ -63,7 +63,7 @@ runs normally, and the OTLP exporters retry and log warnings.
 ```bash
 git clone https://github.com/iamashraf/citesearch.git && cd citesearch
 cp .env.example .env.local        # reference copy -> your local config
-uv run citesearch auth init       # writes the API tokens to data/secrets/
+uv run citesearch auth init       # writes the API tokens to secrets/
 export ANTHROPIC_API_KEY=sk-ant-...  # compose passes it into app and worker
 ollama pull nomic-embed-text      # needs Ollama installed and running on your machine
 podman compose up -d --build app  # builds if missing, rebuilds if stale, then starts it
@@ -74,7 +74,7 @@ there is content to query:
 
 ```bash
 curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(cat data/secrets/api_token)" \
+  -H "Authorization: Bearer $(cat secrets/app/api.token)" \
   -d '{"query": "What is Tree of Thoughts?"}'
 ```
 

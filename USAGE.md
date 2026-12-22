@@ -91,7 +91,7 @@ Once seeding finishes, query any of those papers without a manual `ingest`:
 
 ```bash
 curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(cat data/secrets/api_token)" \
+  -H "Authorization: Bearer $(cat secrets/app/api.token)" \
   -d '{"query": "What is Tree of Thoughts and how does it differ from chain-of-thought prompting?"}'
 ```
 
@@ -128,15 +128,25 @@ only its own role.
 `/healthz` and `/readyz` need no token. In full mode `/health` and `/ready` need none either.
 
 ```bash
-uv run citesearch auth init              # writes data/secrets/{ground,api,write}_token, mode 600
-uv run citesearch auth init --force      # replaces them
+uv run citesearch auth init              # writes secrets/app/{ground,api,write}.token and secrets/web/{api,write}.token, mode 600
+uv run citesearch auth init --force      # replaces all five
 ```
 
-The command refuses to overwrite existing files without `--force`, and prints the
-`*_TOKEN_FILE` lines but never the tokens. Compose mounts `data/secrets` into
-`app`, and the `api` and `write` files into `web`, and sets the paths. The server reads each file on every request, so you
-can rotate a token without a restart. The app refuses to start if two roles
-hold the same token.
+Each service gets its own directory, which compose mounts read-only into that
+service only. `secrets/app` goes into `app`, and `secrets/web` goes into `web`.
+The `worker` gets none, and `secrets/` is outside `data/`, which the worker
+mounts. The `web` files are copies of the `api` and `write` tokens, and
+`--force` rewrites every copy.
+
+The command refuses to overwrite existing files without `--force`, and refuses
+to write through a symlink. It prints the `app` `*_TOKEN_FILE` lines but never
+the tokens. Run it before the first `compose up`: compose stops when
+`secrets/app` or `secrets/web` is missing. If an older checkout kept tokens in
+`data/secrets`, run `auth init`, then delete `data/secrets`.
+
+The server reads each file on every request, so you can rotate a token without a
+restart. The app refuses to start if two roles hold the same token. After
+startup, a role whose token becomes equal to another role's answers 503.
 
 A role with no token file returns `503 {"error":"unavailable"}`. A missing or
 wrong token returns `401 {"error":"unauthorized"}`. The chat UI's server adds
@@ -191,7 +201,7 @@ podman compose run app ingest data/documents/some-paper.pdf
 
 # API
 curl -X POST localhost:8000/v1/ingest -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(cat data/secrets/write_token)" \
+  -H "Authorization: Bearer $(cat secrets/app/write.token)" \
   -d '{"source": "https://arxiv.org/pdf/2305.10601"}'
 ```
 
@@ -223,7 +233,7 @@ The API runs only step 1 inline, so a bad source gets an immediate `400` or
 steps 2-3. Poll for completion:
 
 ```bash
-curl -H "Authorization: Bearer $(cat data/secrets/api_token)" localhost:8000/v1/jobs/<job_id>
+curl -H "Authorization: Bearer $(cat secrets/app/api.token)" localhost:8000/v1/jobs/<job_id>
 # {"job_id": "...", "status": "done", "result": {"documents_ingested": N}, ...}
 ```
 
@@ -242,7 +252,7 @@ podman compose run app ask "What is Tree of Thoughts and how does it differ from
 
 # API
 curl -X POST localhost:8000/v1/ask -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(cat data/secrets/api_token)" \
+  -H "Authorization: Bearer $(cat secrets/app/api.token)" \
   -d '{"query": "What is Tree of Thoughts?", "k": 5, "history": []}'
 ```
 
@@ -310,7 +320,7 @@ podman compose run app evaluate --embeddings huggingface   # compare backends
 podman compose run app evaluate --hybrid-alpha 0.8 --rerank false --query-rewrite false
 
 # API
-API="Authorization: Bearer $(cat data/secrets/api_token)"
+API="Authorization: Bearer $(cat secrets/app/api.token)"
 curl -X POST localhost:8000/v1/evaluate -H "Content-Type: application/json" -H "$API" -d '{}'
 curl -X POST localhost:8000/v1/evaluate -H "Content-Type: application/json" -H "$API" \
   -d '{"hybrid_alpha": 0.8, "rerank_enabled": false, "query_rewrite_enabled": false}'
@@ -368,7 +378,7 @@ podman compose run app index
 
 # API
 curl -X POST localhost:8000/v1/index -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(cat data/secrets/write_token)" -d '{}'
+  -H "Authorization: Bearer $(cat secrets/app/write.token)" -d '{}'
 ```
 
 Walks `data/documents/` for files with a supported extension and runs the

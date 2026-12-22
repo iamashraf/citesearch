@@ -103,7 +103,7 @@ Label and superseded filtering reuse the code behind `/v1/ask`, and run before t
 
 | Env var | Default | Meaning |
 | --- | --- | --- |
-| `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503. It must differ from `API_TOKEN_FILE` and `WRITE_TOKEN_FILE`, or the server refuses to start |
+| `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503. It must differ from `API_TOKEN_FILE` and `WRITE_TOKEN_FILE`, or the server refuses to start, and a request answers 503 if a rotation makes them equal later |
 | `SERVE_MODE` | `full` | `provider` serves only the ground and capabilities routes plus `/healthz` and `/readyz` |
 | `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Unset until a value is measured with `scripts/ground_gate_scan.py` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
@@ -132,13 +132,13 @@ It prints the top rerank score of each question, and a gate just above the highe
 
 ## Run it
 
-1. Run `citesearch auth init`. It writes `data/secrets/ground_token` (mode 600) next to the tokens for the other roles.
+1. Run `citesearch auth init`. It writes `secrets/app/ground.token` (mode 600) next to the tokens for the other roles.
 2. Set `GROUND_TOKEN_FILE` to that path and index your documents with labels.
 3. Start the server: `citesearch serve`.
 4. Call it:
 
 ```bash
-curl -H "Authorization: Bearer $(cat data/secrets/ground_token)" -H "Content-Type: application/json" \
+curl -H "Authorization: Bearer $(cat secrets/app/ground.token)" -H "Content-Type: application/json" \
   -d '{"query":"refund window","labels":["public"],"deadline_ms":2000}' \
   http://127.0.0.1:8000/v1/ground
 ```
