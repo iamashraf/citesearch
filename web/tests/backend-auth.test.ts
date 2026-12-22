@@ -118,9 +118,9 @@ describe("the backend's own refusals", () => {
     expect((await res.json()).error).toMatch(/not available/i);
   });
 
-  test("a {detail} body still reads as before", async () => {
+  test("a body with no error code reads as the generic message", async () => {
     backendReplies(404, { detail: "Job not found" });
 
-    expect((await (await ask(post({ query: "q" }))).json()).error).toBe("Job not found");
+    expect((await (await ask(post({ query: "q" }))).json()).error).toBe("Request failed.");
   });
 });

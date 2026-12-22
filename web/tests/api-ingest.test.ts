@@ -31,14 +31,14 @@ describe("POST /api/ingest", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ detail: "Unsupported file type" }), { status: 400 }),
+        new Response(JSON.stringify({ error: "unsupported_type" }), { status: 400 }),
       ),
     );
 
     const res = await POST(makeRequest({ source: "bad.exe" }));
 
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe("Unsupported file type");
+    expect((await res.json()).error).toMatch(/not supported/i);
   });
 
   test("returns a 502 error when the backend is unreachable", async () => {

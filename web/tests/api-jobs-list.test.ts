@@ -29,7 +29,7 @@ describe("GET /api/jobs", () => {
   });
 
   test("surfaces a backend error", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "bad limit" }), { status: 422 })));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "invalid", field: "limit" }), { status: 422 })));
 
     const res = await GET(new Request("http://localhost/api/jobs?limit=0"));
 

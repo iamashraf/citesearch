@@ -33,7 +33,7 @@ describe("POST /api/ask", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ detail: "Ollama unreachable" }), {
+        new Response(JSON.stringify({ error: "unavailable", request_id: "r1" }), {
           status: 503,
         }),
       ),
@@ -42,7 +42,7 @@ describe("POST /api/ask", () => {
     const res = await POST(makeRequest({ query: "q" }));
 
     expect(res.status).toBe(503);
-    expect((await res.json()).error).toBe("Ollama unreachable");
+    expect((await res.json()).error).toMatch(/not available/i);
   });
 
   test("returns a 502 error when the backend is unreachable", async () => {
@@ -68,57 +68,24 @@ describe("POST /api/ask", () => {
     expect((await res.json()).error).toBeTruthy();
   });
 
-  test("falls back to a generic message when a non-2xx detail isn't a string", async () => {
-    // FastAPI's 422 validation errors shape `detail` as an array of
-    // objects, not a string -- must not be passed through as-is (it would
-    // crash the page trying to render an object/array as text).
+  test("names the offending field for a 422 validation error", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ detail: [{ msg: "field required" }] }), {
-          status: 422,
-        }),
+        new Response(JSON.stringify({ error: "invalid", field: "query", request_id: "r1" }), { status: 422 }),
       ),
     );
 
     const res = await POST(makeRequest({ query: "q" }));
 
     expect(res.status).toBe(422);
-    expect(typeof (await res.json()).error).toBe("string");
+    expect((await res.json()).error).toContain('"query"');
   });
 
-  test("names the offending field and reason for a 422 validation error", async () => {
+  test("falls back to the generic message for a code it does not know", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            detail: [
-              {
-                loc: ["body", "query"],
-                msg: "String should have at most 4000 characters",
-              },
-            ],
-          }),
-          { status: 422 },
-        ),
-      ),
-    );
-
-    const res = await POST(makeRequest({ query: "q" }));
-
-    expect(res.status).toBe(422);
-    expect((await res.json()).error).toBe(
-      "query: String should have at most 4000 characters",
-    );
-  });
-
-  test("falls back to the generic message when a validation list has no usable msg", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ detail: [{}] }), { status: 422 }),
-      ),
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "brand_new_code" }), { status: 500 })),
     );
 
     const res = await POST(makeRequest({ query: "q" }));

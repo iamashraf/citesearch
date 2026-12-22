@@ -29,7 +29,7 @@ describe("GET /api/jobs/[id]", () => {
   test("surfaces a 404 for an unknown job", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Job not found" }), { status: 404 })),
+      vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "not_found" }), { status: 404 })),
     );
 
     const res = await GET(new Request("http://localhost/api/jobs/nope"), makeParams("nope"));
@@ -40,7 +40,7 @@ describe("GET /api/jobs/[id]", () => {
   test("encodes the id so it cannot alter the backend path", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(new Response(JSON.stringify({ detail: "Job not found" }), { status: 404 }));
+      .mockResolvedValue(new Response(JSON.stringify({ error: "not_found" }), { status: 404 }));
     vi.stubGlobal("fetch", fetchMock);
 
     await GET(new Request("http://localhost/api/jobs/x"), makeParams("../health?x=1#"));
