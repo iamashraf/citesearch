@@ -592,3 +592,13 @@ def test_a_superseded_document_is_gone_even_with_include_superseded_and_the_capa
 
     assert shown == {"new-fees"}
     assert ground.get("/v1/capabilities").json()["supports"]["include_superseded"] is False
+
+
+def test_supersedes_naming_an_unknown_id_tombstones_it_and_only_unrouted_frees_it(client, settings):
+    put(client, "alpha", supersedes=["beta-not-yet"])
+    commit(settings)
+
+    assert client.get("/v1/documents/beta-not-yet").json()["state"] == "withdrawn"
+    assert error(put(client, "beta-not-yet")) == {"error": "withdrawn"}
+    assert client.delete("/v1/documents/beta-not-yet?reason=unrouted").json()["state"] == "unrouted"
+    assert put(client, "beta-not-yet").status_code == 202
