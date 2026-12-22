@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import neo4j
+from chromadb.api.shared_system_client import SharedSystemClient
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_text_splitters import (
@@ -447,6 +448,9 @@ def load_index(settings: Settings) -> Chroma:
         if key not in _index_cache:
             if len(_index_cache) >= _INDEX_CACHE_MAXSIZE:
                 _index_cache.pop(next(iter(_index_cache)))
+                # chromadb keeps one client per path for the process, and that client never sees what another
+                # process wrote after it opened. A new generation means a write happened, so open a fresh one.
+                SharedSystemClient.clear_system_cache()
             _index_cache[key] = Chroma(
                 collection_name=key[0],
                 embedding_function=get_embeddings(settings),
