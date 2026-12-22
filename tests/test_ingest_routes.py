@@ -211,3 +211,12 @@ def test_list_jobs_rejects_a_limit_outside_1_to_200(client, store, limit):
     assert response.status_code == 422
     assert (response.json()["error"], response.json()["field"]) == ("invalid", "limit")
     assert store.listed == []
+
+
+def test_a_body_over_the_json_cap_is_413_before_it_is_parsed(client):
+    big = b'{"source": "' + b"a" * (1 << 20) + b'"}'
+
+    response = client.post("/v1/ingest", content=big, headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 413
+    assert response.json()["error"] == "too_large"

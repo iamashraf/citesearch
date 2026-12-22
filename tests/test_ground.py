@@ -737,3 +737,37 @@ def test_tab_newline_and_carriage_return_are_ordinary_whitespace_in_a_query(clie
 def test_the_query_limit_stays_300_characters(client, fake_retrieve):
     assert post(client, query="a" * 300).status_code == 200
     assert post(client, query="a" * 301).status_code == 422
+
+
+def test_ground_refuses_a_declared_body_over_the_cap_with_413(client, fake_retrieve):
+    big = json.dumps({**BODY, "query": "x" * 70000}).encode()
+
+    response = client.post("/v1/ground", content=big, headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 413
+    assert error_body(response) == {"error": "too_large"}
+    assert fake_retrieve.calls == []
+
+
+def test_ground_refuses_a_chunked_body_over_the_cap_with_413(client, fake_retrieve):
+    def chunks():
+        for _ in range(8):
+            yield b" " * 10000
+
+    response = client.post("/v1/ground", content=chunks(), headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 413
+    assert fake_retrieve.calls == []
+
+
+def test_ground_refuses_a_non_json_content_type_with_415(client, fake_retrieve):
+    response = client.post("/v1/ground", content=json.dumps(BODY).encode(), headers={"Content-Type": "text/plain"})
+
+    assert response.status_code == 415
+    assert error_body(response) == {"error": "unsupported_media_type"}
+
+
+def test_ground_accepts_json_with_a_charset_parameter(client, fake_retrieve):
+    response = client.post("/v1/ground", content=json.dumps(BODY).encode(), headers={"Content-Type": "application/json; charset=utf-8"})
+
+    assert response.status_code == 200

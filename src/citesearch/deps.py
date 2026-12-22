@@ -10,15 +10,16 @@ from pydantic import BaseModel, ValidationError
 from citesearch.answer import AnswerResult, answer
 from citesearch.config import Settings, get_settings
 from citesearch.enqueue import Publisher
-from citesearch.errors_http import HttpError
 from citesearch.evaluate import EvalResult, run_evaluation
 from citesearch.ground_service import Retriever
 from citesearch.ingest import validate_source
 from citesearch.jobs import JobStore, get_async_cache_client
 from citesearch.queue import publish_ingest_job
+from citesearch.request_body import read_capped, require_json
 from citesearch.retrieve import retrieve
 
 
+MAX_JSON_BODY_BYTES = 1 << 20
 Answerer = Callable[..., AnswerResult]
 Evaluator = Callable[[Settings, Path], list[EvalResult]]
 
@@ -27,10 +28,9 @@ def json_body[M: BaseModel](model: type[M]) -> Callable[[Request], Awaitable[M]]
     """Parses the body inside a dependency: FastAPI decodes a body parameter before any auth dependency runs, so unauthenticated bad JSON would get a 422. Only application/json is read: a form or text body needs no CORS preflight."""
 
     async def parse(request: Request) -> M:
-        if request.headers.get("Content-Type", "").partition(";")[0].strip().lower() != "application/json":
-            raise HttpError(415, "unsupported_media_type")
+        require_json(request)
         try:
-            return model.model_validate_json(await request.body())
+            return model.model_validate_json(await read_capped(request, MAX_JSON_BODY_BYTES))
         except ValidationError as error:
             raise RequestValidationError([{**e, "loc": ("body", *e["loc"])} for e in error.errors(include_url=False)]) from None
 

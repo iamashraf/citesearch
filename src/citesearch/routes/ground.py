@@ -16,10 +16,12 @@ from citesearch.config import Settings, get_settings
 from citesearch.deps import get_retriever
 from citesearch.errors_http import HttpError, error_response, request_id
 from citesearch.ground_service import GroundRequest, Overloaded, Retriever
+from citesearch.request_body import read_capped, require_json
 from citesearch.security import Role, require
 
 logger = logging.getLogger(__name__)
 
+MAX_BODY_BYTES = 65536  # a request holds a 300-character query and a label list
 TRACEPARENT = re.compile(r"(?!ff)[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
 
 def _invalid(error: ValidationError, rid: str) -> JSONResponse:
@@ -66,7 +68,8 @@ async def ground(
 ) -> JSONResponse:
     rid = request_id(http_request)
     try:
-        request = GroundRequest.model_validate_json(await http_request.body())
+        require_json(http_request)
+        request = GroundRequest.model_validate_json(await read_capped(http_request, MAX_BODY_BYTES))
     except ValidationError as error:
         return _invalid(error, rid)
     try:
