@@ -159,6 +159,15 @@ holds all of them.
 - **Content hash.** Labels, `effective_date`, and `superseded_by` are part of
   the per-source content hash, so editing them re-indexes the source.
 
+## Grounding provider API
+
+`POST /v1/ground` returns retrieved chunks as verbatim, hashed, labelled
+evidence for a host app. It calls `retrieve()` directly, so it skips the
+router, query rewrite, graph search, generation and the answer cache. It
+uses the same label and superseded filtering as `/v1/ask`. It is guarded by
+a bearer token and a concurrency cap, honours a per-call deadline, and
+can be served over mutual TLS. Details are in [GROUND.md](GROUND.md).
+
 ## CLI and API
 
 Both the CLI (`ingest`/`index`/`ask`/`evaluate`/`serve`/`worker`) and the
