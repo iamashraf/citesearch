@@ -733,6 +733,8 @@ def test_answer_returns_cached_result_without_calling_generator(monkeypatch):
     key = make_cache_key(
         "what is x?",
         5,
+        ["public"],
+        False,
         settings.embeddings_backend,
         settings.generator.provider,
         settings.generator.model,
@@ -815,6 +817,8 @@ def test_answer_recomputes_when_cached_value_is_corrupted(monkeypatch):
     key = make_cache_key(
         "what is x?",
         5,
+        ["public"],
+        False,
         settings.embeddings_backend,
         settings.generator.provider,
         settings.generator.model,
@@ -1996,3 +2000,53 @@ def test_answer_neither_answers_nor_caches_when_input_rail_has_no_verdict(monkey
 
     assert (result.text, result.kind, result.degraded) == (INPUT_RAIL_UNAVAILABLE_MESSAGE, "refusal", True)
     assert cache._store == {}
+
+
+def _cache_isolation_harness(monkeypatch):
+    chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
+    monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
+    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    shared_cache = FakeCacheClient()
+    monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
+    calls = {"count": 0}
+
+    class FakeClient:
+        def generate_structured(self, prompt, schema, system=None):
+            calls["count"] += 1
+            return StructuredJSONResult(
+                data={"grounded": True, "answer": "the answer [1]", "citations": [1]},
+                input_tokens=None,
+                output_tokens=None,
+            )
+
+    monkeypatch.setattr("citesearch.answer.get_llm_client", lambda config: FakeClient())
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ({"labels": frozenset({"public"})}, {"labels": frozenset({"public", "verified"})}),
+        ({"labels": frozenset({"public"})}, {"labels": frozenset()}),
+        ({}, {"include_superseded": True}),
+    ],
+)
+def test_answer_cache_does_not_cross_callers_with_different_access(monkeypatch, a, b):
+    calls = _cache_isolation_harness(monkeypatch)
+    answer("What is X?", make_settings(), k=5, **a)
+    answer("What is X?", make_settings(), k=5, **b)
+    assert calls["count"] == 2
+
+
+def test_answer_cache_hits_for_same_labels_in_any_order(monkeypatch):
+    calls = _cache_isolation_harness(monkeypatch)
+    answer("What is X?", make_settings(), k=5, labels=frozenset({"a", "b"}))
+    answer("What is X?", make_settings(), k=5, labels=frozenset({"b", "a"}))
+    assert calls["count"] == 1
+
+
+def test_doc_cache_key_includes_labels_and_include_superseded():
+    s = make_settings()
+    base = _doc_cache_key("q", 5, s)
+    assert base != _doc_cache_key("q", 5, s, labels=frozenset({"public", "verified"}))
+    assert base != _doc_cache_key("q", 5, s, include_superseded=True)

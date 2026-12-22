@@ -287,7 +287,14 @@ def _compute_answer(
     return AnswerResult(text=REFUSAL_MESSAGE, citations=[], kind="refusal", degraded=degraded)
 
 
-def _doc_cache_key(standalone_query: str, k: int, settings: Settings, raw_query: str | None = None) -> str:
+def _doc_cache_key(
+    standalone_query: str,
+    k: int,
+    settings: Settings,
+    raw_query: str | None = None,
+    labels: frozenset[str] = DEFAULT_CALLER_LABELS,
+    include_superseded: bool = False,
+) -> str:
     """Second-tier answer cache key: keyed on the resolved, self-contained
     standalone_query instead of the raw query + history the first tier (in
     answer()) uses. standalone_query already has follow-up references
@@ -299,6 +306,8 @@ def _doc_cache_key(standalone_query: str, k: int, settings: Settings, raw_query:
         # Only when it differs: the generator sees the wording (style asks), so it must split the cache.
         raw_query.strip().lower() if raw_query is not None and raw_query != standalone_query else None,
         k,
+        sorted(labels),
+        include_superseded,
         settings.embeddings_backend,
         settings.generator.provider,
         settings.generator.model,
@@ -358,7 +367,7 @@ def _dispatch(
     cache_client = None
     if use_cache:
         cache_client = get_cache_client(settings)
-        doc_cache_key = _doc_cache_key(result.standalone_query, k, settings, query)
+        doc_cache_key = _doc_cache_key(result.standalone_query, k, settings, query, labels, include_superseded)
         cached = cache_get(cache_client, doc_cache_key)
         if cached is not None:
             try:
@@ -423,6 +432,8 @@ def answer(
         cache_key = make_cache_key(
             query.strip().lower(),
             k,
+            sorted(labels),
+            include_superseded,
             settings.embeddings_backend,
             settings.generator.provider,
             settings.generator.model,
