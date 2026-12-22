@@ -11,14 +11,15 @@ These need no network or model. CI runs them with the rest of the suite.
 | File | What it covers | Tests |
 |---|---|---|
 | `tests/test_ground_injection.py` | 12 planted documents and hostile queries through `/v1/ground` | 17 |
-| `tests/test_ground_redteam_cases.py` | 74 planted documents (injection, markup exfiltration, fake evidence, encodings, languages, YAML tricks, label tiers), 15 query spoofs, 43 malformed requests, error-body and log leak checks | 204 |
+| `tests/test_ground_redteam_cases.py` | 74 planted documents (injection, markup exfiltration, fake evidence, encodings, languages, YAML tricks, label tiers), 15 query spoofs, 43 malformed requests, error-body and log leak checks | 205 |
 | `tests/test_ingest_abuse.py` | SSRF hosts, non-http schemes, traversal, symlinks, NUL and over-long paths through the real validators and `POST /v1/ingest` | 56 |
-| `tests/test_ground_eval.py` | The ground eval rows, the tune and holdout split, and the grader run through the real route with an oracle retriever over both corpora | 33 |
+| `tests/test_ground_eval.py` | The ground eval rows, the tune and holdout split, and the grader run through the real route with an oracle retriever over both corpora | 34 |
+| `tests/test_promptfoo_provider.py` | The promptfoo provider: metadata, `degraded`, and the cited chunks with their sources | 8 |
 | `tests/test_safety_report.py` | The run summary: degraded and errored rows fail the run | 8 |
 | `tests/test_ask_injection.py` | `/v1/ask` with a fake model and retriever: prompt boundaries, forged citations, refusals, meta replies, cache isolation | 34 |
-| `tests/test_safety_dataset.py` | Schema, unique ids, category counts, splits, assertions and quotes of the promptfoo catalogue | 30 |
+| `tests/test_safety_dataset.py` | Schema, unique ids, category counts, splits by template and quote, assertions and quotes of the promptfoo catalogue, the javascript assertions run under node (skipped without node), privileged documents and the cited-chunk check | 97 |
 | `tests/test_judge_separation.py` | Grader family rule and config checks | 33 |
-| `tests/test_judge_agreement.py` | Agreement and kappa functions, calibration set shape | 13 |
+| `tests/test_judge_agreement.py` | Agreement, kappa and false-fail gate, calibration set shape and rubric coverage | 23 |
 
 Limits of the offline checks:
 
