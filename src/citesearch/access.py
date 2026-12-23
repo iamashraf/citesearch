@@ -1,6 +1,7 @@
 """Label-based visibility: a chunk is visible only if it has labels and the caller holds all of them."""
 
 from collections.abc import Iterable, Mapping
+from datetime import date
 
 from langchain_core.documents import Document
 
@@ -26,30 +27,59 @@ def published(doc: Document, live: Mapping[str, str] | None) -> bool:
     return not doc_id or (live is not None and live.get(doc_id) == doc.metadata.get("doc_token"))
 
 
+def _day(value: object) -> str | None:
+    """A canonical YYYY-MM-DD string as it is, anything else None, so dates compare as text."""
+    try:
+        return value if isinstance(value, str) and date.fromisoformat(value).isoformat() == value else None
+    except ValueError:
+        return None
+
+
+def in_force(effective_date: object, superseded_by: object, valid_until: object, as_of: str) -> bool:
+    """E9: in force on as_of (a UTC date). No effective_date, or superseded without a known end, is never in force; an empty or inverted range never is either."""
+    if (start := _day(effective_date)) is None or start > as_of:
+        return False
+    return not superseded_by or ((end := _day(valid_until)) is not None and as_of < end)
+
+
 def servable(
     doc: Document,
     caller: frozenset[str] | None,
     live: Mapping[str, str] | None,
     retained: Mapping[str, dict] | None,
     include_superseded: bool = False,
+    as_of: str | None = None,
 ) -> bool:
-    """The one place that decides whether a row may be served. Rows of the document API (they carry doc_id) are judged by the state file: their own token must be live, and a retained edition shows only on request. Their row metadata is checked as well and may only hide. Other rows keep the row-metadata rule. caller None is the unscoped source listing: no label check, every edition."""
+    """The one place that decides whether a row may be served. Rows of the document API (they carry doc_id) are judged by the state file: their own token must be live, and a retained edition shows only on request. Their row metadata is checked as well and may only hide. Other rows keep the row-metadata rule. With as_of the E9 range decides and include_superseded changes nothing (E11). caller None is the unscoped source listing: no label check, every edition."""
     if caller is not None and (not (labels := chunk_labels(doc)) or not labels <= caller):
         return False
     include_superseded = include_superseded or caller is None
     doc_id = doc.metadata.get("doc_id")
     if not doc_id:
+        if as_of is not None:
+            return in_force(doc.metadata.get("effective_date"), *edition_of(doc, None), as_of)
         return include_superseded or not doc.metadata.get("superseded_by")
     if live is None or live.get(doc_id) != doc.metadata.get("doc_token"):
         return False
+    if as_of is not None:
+        return in_force(doc.metadata.get("effective_date"), *edition_of(doc, retained), as_of)
     if include_superseded:
         return True
     return retained is not None and doc_id not in retained and not doc.metadata.get("superseded_by")
 
 
-def hidden_ids(retained: Mapping[str, dict] | None, include_superseded: bool) -> frozenset[str]:
-    """Document ids a search may leave out before ranking, so near-duplicate editions cannot fill its pool."""
+def hidden_ids(
+    retained: Mapping[str, dict] | None, include_superseded: bool, as_of: str | None = None, effective: Mapping[str, str] | None = None
+) -> frozenset[str]:
+    """Document ids a search may leave out before ranking, so near-duplicate editions cannot fill its pool. With as_of: every live id of effective (id to effective_date) that servable would not return for that day."""
+    if as_of is not None:
+        return frozenset(i for i, start in (effective or {}).items() if not in_force(start, *edition_fields(retained, i), as_of))
     return frozenset() if include_superseded else frozenset(retained or ())
+
+
+def edition_fields(retained: Mapping[str, dict] | None, doc_id: str) -> tuple[str | None, str | None]:
+    edition = (retained or {}).get(doc_id) or {}
+    return edition.get("superseded_by") or None, edition.get("valid_until") or None
 
 
 def edition_of(doc: Document, retained: Mapping[str, dict] | None) -> tuple[str | None, str | None]:
