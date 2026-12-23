@@ -147,12 +147,15 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def check_low_confidence_mark_is_usable(self) -> "Settings":
         """The flag reads rerank scores, and a mark under the gate would never be reached by a found reply."""
-        explicit = "ground_low_confidence_score" in self.model_fields_set
+        mark = self.ground_low_confidence_score
+        # A value equal to the default counts as unset, so a dump of a default Settings can be validated again.
+        explicit = "ground_low_confidence_score" in self.model_fields_set and mark != type(self).model_fields["ground_low_confidence_score"].default
         if not explicit:  # the default fits the operator's other settings instead of refusing them
+            # __dict__, not assignment: an assignment would add the field to model_fields_set and make it look explicit
             if not self.rerank_enabled:
-                self.ground_low_confidence_score = None
+                self.__dict__["ground_low_confidence_score"] = None
             elif self.ground_min_score is not None:
-                self.ground_low_confidence_score = max(self.ground_low_confidence_score, self.ground_min_score)
+                self.__dict__["ground_low_confidence_score"] = max(mark, self.ground_min_score)
             return self
         if self.ground_low_confidence_score is None:
             return self

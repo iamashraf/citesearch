@@ -960,6 +960,16 @@ def test_only_the_top_score_decides_the_flag(client, fake_retrieve, use_settings
     assert found_body(client, fake_retrieve, [4.0, -5.0])["low_confidence"] is False
 
 
+def test_revalidating_a_default_settings_dump_with_rerank_off_succeeds_and_the_validator_marks_nothing():
+    dumped = {**make_settings().model_dump(), "rerank_enabled": False}
+
+    revalidated = Settings.model_validate(dumped)
+
+    assert revalidated.ground_low_confidence_score is None
+    assert "ground_low_confidence_score" not in make_settings(rerank_enabled=False).model_fields_set
+    assert "ground_low_confidence_score" not in make_settings(ground_min_score=6.0).model_fields_set
+
+
 def test_the_flag_is_on_by_default_at_4_point_5(client, fake_retrieve):
     assert make_settings().ground_low_confidence_score == 4.5
     assert found_body(client, fake_retrieve, [4.5])["low_confidence"] is False
