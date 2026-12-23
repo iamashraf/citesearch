@@ -321,3 +321,20 @@ def test_a_second_revision_over_a_failed_restore_cannot_narrow_the_labels(b_reta
     restore_that_failed(store, committer, settings)
 
     assert refused(store, put(A, TA2, 2, effective_date="2025-01-01", labels=["verified"])) == (422, "invalid", "labels")
+
+
+def test_b_r2_fails_on_a_target_whose_restore_has_not_committed(b_retains_a, store, committer, state, clock):  # E8, documented in GROUND.md
+    unroute_a(store, committer)
+    store.accept(retain([A], TB + "\nMore.\n", revision=2))  # E-51: A is absent and in B's own stored supersedes, so accepted
+    clock.now += timedelta(seconds=1)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    clock.now += timedelta(seconds=1)
+
+    first, second = committer.commit_next(), committer.commit_next()
+
+    assert [(first.document_id, first.outcome), (second.document_id, second.outcome)] == [(B, "failed"), (A, "committed")]
+    assert store.get(B)["error"] == {"code": "invalid", "field": "supersedes"}
+    assert store.get(A)["state"] == "indexed"
+    store.accept(retain([A], TB + "\nMore.\n", revision=2))  # the host waits until the target GETs indexed, then sends B again
+    assert (committer.commit_next().document_id, store.get(B)["state"]) == (B, "indexed")
+    assert live(state, A)["superseded_by"] == B
