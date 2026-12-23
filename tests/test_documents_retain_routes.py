@@ -27,12 +27,12 @@ def retained(client, settings):
     commit(settings)
 
 
-def test_capabilities_declare_retain_and_still_no_as_of(settings):
+def test_capabilities_declare_retain_and_as_of(settings):
     body = caps(settings)
 
     assert body["contract"] == "0.4"
     assert body["supports"] == {
-        "draft": False, "as_of": False, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain",
+        "draft": False, "as_of": True, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain",
     }
 
 
@@ -54,12 +54,6 @@ def test_a_default_request_gets_the_current_edition_and_a_past_request_gets_both
     assert set(items) == {"fees-2025", "fees-2026"}
     assert (items["fees-2025"]["superseded_by"], items["fees-2025"]["valid_until"]) == ("fees-2026", "2026-01-01")
     assert items["fees-2026"]["superseded_by"] is None
-
-
-def test_as_of_is_still_422_unsupported_field(client, retained):  # E-06 to E-10 need as_of
-    response = ground(client, as_of="2025-06-01")
-
-    assert (response.status_code, error(response)) == (422, {"error": "unsupported_field", "field": "as_of"})
 
 
 def test_the_get_and_the_list_show_the_edition_fields(client, retained):  # E-35

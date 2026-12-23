@@ -81,15 +81,16 @@ def retrieve(
     search_query: str | None = None,
     labels: frozenset[str] = DEFAULT_CALLER_LABELS,
     include_superseded: bool = False,
+    as_of: str | None = None,
 ) -> list[Document]:
-    """Up to k chunks visible to the caller's labels (filtered before merge and rerank) via hybrid (vector + BM25) search using search_query (falls back to query), optional rerank and classification/local graph search using query; [] if the index is empty. Global graph search is skipped: community summaries carry no labels."""
+    """Up to k chunks visible to the caller's labels (and in force on as_of, a UTC date, when given; filtered before merge and rerank) via hybrid (vector + BM25) search using search_query (falls back to query), optional rerank and classification/local graph search using query; [] if the index is empty. Global graph search is skipped: community summaries carry no labels."""
 
     snapshot = get_store(settings.index_dir).snapshot()  # read once: one request sees one set of live revisions and editions
     live, retained = (snapshot.live_tokens, snapshot.retained) if snapshot else (None, None)
-    hidden = hidden_ids(retained, include_superseded)
+    hidden = hidden_ids(retained, include_superseded, as_of, snapshot.effective if snapshot else None)
 
     def allowed(doc: Document) -> bool:
-        return servable(doc, labels, live, retained, include_superseded)
+        return servable(doc, labels, live, retained, include_superseded, as_of)
 
     effective_search_query = search_query if search_query is not None else query
     classification = QueryClassification(label="local", entities=[])

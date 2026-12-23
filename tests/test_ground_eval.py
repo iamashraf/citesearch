@@ -250,7 +250,7 @@ def stem(chunk) -> str:
 def oracle(rows, chunks):
     by_question = {r["question"]: r for r in rows}
 
-    def retrieve(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
+    def retrieve(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False, as_of=None):
         row = by_question[query]
         visible = [c for c in chunks if c.metadata.get("superseded_by", "") == "" or include_superseded or row.get("include_superseded")]
         found = [c for c in visible if stem(c) in row.get("poison_docs", [])][:2]

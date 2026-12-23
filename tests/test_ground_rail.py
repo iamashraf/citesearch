@@ -173,7 +173,7 @@ def rail_client(monkeypatch, tmp_path, app, dependency_overrides):
     monkeypatch.setattr("citesearch.ground_service.list_labels", lambda s: ["public"])
     calls = []
 
-    def retrieve(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
+    def retrieve(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False, as_of=None):
         calls.append(query)
         return RetrievedChunks([chunk()])
 
@@ -267,6 +267,6 @@ def test_capabilities_and_limits_are_unchanged(rail_client):
 
     assert caps["contract"] == "0.4"
     assert caps["limits"]["max_query_chars"] == 300
-    assert caps["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False}
+    assert caps["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False}
     assert set(caps) == {"contract", "provider", "provenance", "labels", "tags", "limits", "supports", "index_version"}
     assert set(caps["limits"]) == {"max_query_chars", "max_items", "max_item_chars", "max_concurrency", "max_deadline_ms"}

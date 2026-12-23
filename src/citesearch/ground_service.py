@@ -43,7 +43,7 @@ class GroundRequest(BaseModel):
     include_superseded: bool = False
     max_items: int | None = Field(default=None, ge=1)
     want_draft: bool = False  # no draft is ever produced
-    as_of: date | None = None  # the data cannot say when a document was superseded
+    as_of: date | None = None  # a UTC calendar date; strict parsing keeps anything but YYYY-MM-DD out
     tags: list[str] = []  # chunks carry no tags
 
     @field_validator("query")
@@ -55,7 +55,7 @@ class GroundRequest(BaseModel):
             raise ValueError("control character")
         return value
 
-    @field_validator("as_of", "tags")
+    @field_validator("tags")
     @classmethod
     def _unsupported(cls, value):
         if value:
@@ -136,6 +136,7 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> 
         k=k,
         labels=caller_labels(request.labels, None),
         include_superseded=request.include_superseded,
+        as_of=request.as_of.isoformat() if request.as_of else None,
     )
     if chunks.degraded:
         raise Unavailable
@@ -196,7 +197,7 @@ def capabilities(settings: Settings) -> dict:
             "max_deadline_ms": settings.ground_max_deadline_ms,
             **ingest.pop("limits", {}),
         },
-        "supports": {"draft": False, "as_of": False, "include_superseded": True, "tags": False, **ingest.pop("supports", {})},
+        "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
         **ingest,
     }

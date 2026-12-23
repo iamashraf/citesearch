@@ -69,8 +69,8 @@ def fake_retrieve(monkeypatch, use_settings, dependency_overrides):
     calls = []
     result = {"chunks": RetrievedChunks([chunk()])}
 
-    def fake(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
-        calls.append({"query": query, "settings": settings, "k": k, "labels": labels, "include_superseded": include_superseded})
+    def fake(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False, as_of=None):
+        calls.append({"query": query, "settings": settings, "k": k, "labels": labels, "include_superseded": include_superseded, "as_of": as_of})
         return result["chunks"]
 
     dependency_overrides[get_retriever] = lambda: fake
@@ -342,17 +342,24 @@ def test_unknown_request_fields_are_ignored(client, fake_retrieve):
     assert response.json()["status"] == "found"
 
 
-@pytest.mark.parametrize("overrides, field", [({"as_of": "2026-01-01"}, "as_of"), ({"tags": ["x"]}, "tags")])
-def test_a_narrowing_field_we_cannot_honour_is_422_unsupported_field(client, fake_retrieve, overrides, field):
-    response = post(client, **overrides)
+def test_a_tags_filter_we_cannot_honour_is_422_unsupported_field(client, fake_retrieve):
+    response = post(client, tags=["x"])
 
     assert response.status_code == 422
-    assert error_body(response) == {"error": "unsupported_field", "field": field}
+    assert error_body(response) == {"error": "unsupported_field", "field": "tags"}
     assert fake_retrieve.calls == []
 
 
 def test_an_empty_tags_list_and_a_null_as_of_narrow_nothing(client, fake_retrieve):
     assert post(client, tags=[], as_of=None).status_code == 200
+    assert fake_retrieve.calls[-1]["as_of"] is None
+
+
+def test_as_of_reaches_retrieve_as_a_date_string_and_never_as_today(client, fake_retrieve):
+    assert post(client, as_of="2025-06-01").status_code == 200
+    assert post(client).status_code == 200
+
+    assert [call["as_of"] for call in fake_retrieve.calls] == ["2025-06-01", None]
 
 
 def test_an_invalid_field_is_reported_ahead_of_an_unsupported_one(client, fake_retrieve):
@@ -519,7 +526,7 @@ def slow_retrieve(monkeypatch, use_settings, dependency_overrides):
     ground_service._slots.cache_clear()
     gate, started, finished = threading.Event(), threading.Event(), threading.Event()
 
-    def slow(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
+    def slow(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False, as_of=None):
         started.set()
         gate.wait(5)
         finished.set()
@@ -702,7 +709,7 @@ def test_capabilities_describe_the_provider_honestly(client, use_settings, monke
         "max_concurrency": 2,
         "max_deadline_ms": 5000,
     }
-    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False}
+    assert body["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False}
     assert body["index_version"] == "9"
 
 

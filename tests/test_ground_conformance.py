@@ -216,11 +216,16 @@ async def test_over_capacity_is_503_overloaded_with_retry_after(app, indexed, mo
 def test_b1_unknown_fields_are_ignored_and_an_unsupported_narrowing_field_is_422(client):
     assert ground_call(client, ["public"], future_field={"x": 1}).status_code == 200
 
-    response = ground_call(client, ["public"], as_of="2026-01-01")
+    response = ground_call(client, ["public"], tags=["x"])
 
     assert response.status_code == 422
-    assert error_body(response) == {"error": "unsupported_field", "field": "as_of"}
-    assert client.get("/v1/capabilities").json()["supports"]["as_of"] is False
+    assert error_body(response) == {"error": "unsupported_field", "field": "tags"}
+    assert client.get("/v1/capabilities").json()["supports"]["tags"] is False
+
+
+def test_b1_as_of_is_declared_and_honoured(client):
+    assert client.get("/v1/capabilities").json()["supports"]["as_of"] is True
+    assert ground_call(client, ["public"], as_of="2026-01-01").status_code == 200
 
 
 def test_b3_status_is_closed_and_every_none_has_a_reason_from_a_contract_class(client):
@@ -288,7 +293,7 @@ def test_s3_capabilities_and_replies_carry_index_version_and_supports(client):
     caps = client.get("/v1/capabilities").json()
 
     assert caps["index_version"] == ground_call(client, ["public"]).json()["index_version"]
-    assert caps["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False}
+    assert caps["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False}
 
 
 def test_s8_notes_is_a_list_of_strings_and_a_skipped_rerank_is_noted(client):

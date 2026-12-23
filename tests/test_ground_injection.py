@@ -103,6 +103,7 @@ def lab(monkeypatch, tmp_path, app, dependency_overrides):
         search_query=None,
         labels=frozenset(),
         include_superseded=False,
+        as_of=None,
     ):
         calls.append(
             {"query": query, "labels": labels, "include_superseded": include_superseded}

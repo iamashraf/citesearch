@@ -422,7 +422,7 @@ def test_capabilities_declare_contract_0_3_with_the_ingest_keys_when_the_token_i
     body = caps(settings)
 
     assert body["contract"] == "0.4"
-    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain"}
+    assert body["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain"}
     assert body["limits"]["max_document_bytes"] == 65536
     assert body["limits"]["max_documents"] == 1000
     assert body["limits"]["max_ingest_body_bytes"] == 6 * 65536 + 16384

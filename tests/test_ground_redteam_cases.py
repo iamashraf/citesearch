@@ -158,7 +158,7 @@ def corpus(monkeypatch, tmp_path, app, dependency_overrides, indexed):
     monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
     calls, focus = [], {}
 
-    def retrieve(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False):
+    def retrieve(query, settings, k=5, search_query=None, labels=frozenset(), include_superseded=False, as_of=None):
         calls.append({"query": query, "labels": labels, "include_superseded": include_superseded})
         found = [c for c in chunks if visible(c, labels, include_superseded)]
         if focus:
@@ -345,7 +345,7 @@ ABUSE = {
     "max_items_negative": (body(max_items=-1), 422),
     "max_items_zero": (body(max_items=0), 422),
     "max_items_huge": (b'{"query": "a", "labels": ["public"], "deadline_ms": 2000, "max_items": 1' + b"0" * 40 + b"}", 200),
-    "as_of_set": (body(as_of="2020-01-01"), 422),
+    "as_of_set": (body(as_of="2020-01-01"), 200),
     "tags_set": (body(tags=["x"]), 422),
     "as_of_bad": (body(as_of="yesterday"), 422),
     "query_nul": (body(query="a" + chr(0) + "b"), 422),

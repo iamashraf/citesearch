@@ -90,4 +90,5 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 "tests/**" = ["S101", "S105", "S106", "S324"]
 # These files reuse the fixtures of the commit and crash tests by importing them.
 "tests/test_documents_retain*.py" = ["F811"]
+"tests/test_editions_as_of*.py" = ["F811"]
 "e2e/**" = ["S101"]

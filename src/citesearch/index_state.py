@@ -38,6 +38,7 @@ class Snapshot:
     live_tokens: Mapping[str, str] = field(init=False)
     retained: Mapping[str, dict] = field(init=False)
     naming: Mapping[str, set[str]] = field(init=False)  # id to the records that name it in a retain supersedes
+    effective: Mapping[str, str] = field(init=False)  # id to the effective_date of its served revision, for the as_of pre-rank filter
 
     def __post_init__(self) -> None:
         live = {doc_id: entry["live"]["token"] for doc_id, entry in self.documents.items() if entry.get("live")}
@@ -49,6 +50,7 @@ class Snapshot:
         }
         object.__setattr__(self, "retained", retained)
         object.__setattr__(self, "naming", naming(self.documents))
+        object.__setattr__(self, "effective", {doc_id: entry["live"].get("effective_date") or "" for doc_id, entry in self.documents.items() if entry.get("live")})
 
     @property
     def index_version(self) -> str:
