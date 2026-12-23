@@ -31,7 +31,7 @@ def check_tombstone_targets(documents: Mapping[str, dict], names: Mapping[str, s
     """E5: a tombstone PUT never erases history, so it may not name a retained edition or an absent id a retain record names."""
     for old in supersedes:
         entry = documents.get(old)
-        if _is_retained(entry) or (entry is None and old in names):
+        if _is_retained(entry) or (not (entry or {}).get("live") and "tombstone" not in (entry or {}) and old in names):
             raise HttpError(409, "superseded", field="supersedes")
 
 

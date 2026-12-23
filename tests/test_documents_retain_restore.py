@@ -249,3 +249,11 @@ def test_an_ordinary_put_of_an_id_nothing_names_is_never_a_restore(store, state)
     store.accept(put(A, TA, effective_date="2025-01-01"))
 
     assert "restore" not in state.snapshot().documents[A]["pending"]
+
+
+def test_a_tombstone_put_cannot_take_an_id_a_failed_restore_left_behind(b_retains_a, store, committer, state, settings, embedder, clock):  # M1, E5
+    unroute_a(store, committer)
+    fail_the_restore(store, committer, settings, embedder, clock, "text_missing")
+
+    assert refused(store, put("fees-d", TC, supersedes=[A])) == (409, "superseded", "supersedes")
+    assert "tombstone" not in state.snapshot().documents[A]
