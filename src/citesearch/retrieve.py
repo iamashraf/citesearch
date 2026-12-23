@@ -3,6 +3,7 @@ weighted blend, optional cross-encoder rerank."""
 
 import logging
 import time
+from contextvars import ContextVar
 
 from langchain_core.documents import Document
 from opentelemetry import trace
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 # Candidates are filtered by label after search, so the pool is oversampled to keep restricted chunks from starving it.
 OVERSAMPLE = 3
 tracer = trace.get_tracer(__name__)
+fail_fast: ContextVar[bool] = ContextVar("fail_fast", default=False)  # /v1/ground sets it: a vector failure raises, not a BM25-only fallback
 
 
 class RetrievedChunks(list):
@@ -120,6 +122,8 @@ def retrieve(
                 ][: settings.candidate_pool_size]
             except Exception:
                 logger.warning("Vector search failed; falling back to BM25-only results.", exc_info=True)
+                if fail_fast.get():
+                    raise
                 vector_hits = []
                 degraded = True
         with tracer.start_as_current_span("bm25_search"):

@@ -76,7 +76,7 @@ The other routes use the same body. Their codes are in `USAGE.md`.
 
 An invalid field is reported before an unsupported one. `too_large` is a known code that citesearch does not send.
 
-Unavailable is never a 200 `none`. If either search side fails, the call is a 503, even when the other side found chunks. The contract allows a `degraded` flag on a 200 reply, but citesearch does not use it. A half-failed search is a 503 because an empty or partial answer from one side would read as "not in the corpus".
+Unavailable is never a 200 `none`. When the vector side fails (the embedding is down, too slow or malformed), the call stops there: it does no BM25 or rerank work and answers 503 at once. If the BM25 side fails, the call is a 503, even when the other side found chunks. The contract allows a `degraded` flag on a 200 reply, but citesearch does not use it. A half-failed search is a 503 because an empty or partial answer from one side would read as "not in the corpus".
 
 ### Capabilities
 

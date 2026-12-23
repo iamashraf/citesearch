@@ -1171,3 +1171,18 @@ def test_embed_timeout_setting_is_validated():
     for bad in (0, 1001):
         with pytest.raises(ValueError):
             make_settings(ground_embed_timeout_ms=bad)
+
+
+def test_vector_down_skips_bm25_and_rerank_and_is_503(client, ollama):
+    ollama.mode = "down"
+
+    response = post(client)
+
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+    assert ollama.steps == []
+
+
+def test_a_working_embed_still_runs_bm25_and_rerank(client, ollama):
+    assert post(client).status_code == 200
+    assert ollama.steps == ["bm25", "rerank"]
