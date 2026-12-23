@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     write_token_file: Path | None = None  # bearer token for /v1/ingest and /v1/index; unset = those routes refuse every call
     documents_token_file: Path | None = None  # bearer token for /v1/documents; unset = those routes are not mounted
     max_document_bytes: int = Field(default=65536, ge=1)  # largest PUT text; sized so a commit embeds well inside the fail bound
-    max_documents: int = Field(default=1000, ge=1)  # live plus pending documents
+    max_documents: int = Field(default=1000, ge=1, le=20000)  # live plus pending documents; as_of can put every id in one Chroma $nin list, which fails near 40000
     max_tombstones: int = Field(default=10000, ge=1)  # tombstones for ids that never existed (DELETE, supersedes); each rewrites state.json, so they stay bounded
     ingest_labels: str = ""  # comma-separated allowlist for PUT labels; empty = any label
     ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists

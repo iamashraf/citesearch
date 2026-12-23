@@ -262,3 +262,25 @@ def test_settings_rejects_api_port_out_of_range(port):
             judge=ProviderConfig(provider="anthropic", model="claude-sonnet-5-5", api_key="x"),
             api_port=port,
         )
+
+
+def _settings_with(**overrides) -> Settings:
+    return Settings(
+        generator=ProviderConfig(provider="ollama", model="llama3.1:8b"),
+        judge=ProviderConfig(provider="anthropic", model="claude-sonnet-5-5", api_key="x"),
+        **overrides,
+    )
+
+
+def test_max_documents_is_bounded_so_the_chroma_nin_list_stays_within_what_chroma_accepts():
+    assert _settings_with(max_documents=20000).max_documents == 20000
+    for too_big in (20001, 40000):
+        with pytest.raises(ValidationError, match="max_documents"):
+            _settings_with(max_documents=too_big)
+
+
+def test_start_refuses_a_max_documents_over_the_bound(monkeypatch):
+    monkeypatch.setenv("MAX_DOCUMENTS", "20001")
+
+    with pytest.raises(ValidationError, match="max_documents"):
+        _settings_with()

@@ -160,7 +160,7 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |
 | `DOCUMENTS_TOKEN_FILE` | unset | File holding the write token for `/v1/documents`. Unset: those routes are 404 and the ingest keys are absent. It must differ from every other token file. It cannot be combined with `GRAPH_ENABLED` |
 | `MAX_DOCUMENT_BYTES` | 65536 | Largest PUT text in UTF-8 bytes. One more byte is 413 |
-| `MAX_DOCUMENTS` | 1000 | Live plus pending documents. A new id past this is 413 on `documents` |
+| `MAX_DOCUMENTS` | 1000 | Live plus pending documents, 1 to 20000 (a larger value stops the start). A new id past this is 413 on `documents`. The upper bound keeps the `as_of` exclusion list within what Chroma accepts |
 | `MAX_TOMBSTONES` | 10000 | Tombstones for ids the service never held. A DELETE of such an id past this is 413 on `documents`, and a PUT whose `supersedes` names such ids past this is 413 on `supersedes`. Ids that were live, and repeat DELETEs, are not refused |
 | `INGEST_LABELS` | empty | Comma-separated allowlist for PUT labels. A label outside it is 403 `label_not_allowed`. Empty: any label |
 | `TLS_CLIENT_SAN` | empty | Comma-separated URI SANs allowed on the read routes. See TLS and mutual TLS |
