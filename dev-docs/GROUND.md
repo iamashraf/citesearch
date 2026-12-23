@@ -91,7 +91,7 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 | `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
 | `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
 | `supports.purge` | `true` only when `PURGE_TOKEN_FILE` is set. Absent otherwise |
-| `limits.purge_complete_days` | 0 when purge is supported: the rebuild that erases the rows runs inside the purge request. See Purge |
+| `limits.purge_complete_days` | 0 without backups: the rebuild that erases the rows runs inside the purge request. With `BACKUP_RETENTION_DAYS` above 0 it equals that value, the days until `backups` reads `erased`. See Purge |
 | `limits.backup_retention_days` | `BACKUP_RETENTION_DAYS`, only when purge is supported |
 
 ### Load
@@ -249,8 +249,8 @@ The PUT checks the record, stores the raw text and answers 202. The API process 
 - **Async checks.** The targets are checked again at commit. A target with a newer pending revision keeps its live revision and the pending one fails with error `superseded`. A target with no live revision fails the new PUT with `invalid` on `supersedes`. A pending revision never goes live over an edition that was superseded after it was accepted.
 - **B r2 and a pending restore.** A second revision of B that keeps `supersedes: [A]` is accepted while A is absent (`unrouted`). If a restore PUT of A is accepted but has not committed when B r2 is due, B r2 fails with `invalid` on `supersedes`, because A has no live revision yet. A then commits as a restore. This depends on commit order and is not permanent: wait until `GET /v1/documents/A` shows `indexed`, then send B r2 again.
 - **Restore.** After `DELETE ?reason=unrouted` of a retained edition, a later PUT of that id (no `supersedes`) is stored as a retained edition, never current, while a retain record or the tombstone of one still names it. The tombstone of a retain record keeps `supersedes` and `effective_date` for this. State files written before this change need no migration: the new fields are optional.
-- **Purge.** `DELETE ?reason=withdrawn` of a retained edition erases it: the index version moves, the edition is hidden at once, and the committer then deletes its rows and text files and drops the resident BM25 index. A sweep repeats it after a crash. The state file never holds text.
-- **Answer cache.** `DELETE ?reason=withdrawn` does not flush the answer cache. A cached `/v1/ask` answer that quotes the purged text can stay in the cache until its TTL passes (`ANSWER_CACHE_TTL_SECONDS`, 24 hours). The entry cannot be reached, because the index version in its key has moved, but the text is still at rest there until it expires. `/v1/ground` has no cache. This is not covered by an automated test (it needs a real cache server).
+- **Withdraw hides, purge erases.** `DELETE ?reason=withdrawn` of a retained edition hides it: the index version moves, the edition is hidden at once, and the committer then deletes its rows and text files and drops the resident BM25 index. Chroma keeps the deleted text and vectors in its files, so the bytes are still on disk. Erasing them is done by a purge (see Purge). A sweep repeats the row clean-up after a crash. The state file never holds text.
+- **Answer cache.** `DELETE ?reason=withdrawn` does not flush the answer cache. A cached `/v1/ask` answer that quotes the withdrawn text can stay in the cache until its TTL passes (`ANSWER_CACHE_TTL_SECONDS`, 24 hours). The entry cannot be reached, because the index version in its key has moved, but the text is still at rest there until it expires. A purge flushes the cache (see Purge). `/v1/ground` has no cache.
 - **DELETE.** The state write hides the document at once. The committer task then removes its rows and texts in the background, and the sweep repeats it at the next start if that fails.
 - **Ownership.** The app refuses to claim an `INDEX_DIR` that the CLI, the worker or the seed already wrote (a `.generation` or `.seeded` file). An index with a state file refuses `build_index`, `remove_sources`, prune and seeding, so the CLI and the NATS worker cannot write it. Use a dedicated `INDEX_DIR`. An index without a state file, written by the worker while the API reads, gets a fresh Chroma client when its generation moves, so vector search sees the new rows.
 - **Logs.** Each write logs one `document.write` line with the id, revision, a hash prefix, both index versions, the result and the trace id. It never holds text, titles or label values.
@@ -280,7 +280,7 @@ Withdraw stops serving. Purge destroys the bytes of one withdrawn or superseded 
 | --- | --- |
 | `purge_request_id` | 8 to 64 characters of `A-Za-z0-9_-`. The retry key |
 | `expected_record_sha256` | The hash the host last saw. A different hash is 409 `sha_mismatch`. Checked only for a retained edition: a withdrawn tombstone keeps no hash. For an unknown id send 64 zeros |
-| `reason` | `retention`, `erasure`, `legal` or `mistake`. `erasure` keeps no record or content hash in the state, the ledger or the receipt |
+| `reason` | `retention`, `erasure`, `legal` or `mistake`. `erasure` keeps no record or content hash in the state, the ledger or the receipt, and the stored request hash is made without `expected_record_sha256`, so a retry of an erasure with another record hash gets the same receipt |
 | `dry_run` | Default false |
 | `audit_id`, `approved_by` | Stored in the ledger and the state. Never text |
 
@@ -288,12 +288,12 @@ Only a withdrawn or superseded document may be purged. A current edition, or a d
 
 ### Dry run
 
-Answers 200 and changes nothing. It lists `state` (`withdrawn`, `superseded` or `unknown`), `artifacts` (index rows, text files, vectors, keyword-index chunks), `editions`, `caches` and `backup_retention_days`.
+Answers 200 and changes nothing. It lists `state` (`withdrawn`, `superseded` or `unknown`), `artifacts` (index rows, text files, vectors, keyword-index chunks), `editions`, `caches`, `backup_retention_days` and `ledger_outside_index` (a boolean: `false` means the purge ledger is inside `INDEX_DIR`, see The ledger).
 
 ```json
 {"purge_request_id": "pr-7f3a9c01", "id": "runbook-v1", "state": "superseded",
  "artifacts": [{"store": "index", "count": 2}, {"store": "text", "count": 1}, {"store": "vectors", "count": 2}, {"store": "derived", "count": 2}],
- "editions": ["runbook-v1"], "caches": [{"store": "answer_cache", "count": 5}], "backup_retention_days": 0}
+ "editions": ["runbook-v1"], "caches": [{"store": "answer_cache", "count": 5}], "backup_retention_days": 0, "ledger_outside_index": false}
 ```
 
 The cache count covers every answer cache entry, not only this document's, because a cache key is a hash. With the cache unreachable the dry run is 503. A provider process (`SERVE_MODE=provider`) writes no answer cache, so it counts 0 and opens no connection.
@@ -307,8 +307,9 @@ The reply is the receipt. `stores` has `index`, `text`, `vectors`, `derived`, `c
  "index_version": "<epoch>-<n>", "stores": {"index": "erased", "text": "erased", "vectors": "erased", "derived": "erased", "cache": "erased", "backups": "erased"}}
 ```
 
-- 200: every store is `erased`, or only `backups` is not. With `BACKUP_RETENTION_DAYS` above 0, `backups` is `hidden` and the receipt adds `backups_expire_on`. Backups and operator copies (an `index.old-*` directory, a snapshot) are yours to remove.
-- 202: serving has stopped and a store is still `hidden`, for example the cache was down. Send the same request again.
+- 200: every store is `erased`.
+- 202: serving has stopped and a store is still `hidden`, for example the cache was down or the old store could not be deleted. Send the same request again.
+- With `BACKUP_RETENTION_DAYS` above 0, `backups` is `hidden` and the receipt adds `backups_expire_on`, so the first answer is 202. A retry or a start on or after that date flips `backups` to `erased`. Nothing flips it while the process runs and no retry arrives. Backups and operator copies (an `index.old-*` directory, a snapshot) are yours to remove.
 - `index_version` changes once, when the purge takes effect.
 - The same `purge_request_id` and body returns the same receipt with the current store statuses. The same id with another body is 409 `purge_conflict`. A new id for an id that is already purged is 409 `purged`.
 
@@ -316,11 +317,12 @@ The reply is the receipt. `stores` has `index`, `text`, `vectors`, `derived`, `c
 
 1. The ledger line is appended and fsynced.
 2. One state write turns the id into a tombstone with a purge record. From here no reader serves its rows, and the keyword index no longer matches them.
-3. The rows leave Chroma. `collection.delete` and `VACUUM` do not remove text or vectors from the files, so the store is rebuilt: every other row is copied with its stored vector into a fresh directory, the old Chroma files are moved aside, the new ones move in, the new store is checked, and the old files are deleted. It runs inside the request, under the lock that the committer uses to write rows. `index`, `vectors` and `derived` turn `erased` together.
+3. The rows leave Chroma, under the lock that the committer takes to write rows. The committer checks again, under that lock, that its revision is still pending, so a revision it had read before the withdraw is not written. `collection.delete` and `VACUUM` do not remove text or vectors from the files, so the store is rebuilt: every other row is copied with its stored vector into a fresh directory, the old Chroma files are moved aside, the new ones move in, the new store is checked, and the old files are deleted. It runs inside the request. A reader that needs the store during the swap waits for it and never opens an empty one. A scan then looks for any row of the id in the new store. `index`, `vectors` and `derived` turn `erased` together, only if the scan finds none.
 4. The text files are removed.
-5. The answer cache is flushed.
+5. The answer cache is flushed. It was also flushed once right after the hide, and a key is registered before its value is written.
+6. `backups` stays `hidden` until its expiry date.
 
-Each store flips to `erased` in the state as its stage ends. A swap journal records how far the rebuild got. If the new store fails its check, the old one is put back, `index` stays `hidden` and the answer is 202.
+Each store flips to `erased` in the state as its stage ends. A swap journal records how far the rebuild got. If the swap fails for any reason, or the new store fails its check, the old one is put back, `index` stays `hidden` and the answer is 202. The undo is journaled and safe to repeat, so a kill inside it is finished at the next start. A retry finishes a journal that is still on disk before it starts a new rebuild. If the old store cannot be deleted, the journal stays, `index` stays `hidden` and the answer is 202. The next retry or start deletes it again.
 
 A start after a kill recovers the swap journal, replays the ledger and runs the sweep, which finishes every purge that is not fully erased. A retry of the request does the same. Crash tests stop a purge at each boundary and check that nothing is served after the hide, that no file holds the text or the vector, and that the retry returns the receipt.
 
@@ -328,9 +330,9 @@ A start after a kill recovers the swap journal, replays the ledger and runs the 
 
 `purge-ledger.jsonl` has one JSON line per purge: ids, reason, `audit_id`, `approved_by`, the kept dates and links, and the hashes unless the reason is `erasure`. It never holds text. The state file holds the same record.
 
-At every start, before anything serves, each ledger line missing from the state is put back and the index version moves. So a state file restored from a backup cannot bring a purged id back, and the sweep erases its rows. A restore of the whole `INDEX_DIR` also takes back a ledger kept inside it: set `PURGE_LEDGER_FILE` to a path outside.
+At every start, before anything serves, each ledger line missing from the state is put back and the index version moves. So a state file restored from a backup cannot bring a purged id back, and the sweep erases its rows. A restore of the whole `INDEX_DIR` also takes back a ledger kept inside it: set `PURGE_LEDGER_FILE` to a path outside. The default is inside, so a start with a purge token and the default logs a warning, and the dry run shows `ledger_outside_index: false`. If an id has two ledger lines (a retry after a failed state write), the last one wins.
 
-A line that is not a purge record stops the start with an error that names the line. An unterminated last line is the leftover of a kill during an append: it is cut off and logged.
+A line that is not a purge record stops the start with an error that names the line. An unterminated last line that does not parse is the leftover of a kill during an append: it is cut off and logged. One that parses gets its newline.
 
 ### After a purge
 
@@ -346,7 +348,11 @@ The id may stay in another record's `supersedes`. Its dates and links stay.
 
 ### Answer cache
 
-A purge flushes every entry of the answer cache and the registry that lists them. Entries are found through a registry set per index version, written by `/v1/ask` since this change. Entries written before it are not in a registry and stay until their TTL. The flush is tested against a fake cache. It was not run against a real Valkey.
+A purge flushes every entry of the answer cache and the registry that lists them. Entries are found through a registry set per index version, written by `/v1/ask` since this change. Entries written before it are not in a registry and stay until their TTL, 24 hours by default, so the cache store reads `erased` for them without being true. The flush runs after the hide and again after the swap, which catches an answer that was being made. An answer that is still being made after the second flush can stay until its TTL. The flush is tested against a fake cache. It was not run against a real Valkey.
+
+### Differences from rev 8
+
+- A withdrawn id is not checked against `expected_record_sha256`: its tombstone keeps no hash, so any hash passes. Rev 8 asks for a 409 `sha_mismatch` on a wrong hash.
 
 ### Log
 
