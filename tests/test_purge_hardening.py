@@ -143,3 +143,55 @@ def test_a_retry_after_a_kill_mid_swap_finishes_the_swap_first_and_does_not_over
     assert retry.status_code == 200
     assert rows_of(stack) == survivors
     assert MARKER.encode() not in disk_bytes(stack)
+
+
+def failing_rmtree(monkeypatch, failing):
+    """A delete of old-chroma that fails the way a read-only file does: the real rmtree swallows it under ignore_errors, else raises."""
+    import shutil
+    from pathlib import Path
+
+    real = shutil.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        if failing[0] and Path(path).name == "old-chroma":
+            if kwargs.get("ignore_errors"):
+                return
+            raise PermissionError("read-only file")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", rmtree)
+
+
+def test_an_old_store_that_cannot_be_deleted_keeps_the_purge_hidden_and_a_retry_deletes_it(stack, monkeypatch):
+    from tests.test_purge_crash import served_with_history
+
+    stack.retain_v1()
+    failing = [True]
+    failing_rmtree(monkeypatch, failing)
+
+    first = purge_v1(stack)
+
+    assert first.status_code == 202 and first.json()["stores"]["index"] == "hidden"
+    assert MARKER.encode() in disk_bytes(stack)  # the bytes are still there, and the reply says so
+    assert MARKER not in served_with_history(stack)
+    failing[0] = False
+    second = purge_v1(stack)
+    assert second.status_code == 200 and MARKER.encode() not in disk_bytes(stack)
+
+
+def test_an_old_store_that_cannot_be_deleted_is_deleted_again_at_the_next_start_even_if_it_fails_again(stack, monkeypatch):
+    from tests.test_purge_crash import start
+    from tests.test_purge_real import ERASED
+
+    stack.retain_v1()
+    failing = [True]
+    failing_rmtree(monkeypatch, failing)
+    purge_v1(stack)
+
+    start(stack)  # still failing: the start goes on and the purge stays hidden
+    assert state_of(stack.settings)["runbook-v1"]["purged"]["stores"]["index"] == "hidden"
+    failing[0] = False
+    start(stack)
+
+    assert state_of(stack.settings)["runbook-v1"]["purged"]["stores"] == ERASED
+    assert MARKER.encode() not in disk_bytes(stack)

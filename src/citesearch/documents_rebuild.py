@@ -121,17 +121,27 @@ def _install_locked(directory: Path, work: Path, journal: dict) -> None:
     if journal["phase"] == "undoing":
         _finish_undo(directory, work, journal)
         return
+    if journal["phase"] != "deleting":
+        try:
+            _swap_in(directory, work, journal)
+        except Exception:
+            logger.exception("purge: the store swap failed; the old store is put back")
+            _undo(directory, work, journal)
+            raise
+        _step("verified")
+        journal["phase"] = "deleting"  # the new store is in and checked: from here a start only deletes
+        _journal(work, journal)
     try:
-        _swap_in(directory, work, journal)
-    except Exception:
-        logger.exception("purge: the store swap failed; the old store is put back")
-        _undo(directory, work, journal)
-        raise
-    _step("verified")
-    shutil.rmtree(work / "old-chroma", ignore_errors=True)
-    shutil.rmtree(work / "rebuild", ignore_errors=True)
-    _journal(work, None)
-    _clear_clients()  # a reader opens the new store, not a handle to the old one
+        for leftover in (work / "old-chroma", work / "rebuild"):
+            try:
+                shutil.rmtree(leftover)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                raise RuntimeError(f"the old store could not be deleted ({type(error).__name__}); the journal stays and the purge stays hidden") from error
+        _journal(work, None)
+    finally:
+        _clear_clients()  # a reader opens the new store, not a handle to the old one
 
 
 def _swap_in(directory: Path, work: Path, journal: dict) -> None:
@@ -160,7 +170,7 @@ def recover_swap(settings: Settings) -> None:
     try:
         _install(directory, work, journal)
     except RuntimeError:
-        pass  # undone and logged: the purge stays hidden and the sweep tries again
+        pass  # undone or not deleted, and logged: the purge stays hidden and the sweep tries again
 
 
 def rebuild_without(settings: Settings, document_id: str) -> int:
