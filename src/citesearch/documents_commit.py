@@ -118,7 +118,7 @@ class Committer:
             retained, restored = [], None
             try:
                 if pending.get("restore"):
-                    if (restored := successor(draft.documents, document_id)) is None:
+                    if (restored := successor(draft.documents, draft.naming, document_id)) is None:
                         raise HttpError(409, "superseded")
                     if restored[2] is not None and not set(restored[2]["labels"]) <= set(pending["labels"]):
                         raise HttpError(422, "invalid", field="labels")
@@ -128,7 +128,7 @@ class Committer:
                     if withdrawn:
                         logger.info("document %s retain_target_withdrawn=%d", document_id, withdrawn)
                 elif pending["supersedes"]:
-                    check_tombstone_targets(draft.documents, pending["supersedes"])
+                    check_tombstone_targets(draft.documents, draft.naming, pending["supersedes"])
             except HttpError as error:
                 return self._give_up(draft, document_id, error.error, error.field)
             draft.bump()

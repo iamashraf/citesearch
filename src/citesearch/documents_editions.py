@@ -15,7 +15,7 @@ def retain_names(entry: Mapping) -> tuple[str, ...]:
 
 
 def naming(documents: Mapping[str, dict]) -> dict[str, set[str]]:
-    """Id to the ids of the records that name it in a retain supersedes (E4, E5, E17). One pass over the state, rebuilt per request; the state is bounded by max_documents plus max_tombstones."""
+    """Id to the ids of the records that name it in a retain supersedes (E4, E5, E17). One pass over the state, made when a snapshot is parsed, so no request scans it; the state is bounded by max_documents plus max_tombstones."""
     found: dict[str, set[str]] = {}
     for record_id, entry in documents.items():
         for named in retain_names(entry):
@@ -27,9 +27,8 @@ def _is_retained(entry: Mapping | None) -> bool:
     return bool(entry and (entry.get("live") or {}).get("superseded_by"))
 
 
-def check_tombstone_targets(documents: Mapping[str, dict], supersedes: tuple[str, ...] | list[str]) -> None:
+def check_tombstone_targets(documents: Mapping[str, dict], names: Mapping[str, set[str]], supersedes: tuple[str, ...] | list[str]) -> None:
     """E5: a tombstone PUT never erases history, so it may not name a retained edition or an absent id a retain record names."""
-    names = naming(documents)
     for old in supersedes:
         entry = documents.get(old)
         if _is_retained(entry) or (entry is None and old in names):
@@ -72,13 +71,13 @@ def check_labels(documents: Mapping[str, dict], document_id: str, labels: tuple[
             raise HttpError(422, "invalid", field="labels")
 
 
-def successor(documents: Mapping[str, dict], document_id: str) -> tuple[str, str | None, Mapping | None] | None:
+def successor(documents: Mapping[str, dict], names: Mapping[str, set[str]], document_id: str) -> tuple[str, str | None, Mapping | None] | None:
     """E17: for an id with no record, the immediate successor that names it: its id, its effective_date and its live record (None when withdrawn). None when no record names the id."""
-    names = naming(documents).get(document_id)
-    if not names:
+    namers = names.get(document_id)
+    if not namers:
         return None
-    first = sorted(name for name in names if not set(retain_names(documents[name])) & names)
-    chosen = (first or sorted(names))[0]
+    first = sorted(name for name in namers if not set(retain_names(documents[name])) & namers)
+    chosen = (first or sorted(namers))[0]
     entry = documents[chosen]
     live = entry.get("live")
     return chosen, (live or entry["tombstone"]).get("effective_date"), live

@@ -72,6 +72,19 @@ def test_the_successor_withdrawn_leaves_the_old_edition_retained(b_retains_a, st
     assert store.get(B)["supersedes"] == [A] and store.get(B)["effective_date"] == "2026-01-01"  # the tombstone keeps what it named
 
 
+def test_the_naming_index_is_built_once_per_snapshot_and_correct_at_max_documents(settings, state, store):
+    with state.transaction() as draft:
+        for n in range(1000):  # max_documents: a thousand retain records, each naming one absent id
+            draft.documents[f"rec-{n}"] = {"live": {"keep_superseded": True, "supersedes": [f"gone-{n}"], "effective_date": "2026-01-01", "labels": ["public"], "token": f"t{n}", "revision": 1}}
+        draft.mark()
+    snapshot = state.snapshot()
+
+    assert snapshot.naming is state.snapshot().naming  # not rebuilt per call
+    assert len(snapshot.naming) == 1000 and snapshot.naming["gone-7"] == {"rec-7"}
+    assert refused(store, put("fees-d", TC, supersedes=["gone-999"])) == (409, "superseded", "supersedes")  # E5 against the last record
+    assert refused(store, put("gone-500", TA, effective_date="2025-01-01", supersedes=[B])) == (422, "invalid", "supersedes")  # E17 restore that names something
+
+
 def test_a_v03_tombstone_gains_no_fields(a_live, store, state):
     store.withdraw(A, "withdrawn")
 

@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
+from citesearch.documents_editions import naming
+
 LOCK_TIMEOUT_SECONDS = 10
 STATE_VERSION = 1
 
@@ -35,6 +37,7 @@ class Snapshot:
     embeddings: Mapping[str, str]
     live_tokens: Mapping[str, str] = field(init=False)
     retained: Mapping[str, dict] = field(init=False)
+    naming: Mapping[str, set[str]] = field(init=False)  # id to the records that name it in a retain supersedes
 
     def __post_init__(self) -> None:
         live = {doc_id: entry["live"]["token"] for doc_id, entry in self.documents.items() if entry.get("live")}
@@ -45,6 +48,7 @@ class Snapshot:
             if entry.get("live", {}).get("superseded_by")
         }
         object.__setattr__(self, "retained", retained)
+        object.__setattr__(self, "naming", naming(self.documents))
 
     @property
     def index_version(self) -> str:
@@ -57,6 +61,7 @@ class Draft:
 
     def __init__(self, snapshot: Snapshot):
         self.epoch, self.generation = snapshot.epoch, snapshot.generation
+        self.naming = snapshot.naming  # as of the start of the transaction: every check runs before the draft changes
         self.documents: dict[str, dict] = deepcopy(dict(snapshot.documents))
         self.embeddings: dict[str, str] = dict(snapshot.embeddings)
         self.changed = False

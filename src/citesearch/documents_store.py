@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from citesearch.config import Settings
-from citesearch.documents_editions import check_labels, check_retain_targets, check_tombstone_targets, naming, successor, tombstone
+from citesearch.documents_editions import check_labels, check_retain_targets, check_tombstone_targets, successor, tombstone
 from citesearch.documents_record import DocumentRecord, check_id
 from citesearch.documents_rows import row_documents
 from citesearch.documents_texts import tidy_on_commit, write_text
@@ -62,7 +62,7 @@ class DocumentStore:
             raise HttpError(503, "busy") from None
         return accepted
 
-    def _decide(self, documents: dict, record: DocumentRecord, index_version: str) -> Accepted | None:
+    def _decide(self, documents: dict, names: dict, record: DocumentRecord, index_version: str) -> Accepted | None:
         """The checks against the newest accepted revision. An exact repeat is answered here; None means the revision is new and should be stored."""
         entry = documents.get(record.id, {})
         if "tombstone" in entry:
@@ -88,7 +88,7 @@ class DocumentStore:
                 if record.effective_date != head["effective_date"]:
                     raise HttpError(422, "invalid", field="effective_date")
         restored = None
-        if not entry and (restored := successor(documents, record.id)):  # E17: an id a retain record names comes back as a retained edition
+        if not entry and (restored := successor(documents, names, record.id)):  # E17: an id a retain record names comes back as a retained edition
             if record.supersedes:
                 raise HttpError(422, "invalid", field="supersedes")
             if restored[2] is not None and not set(restored[2]["labels"]) <= set(record.labels):
@@ -97,7 +97,7 @@ class DocumentStore:
             check_retain_targets(documents, record.id, record.supersedes)
             check_labels(documents, record.id, record.labels, record.supersedes)
         elif record.supersedes:
-            check_tombstone_targets(documents, record.supersedes)
+            check_tombstone_targets(documents, names, record.supersedes)
         if not head and sum(1 for other in documents.values() if other.get("live") or other.get("pending")) >= self._settings.max_documents:
             raise HttpError(413, "too_large", field="documents")
         unknown = {old for old in record.supersedes if old not in documents}
@@ -108,7 +108,7 @@ class DocumentStore:
     def dry_run(self, record: DocumentRecord) -> dict:
         """Every check a PUT would meet, and a scratch chunking. Nothing is stored and nothing is embedded."""
         snapshot = self._snapshot()
-        self._decide(snapshot.documents, record, snapshot.index_version)
+        self._decide(snapshot.documents, snapshot.naming, record, snapshot.index_version)
         try:
             row_documents(record, "dry-run", embedding_model_name(self._settings))
         except Exception:
@@ -119,7 +119,7 @@ class DocumentStore:
         }  # fmt: skip
 
     def _accept(self, draft: Draft, record: DocumentRecord) -> Accepted:
-        if repeat := self._decide(draft.documents, record, draft.index_version):
+        if repeat := self._decide(draft.documents, draft.naming, record, draft.index_version):
             return repeat
         now = self._clock()
         token = uuid.uuid4().hex
@@ -130,7 +130,7 @@ class DocumentStore:
         entry["pending"] = {
             **describe(record), "token": token, "accepted_at": now.isoformat(), "updated_at": now.isoformat(),
             "attempts": 0, "next_attempt_at": now.timestamp(),
-            **({"restore": True} if not had and naming(draft.documents).get(record.id) else {}),
+            **({"restore": True} if not had and draft.naming.get(record.id) else {}),
         }  # fmt: skip
         draft.mark()
         tidy_on_commit(self._settings.index_dir, draft, record.id)
