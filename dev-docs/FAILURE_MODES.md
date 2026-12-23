@@ -61,7 +61,7 @@ Handled: 4. Partial: 15. Not handled: 5. Not applicable: 0.
 | Failure mode | Status | What citesearch does | Evidence |
 |---|---|---|---|
 | 21. Unsupported claims | Not handled | Ask relies on the prompt and a grounded flag. No claim is checked against its chunk. Ground returns verbatim text. | [test_ground_conformance.py](../tests/test_ground_conformance.py) (ground). 23 faithfulness cases in [promptfoo_safety.yaml](../evals/promptfoo_safety.yaml), authored, not run. |
-| 22. Citation mismatch | Not handled | Ask checks only that each [n] is in range. Its citations field lists only the cited sources. No check that a chunk supports its claim. | [answer.py](../src/citesearch/answer.py), [test_answer.py](../tests/test_answer.py). Ground ids: [test_ground_conformance.py](../tests/test_ground_conformance.py). |
+| 22. Citation mismatch | Not handled | Ask checks only that each [n] is in range. It does not check that the chunk supports the claim. | [answer.py](../src/citesearch/answer.py), [test_answer.py](../tests/test_answer.py). Ground ids: [test_ground_conformance.py](../tests/test_ground_conformance.py). |
 | 23. False confidence | Partial | Ask refuses on empty retrieval or a model refusal. Ground has no score gate by default, only a flag. | [test_ask_injection.py](../tests/test_ask_injection.py), [GROUND.md](GROUND.md) |
 | 24. Metrics that lie | Partial | End-to-end evals exist for ask and ground. No model-backed run result is committed. | [EVALS.md](EVALS.md), [ground_eval.py](../scripts/ground_eval.py) |
 
