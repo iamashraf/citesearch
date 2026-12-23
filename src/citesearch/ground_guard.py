@@ -25,7 +25,11 @@ _BANKS = (
 _BANK = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(n) for n in sorted(_BANKS, key=len, reverse=True)) + r")(?!\w)")
 _OLD_BANK = re.compile(r"\b(?:of|about)\s+(?:my\s+|an?\s+|the\s+)?(?:old|other|another|different|previous|former)\s+bank\b")
 # A question about moving to us from another bank is ours, so a bank name beside these is allowed.
-_SWITCH = re.compile(r"\b(?:switch\w*|transfer\w*|send\w*|pay\w*|move\w*|mov\w+|close\w*)\b")
+# Whole words only, so "payee", "payment" and "movie" never exempt. The bank names are cut out first, so "paypal" and "close brothers" cannot exempt themselves.
+_SWITCH = re.compile(
+    r"\b(?:switch|switching|transfer|transferring|send|sending|pay|paying|move|moving|close|closing|open|opening|deposit|receive|salary|cheque|check"
+    r"|bank with|banked with|compare|your)\b"
+)
 # Only a polite request to the assistant, or a bare verb with an explicit amount. A bare "close my account" is a search.
 _VERB = r"(?:close|cancel|freeze|unfreeze|block|transfer|send|move|pay|change|update)\b"
 _ACTION = re.compile(
@@ -64,7 +68,7 @@ def check(query: str, disabled: frozenset[str] = frozenset()) -> str | None:
     """The id of the first rule that fires, or None."""
     low = _read(query)
     for rule, hit in (
-        ("other_bank", lambda: _OLD_BANK.search(low) or (_BANK.search(low) and not _SWITCH.search(low))),
+        ("other_bank", lambda: (_OLD_BANK.search(low) or _BANK.search(low)) and not _SWITCH.search(_BANK.sub(" ", low))),
         ("action_request", lambda: _ACTION.search(low)),
         ("own_account", lambda: _OWN.search(low)),
     ):

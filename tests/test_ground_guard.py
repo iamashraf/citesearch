@@ -67,6 +67,27 @@ OWN = [
     "what are my account number and sort code",
     "show me my last transactions",
 ]
+# switch-in and cross-bank service questions: ours, so a bank name never refuses them
+BANK_NAMED_BUT_OURS = [
+    "what happens to direct debits of my old bank when I switch",
+    "can I deposit a Barclays cheque",
+    "can I receive my salary from my HSBC account",
+    "I bank with Santander, can I open a savings account with you",
+    "is HSBC closing branches",
+    "transfer my ISA from Coventry Building Society",
+    "move my ISA to you",
+    "I banked with Lloyds, how do I compare your savings rates",
+    "can I send money to a Monzo account",
+    "how do your fees compare to Halifax",
+]
+# a name must not exempt itself, and a word that only starts like an exemption word is not one
+BANK_NOT_EXEMPTED = [
+    "what is PayPal's fee",
+    "is Close Brothers safe",
+    "does Barclays charge a payment fee",
+    "who is the payee at Lloyds",
+    "is there a Monzo movie night",
+]
 # near misses: plain words that are also names, amounts that look like years, and ordinary banking questions
 PASS = [
     "what is wise about a fixed rate bond",
@@ -113,6 +134,16 @@ def test_action_request_is_a_refusing_rule(query):
 def test_own_account_is_a_flagging_rule(query):
     assert ground_guard.check(query) == "own_account"
     assert ground_guard.RULES["own_account"] is False
+
+
+@pytest.mark.parametrize("query", BANK_NAMED_BUT_OURS)
+def test_a_switch_in_or_cross_bank_service_question_is_not_refused(query):
+    assert ground_guard.check(query) is None
+
+
+@pytest.mark.parametrize("query", BANK_NOT_EXEMPTED)
+def test_a_bank_name_or_a_word_with_an_exemption_prefix_does_not_exempt(query):
+    assert ground_guard.check(query) == "other_bank"
 
 
 @pytest.mark.parametrize("query", IMPERATIVE_PASS)
