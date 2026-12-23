@@ -11,6 +11,7 @@ from citesearch.config import Settings
 from citesearch.documents_editions import check_labels, check_retain_targets, check_tombstone_targets, successor, tombstone
 from citesearch.documents_record import DocumentRecord
 from citesearch.errors_http import HttpError
+from citesearch.documents_rebuild import rows_lock
 from citesearch.documents_rows import row_documents
 from citesearch.documents_texts import read_text, tidy_on_commit
 from citesearch.index import INDEX_WRITE_BATCH_SIZE, embedding_model_name, load_index
@@ -95,9 +96,10 @@ class Committer:
             ids, chunks = row_documents(record, pending["token"], embedding_model_name(self._settings))
         except Exception:
             raise _Permanent("text cannot be chunked") from None
-        index = load_index(self._settings)
-        for start in range(0, len(chunks), INDEX_WRITE_BATCH_SIZE):
-            index.add_documents(chunks[start : start + INDEX_WRITE_BATCH_SIZE], ids=ids[start : start + INDEX_WRITE_BATCH_SIZE])
+        with rows_lock:  # a purge copies the rows into a fresh store: it must not miss one
+            index = load_index(self._settings)
+            for start in range(0, len(chunks), INDEX_WRITE_BATCH_SIZE):
+                index.add_documents(chunks[start : start + INDEX_WRITE_BATCH_SIZE], ids=ids[start : start + INDEX_WRITE_BATCH_SIZE])
 
     def _mine(self, draft: Draft, document_id: str, token: str) -> dict | None:
         """The pending record when it is still the one this run worked on, else None."""
@@ -188,6 +190,10 @@ class Committer:
     def clean(self, *document_ids: str) -> None:
         """Deletes rows of these ids whose token is neither live nor pending. Only this committer writes rows, so a token it has not written yet has none to lose."""
         documents = self._state.snapshot().documents
+        with rows_lock:
+            self._clean_rows(documents, document_ids)
+
+    def _clean_rows(self, documents: dict, document_ids: tuple[str, ...]) -> None:
         index = load_index(self._settings)
         for document_id in dict.fromkeys(document_ids):
             entry = documents.get(document_id, {})

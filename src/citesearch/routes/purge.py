@@ -1,6 +1,8 @@
 """POST /v1/documents/{id}/purge: destroys a withdrawn or superseded document. Own token, own route, mounted with the documents routes."""
 
 import asyncio
+import json
+import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -10,12 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from citesearch.config import Settings, get_settings
 from citesearch.cache import get_cache_client
 from citesearch.documents_purge import Purger
-from citesearch.documents_record import MAX_TEXT_FIELD
+from citesearch.documents_record import DOCUMENT_ID, MAX_TEXT_FIELD
 from citesearch.errors_http import HttpError
 from citesearch.request_body import read_capped, require_json
-from citesearch.routes.logged import LoggedRoute
+from citesearch.routes.logged import LoggedRoute, trace_id
 from citesearch.security import Role, require
 
+logger = logging.getLogger(__name__)
 MAX_PURGE_BODY_BYTES = 4096
 
 
@@ -47,6 +50,15 @@ def _parse(raw: bytes) -> PurgeRequest:
         raise HttpError(422, "invalid", field=".".join(map(str, error.errors()[0]["loc"])) or "body") from None
 
 
+def _audit(http_request: Request, document_id: str, request: PurgeRequest, result: str, purge_id: str = "-") -> None:
+    """One line per purge: ids and codes, never text. The two free-text fields are quoted so a newline cannot forge a line."""
+    document_id = document_id if DOCUMENT_ID.fullmatch(document_id) else "invalid"
+    logger.info(
+        "document.purge id=%s purge_id=%s purge_request_id=%s reason=%s audit_id=%s approved_by=%s result=%s trace=%s",
+        document_id, purge_id, request.purge_request_id, request.reason, json.dumps(request.audit_id), json.dumps(request.approved_by), result, trace_id(http_request) or "-",
+    )  # fmt: skip
+
+
 def get_purger(settings: Settings = Depends(get_settings)) -> Purger:
     """Only the full app answers /v1/ask, so only it writes the answer cache: a provider process never opens a cache connection."""
     return Purger(settings, cache=(lambda: get_cache_client(settings)) if settings.serve_mode == "full" else (lambda: None))
@@ -58,4 +70,11 @@ async def purge_document(document_id: str, http_request: Request, purger: Purger
     request = _parse(await read_capped(http_request, MAX_PURGE_BODY_BYTES))
     if request.dry_run:
         return JSONResponse(await asyncio.to_thread(purger.dry_run, document_id, request))
-    raise HttpError(501, "not_implemented")
+    try:
+        receipt = await asyncio.to_thread(purger.purge, document_id, request)
+    except HttpError as error:
+        _audit(http_request, document_id, request, error.error)
+        raise
+    done = all(status == "erased" for store, status in receipt["stores"].items() if store != "backups")
+    _audit(http_request, document_id, request, "done" if done else "moving", receipt["purge_id"])
+    return JSONResponse(receipt, 200 if done else 202)

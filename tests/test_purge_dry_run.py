@@ -37,6 +37,7 @@ class Stack:
         live(self.settings, "runbook-v1", V1)
         DocumentStore(self.settings).accept(record("runbook-v2", V2, supersedes=["runbook-v1"], keep_superseded=True))
         assert Committer(self.settings).commit_next().outcome == "committed"
+        self.v1_sha = state_of(self.settings)["runbook-v1"]["live"]["record_sha256"]
 
     def withdraw(self, document_id):
         DocumentStore(self.settings).withdraw(document_id, "withdrawn")

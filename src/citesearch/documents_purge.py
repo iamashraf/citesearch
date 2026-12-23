@@ -1,21 +1,44 @@
-"""Purge: the checks, the dry run and the counts. The write side is in this module too (later slices)."""
+"""Purge: the checks, the dry run, and the staged real purge.
 
+Stages: the ledger line is fsynced, then the state write hides the id (rows, texts and BM25 stop serving at once). Then the rows leave Chroma by a rebuild, the texts are removed, the answer cache is flushed, and each store flips to erased in the state as it goes. A kill between two stages is finished by the sweep at the next start, or by a retry of the same request."""
+
+import hashlib
+import json
 import logging
+import secrets
 from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 
 import redis
 
-from citesearch.cache import count_answer_entries
+from citesearch.cache import count_answer_entries, flush_answer_entries
 from citesearch.config import Settings
+from citesearch.documents_ledger import append, purge_record, purged_entry
+from citesearch.documents_rebuild import rebuild_without, rows_lock
 from citesearch.documents_record import check_id
 from citesearch.documents_store import _tombstone_load
-from citesearch.documents_texts import stored_tokens
+from citesearch.documents_texts import remove_texts, stored_tokens
 from citesearch.errors_http import HttpError
 from citesearch.index import load_index
-from citesearch.index_state import StateStore, get_store
+from citesearch.index_state import Busy, StateStore, get_store
 
 logger = logging.getLogger(__name__)
 UNKNOWN_SHA = "0" * 64
+ROW_STORES = ("index", "vectors", "derived")
+
+
+def _stage(name: str) -> None:
+    """A seam the crash tests replace to kill a purge between two stages."""
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def body_hash(request) -> str:
+    """Identifies a request body for a retry. The id is the key and dry_run only changes the reply, so neither is in it."""
+    fields = {key: getattr(request, key) for key in ("expected_record_sha256", "reason", "audit_id", "approved_by")}
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def classify(entry: dict) -> str:
@@ -32,8 +55,9 @@ def classify(entry: dict) -> str:
 
 
 class Purger:
-    def __init__(self, settings: Settings, state: StateStore | None = None, cache: Callable[[], object | None] = lambda: None):
+    def __init__(self, settings: Settings, state: StateStore | None = None, cache: Callable[[], object | None] = lambda: None, clock: Callable[[], datetime] = _utc_now):
         self._settings = settings
+        self._clock = clock
         self._state = state or get_store(settings.index_dir)
         self._cache = cache  # the answer cache client, None when this process does not use one
 
@@ -63,9 +87,25 @@ class Purger:
         except redis.RedisError:
             raise HttpError(503, "unavailable") from None
 
+    @staticmethod
+    def _earlier(documents: dict, document_id: str, request) -> dict | None:
+        """The purge this request id already made, for a retry; a different body or another id's request id is a conflict."""
+        entry = (documents.get(document_id) or {}).get("purged")
+        if entry:
+            if entry["purge_request_id"] != request.purge_request_id:
+                raise HttpError(409, "purged")
+            if entry["request_sha256"] != body_hash(request):
+                raise HttpError(409, "purge_conflict")
+            return entry
+        if any(other_id != document_id and (other.get("purged") or {}).get("purge_request_id") == request.purge_request_id for other_id, other in documents.items()):
+            raise HttpError(409, "purge_conflict")
+        return None
+
     def dry_run(self, document_id: str, request) -> dict:
-        """What a purge would remove. Nothing changes."""
+        """What a purge would remove. Nothing changes. A retry of a purge already made answers with its receipt."""
         snapshot = self._snapshot()
+        if self._earlier(snapshot.documents, document_id, request):
+            return self.purge(document_id, request)
         kind = self._check(snapshot.documents, document_id, request.expected_record_sha256)
         rows = len(load_index(self._settings).get(where={"doc_id": document_id}, include=[])["ids"])
         texts = len(stored_tokens(self._settings.index_dir).get(document_id, ()))
@@ -76,3 +116,68 @@ class Purger:
             "caches": [{"store": "answer_cache", "count": self._answer_entries()}],
             "backup_retention_days": self._settings.backup_retention_days,
         }  # fmt: skip
+
+    def _receipt(self, document_id: str) -> dict:
+        purged = self._snapshot().documents[document_id]["purged"]
+        receipt = {"purge_id": purged["purge_id"], "id": document_id, **{key: purged[key] for key in ("purge_request_id", "purged_at", "index_version")}}
+        if days := self._settings.backup_retention_days:
+            receipt["backups_expire_on"] = (date.fromisoformat(purged["purged_at"][:10]) + timedelta(days=days)).isoformat()
+        return {**receipt, "stores": dict(purged["stores"])}
+
+    def purge(self, document_id: str, request) -> dict:
+        """Hides the id, erases what can be erased now, and returns the receipt with each store's current status."""
+        try:
+            with self._state.transaction() as draft:
+                if self._earlier(draft.documents, document_id, request) is None:
+                    self._hide(draft, document_id, request)
+        except Busy:
+            raise HttpError(503, "busy") from None
+        _stage("hidden")
+        self.finish(document_id)
+        return self._receipt(document_id)
+
+    def _hide(self, draft, document_id: str, request) -> None:
+        self._check(draft.documents, document_id, request.expected_record_sha256)
+        stamp = self._clock().strftime("%Y-%m-%dT%H:%M:%SZ")
+        record = purge_record(
+            draft.documents.get(document_id) or {}, request.reason, purge_id=f"pg-{secrets.token_hex(4)}", purge_request_id=request.purge_request_id,
+            request_sha256=body_hash(request), purged_at=stamp, audit_id=request.audit_id, approved_by=request.approved_by,
+        )  # fmt: skip
+        append(self._settings, {"id": document_id, **record})  # durable before the state: a kill between the two is replayed at the next start
+        _stage("ledger")
+        draft.bump()
+        draft.documents[document_id] = purged_entry(record, draft.index_version, self._settings)
+
+    def _set_stores(self, document_id: str, **status: str) -> None:
+        with self._state.transaction() as draft:
+            draft.documents[document_id]["purged"]["stores"].update(status)
+            draft.mark()
+
+    def finish(self, document_id: str) -> None:
+        """Runs the stages that are not yet erased, each safe to repeat. A stage that fails stays hidden: the receipt says so and a retry or the sweep tries again."""
+        for stage, stores, work in (("rows", ROW_STORES, self._erase_rows), ("text", ("text",), self._erase_text), ("cache", ("cache",), self._erase_cache)):
+            current = self._snapshot().documents[document_id]["purged"]["stores"]
+            if all(current[name] == "erased" for name in stores):
+                continue
+            try:
+                self._set_stores(document_id, **work(document_id))
+            except Exception as error:
+                logger.warning("purge %s stage %s failed: %s", document_id, stage, type(error).__name__)
+                continue
+            _stage(stage)
+
+    def _erase_rows(self, document_id: str) -> dict:
+        with rows_lock:
+            rebuild_without(self._settings, document_id)
+        return dict.fromkeys(ROW_STORES, "erased")
+
+    def _erase_text(self, document_id: str) -> dict:
+        remove_texts(self._settings.index_dir, document_id, set())
+        if stored_tokens(self._settings.index_dir).get(document_id):
+            raise OSError("text files remain")
+        return {"text": "erased"}
+
+    def _erase_cache(self, document_id: str) -> dict:
+        if (client := self._cache()) is not None:
+            flush_answer_entries(client)
+        return {"cache": "erased"}
