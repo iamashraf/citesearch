@@ -241,6 +241,12 @@ def _ingest_capabilities(settings: Settings) -> dict:
     }
 
 
+def _scope(settings: Settings) -> dict:
+    off = settings.ground_guard_disabled
+    actions = {rule: "off" if rule in off else ("refuse" if refuses else "flag") for rule, refuses in ground_guard.RULES.items()}
+    return {"enabled": len(off) < len(actions), "actions": actions, "disabled": sorted(off)}
+
+
 def capabilities(settings: Settings) -> dict:
     ingest = _ingest_capabilities(settings)
     return {
@@ -261,7 +267,7 @@ def capabilities(settings: Settings) -> dict:
         "index_version": get_index_version(settings),
         "load": _slots(settings.ground_max_concurrency).load(),  # integers only; found_total and low_confidence_total are citesearch additions, not in the contract
         "scope_hits": _slots(settings.ground_max_concurrency).hits(),  # citesearch additions, as is scope
-        "scope": {"enabled": True, "disabled": sorted(settings.ground_guard_disabled)},
+        "scope": _scope(settings),
         **ingest,
     }
 

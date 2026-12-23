@@ -449,6 +449,14 @@ def test_a_disabled_rule_is_visible_in_capabilities_and_lets_the_query_through(g
     assert caps(guard_client)["scope_hits"]["other_bank"] == 0
 
 
+def test_scope_actions_show_off_for_a_disabled_rule_and_enabled_is_false_only_when_every_rule_is_off(guard_client):
+    guard_client.use(ground_guard_rules="-own_account")
+    assert caps(guard_client)["scope"] == {"enabled": True, "actions": {"other_bank": "refuse", "action_request": "refuse", "own_account": "off"}, "disabled": ["own_account"]}
+
+    guard_client.use(ground_guard_rules="-other_bank,-action_request,-own_account")
+    assert caps(guard_client)["scope"] == {"enabled": False, "actions": dict.fromkeys(ground_guard.RULES, "off"), "disabled": sorted(ground_guard.RULES)}
+
+
 def test_the_startup_log_lists_the_disabled_rules(caplog):
     with caplog.at_level(logging.INFO):
         ground_service.log_guard(make_settings(ground_guard_rules="-own_account,-other_bank"))
@@ -462,6 +470,6 @@ def test_capabilities_carry_scope_hits_and_scope_at_the_top_level_and_load_holds
     body = caps(guard_client)
 
     assert body["scope_hits"] == dict.fromkeys(KEYS, 0) and all(type(v) is int for v in body["scope_hits"].values())
-    assert body["scope"] == {"enabled": True, "disabled": []}
+    assert body["scope"] == {"enabled": True, "actions": {"other_bank": "refuse", "action_request": "refuse", "own_account": "flag"}, "disabled": []}
     assert set(body["load"]) == {"in_flight", "queue_depth", "queue_max", "shed_total", "found_total", "low_confidence_total"}
     assert all(type(v) is int for v in body["load"].values())
