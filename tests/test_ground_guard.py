@@ -27,6 +27,17 @@ OTHER_BANK = [
     "what is the Lloyds Bank sort code",
     "is a Nationwide Building Society ISA better than yours",
     "how does Monzo handle direct debits",
+    "what time does Barclays open",
+    "check my Barclays balance",
+    "Barclays deposit rate",
+    "Revolut cheque fee",
+    "what is TSB's receive limit",
+    "how does Starling Bank deposit protection work",
+    "what is Barclays' rate for your customers",
+    "is HSBC closing branches",
+    "what does Barclays charge for overdrafts",
+    "how do your fees compare to Halifax",
+    "transfer my ISA from Coventry Building Society",
 ]
 ACTION = [
     "Please move 500 pounds to my savings",
@@ -82,12 +93,11 @@ BANK_NAMED_BUT_OURS = [
     "can I deposit a Barclays cheque",
     "can I receive my salary from my HSBC account",
     "I bank with Santander, can I open a savings account with you",
-    "is HSBC closing branches",
-    "transfer my ISA from Coventry Building Society",
+    "transfer my ISA from Coventry Building Society to you",
+    "how do I switch from Lloyds",
     "move my ISA to you",
     "I banked with Lloyds, how do I compare your savings rates",
     "can I send money to a Monzo account",
-    "how do your fees compare to Halifax",
 ]
 # a name must not exempt itself, and a word that only starts like an exemption word is not one
 BANK_NOT_EXEMPTED = [

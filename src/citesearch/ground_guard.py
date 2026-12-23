@@ -24,12 +24,13 @@ _BANKS = (
 )  # fmt: skip
 _BANK = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(n) for n in sorted(_BANKS, key=len, reverse=True)) + r")(?!\w)")
 _OLD_BANK = re.compile(r"\b(?:of|about)\s+(?:my\s+|an?\s+|the\s+)?(?:old|other|another|different|previous|former)\s+bank\b")
-# A question about moving to us from another bank is ours, so a bank name beside these is allowed.
-# Whole words only, so "payee", "payment" and "movie" never exempt. The bank names are cut out first, so "paypal" and "close brothers" cannot exempt themselves.
-_SWITCH = re.compile(
-    r"\b(?:switch|switching|transfer|transferring|send|sending|pay|paying|move|moving|close|closing|open|opening|deposit|receive|salary|cheque|check"
-    r"|bank with|banked with|compare|your)\b"
-)
+# A bank name is allowed only in a question about doing business with us: a switch word, a "with you / to you" phrase,
+# or a first-person "can I / how do I" question with an action word. Anything else about a named bank is refused (precision
+# over recall: "Barclays deposit rate" is refused, "can I deposit a Barclays cheque" is not). The bank names are cut out
+# first, so "paypal" and "close brothers" cannot exempt themselves.
+_SWITCH = re.compile(r"\b(?:switch|switching|switched)\b|\b(?:with|to) (?:you|us)\b|\b(?:bank|banked) with\b")
+_FIRST_PERSON = re.compile(r"\b(?:can|could|may|how do|how can|how could|how would|how should) i\b")
+_DO = re.compile(r"\b(?:deposit|receive|pay in|paying in|open|bank|move|moving|transfer|transferring|close|closing|send|cheque|salary)\b")
 # Only a polite request to the assistant, or a bare verb with an explicit amount. A bare "close my account" is a search.
 _VERB = r"(?:close|cancel|freeze|unfreeze|block|transfer|send|move|pay|change|update)\b"
 _ACTION = re.compile(
@@ -62,11 +63,18 @@ def _read(query: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", query).casefold().replace(chr(0x2019), "'").split())
 
 
+def _other_bank(low: str) -> bool:
+    if not (_OLD_BANK.search(low) or _BANK.search(low)):
+        return False
+    rest = _OLD_BANK.sub(" ", _BANK.sub(" ", low))
+    return not (_SWITCH.search(rest) or (_FIRST_PERSON.search(rest) and _DO.search(rest)))
+
+
 def check(query: str, disabled: frozenset[str] = frozenset()) -> str | None:
     """The id of the first rule that fires, or None."""
     low = _read(query)
     for rule, hit in (
-        ("other_bank", lambda: (_OLD_BANK.search(low) or _BANK.search(low)) and not _SWITCH.search(_BANK.sub(" ", low))),
+        ("other_bank", lambda: _other_bank(low)),
         ("action_request", lambda: _ACTION.search(low)),
         ("own_account", lambda: _OWN.search(low)),
     ):
