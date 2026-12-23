@@ -37,7 +37,7 @@ def error_response(
         body["field"] = field
     headers = dict(headers or {})
     if status in (429, 503):
-        headers["Retry-After"] = str(RETRY_MS // 1000)
+        headers.setdefault("Retry-After", str(RETRY_MS // 1000))
     if status == 429 or error == "overloaded":
         body["retry_after_ms"] = RETRY_MS
     if request_id:

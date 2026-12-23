@@ -62,7 +62,7 @@ Each evidence item has `id` (`citesearch:<source_doc_id>#<chunk_index>`, where `
 
 ### Errors
 
-Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"?}`. It never repeats the request. `Retry-After: 1` is set on every 429 and 503.
+Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"?}`. It never repeats the request. `Retry-After` is set on every 429 and 503 as whole seconds: 1, except when the breaker is open (see "Breaker").
 
 | Status | Body | Meaning |
 | --- | --- | --- |
@@ -78,6 +78,16 @@ An invalid field is reported before an unsupported one. `too_large` is a known c
 
 Unavailable is never a 200 `none`. When the vector side fails (the embedding is down, too slow or malformed), the call stops there: it does no BM25 or rerank work and answers 503 at once. If the BM25 side fails, the call is a 503, even when the other side found chunks. The contract allows a `degraded` flag on a 200 reply, but citesearch does not use it. A half-failed search is a 503 because an empty or partial answer from one side would read as "not in the corpus".
 
+### Breaker
+
+A small breaker guards the query embedding. A vector-side failure (the embedding is down, too slow or malformed, or the vector search raises) counts. A refusal, a 503 `overloaded`, a rerank error or a deadline does not.
+
+- Closed: calls run. `GROUND_BREAKER_FAILURES` failures in a row open it. A success resets the count.
+- Open: for `GROUND_BREAKER_OPEN_SECONDS` every call is a 503 `unavailable` at once. It takes no slot and makes no embed call. `Retry-After` is the seconds left, rounded up.
+- Half open: after that time one call is let through as a probe. If it succeeds, the breaker closes. If it fails, it opens again for the full time. Other calls meanwhile get `Retry-After: 1`.
+
+The state lives in the process and resets on restart.
+
 ### Capabilities
 
 `GET /v1/capabilities` returns `contract: "0.4"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
@@ -90,6 +100,8 @@ Unavailable is never a 200 `none`. When the vector side fails (the embedding is 
 | `limits.max_item_chars` | The chunk size |
 | `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
 | `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
+
+`/v1/capabilities` also returns `breaker`: `{"state": "closed" | "open" | "half_open", "opens_total": <int>}`. It is a citesearch addition and holds no text. `opens_total` counts how often the breaker opened since the process started.
 
 ### Load
 
@@ -201,6 +213,8 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_EMBED_TIMEOUT_MS` | 250 | Longest wait for the query embedding in one ground call, 1 to 1000. When it passes, the call is a 503 `unavailable` and the slot is free at once. Ingest and ask keep their own 30 s timeout |
+| `GROUND_BREAKER_FAILURES` | 3 | Vector-side failures in a row that open the breaker (see "Breaker"). 1 or more |
+| `GROUND_BREAKER_OPEN_SECONDS` | 10 | How long the breaker stays open, 1 to 300 |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
 | `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |

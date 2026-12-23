@@ -19,6 +19,7 @@ from citesearch import ground_service
 from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.deps import get_retriever
+from citesearch.ground_breaker import Breaker
 from citesearch.embeddings import OLLAMA_EMBED_TIMEOUT_SECONDS, OllamaEmbeddings
 from citesearch.retrieve import RetrievedChunks
 
@@ -1049,6 +1050,14 @@ def test_a_threshold_below_the_min_score_is_refused_at_startup():
     make_settings(ground_low_confidence_score=0.5, ground_min_score=0.5)
 
 
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
 class FakeOllama:
     """The Ollama HTTP boundary: down, answers after delay seconds (a request timeout shorter than that fires first), or answers without an embedding. Each sleep is capped by the timeout the caller sent, so no test waits past 2 s."""
 
@@ -1072,6 +1081,11 @@ class EmbeddingIndex:
     def similarity_search_with_score(self, query, k, **kwargs):
         OllamaEmbeddings("m", "http://ollama").embed_query(query)
         return [(chunk(), 0.1)]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_breaker():
+    ground_service._breaker.cache_clear()  # before only: the breaker fixture's patch is still on at teardown
 
 
 @pytest.fixture
@@ -1186,3 +1200,101 @@ def test_vector_down_skips_bm25_and_rerank_and_is_503(client, ollama):
 def test_a_working_embed_still_runs_bm25_and_rerank(client, ollama):
     assert post(client).status_code == 200
     assert ollama.steps == ["bm25", "rerank"]
+
+
+@pytest.fixture
+def breaker(monkeypatch):
+    """One breaker on a clock the test moves, whatever the settings say."""
+    clock = Clock()
+    shared = Breaker(3, 10, clock)
+    monkeypatch.setattr(ground_service, "_breaker", lambda failures, open_seconds: shared)
+    shared.clock = clock
+    return shared
+
+
+def trip(client, ollama):
+    ollama.mode = "down"
+    for _ in range(3):
+        assert post(client).status_code == 503
+
+
+def test_breaker_opens_after_3_embed_failures(client, ollama, breaker):
+    trip(client, ollama)
+    calls = ollama.calls
+
+    response = post(client)
+
+    assert (response.status_code, error_body(response)) == (503, {"error": "unavailable"})
+    assert ollama.calls == calls  # no embed call
+    assert client.get("/v1/capabilities").json()["breaker"] == {"state": "open", "opens_total": 1}
+
+
+def test_open_breaker_answers_503_under_50ms_without_a_slot(client, ollama, breaker, use_settings):
+    use_settings(ground_max_concurrency=1)
+    trip(client, ollama)
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 0.05
+    assert response.status_code == 503
+    load = client.get("/v1/capabilities").json()["load"]
+    assert (load["in_flight"], load["shed_total"]) == (0, 0)
+
+
+def test_retry_after_is_seconds_left_integer(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 3.2
+
+    response = post(client)
+
+    assert response.headers["Retry-After"] == "7"
+
+
+def test_half_open_probe_closes_on_success(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode = "ok"
+
+    assert post(client).status_code == 200
+    assert client.get("/v1/capabilities").json()["breaker"]["state"] == "closed"
+
+
+def test_half_open_probe_that_fails_opens_it_again(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+
+    assert post(client).status_code == 503
+    assert client.get("/v1/capabilities").json()["breaker"] == {"state": "open", "opens_total": 2}
+
+
+def test_other_failures_and_refusals_do_not_count(client, fake_retrieve, breaker, dependency_overrides):
+    def boom(*args, **kwargs):
+        raise RuntimeError("rerank failed")
+
+    dependency_overrides[get_retriever] = lambda: boom
+    for _ in range(3):
+        assert post(client).status_code == 503
+
+    assert breaker.state == "closed"
+
+
+def test_a_slow_embed_counts_as_a_failure(client, ollama, breaker, use_settings):
+    use_settings(ground_embed_timeout_ms=50)
+    ollama.delay = 1.0
+
+    for _ in range(3):
+        assert post(client).status_code == 503
+
+    assert breaker.state == "open"
+
+
+def test_capabilities_reports_breaker_state_only(client, fake_retrieve, breaker):
+    assert client.get("/v1/capabilities").json()["breaker"] == {"state": "closed", "opens_total": 0}
+
+
+def test_breaker_settings_are_validated():
+    settings = make_settings()
+    assert (settings.ground_breaker_failures, settings.ground_breaker_open_seconds) == (3, 10)
+    for bad in ({"ground_breaker_failures": 0}, {"ground_breaker_open_seconds": 0}, {"ground_breaker_open_seconds": 301}):
+        with pytest.raises(ValueError):
+            make_settings(**bad)

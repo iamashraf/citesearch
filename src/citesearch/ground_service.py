@@ -17,11 +17,12 @@ from pydantic_core import PydanticCustomError
 from citesearch.access import _day, caller_labels, edition_of
 from citesearch.config import Settings
 from citesearch import ground_guard, ground_rail
+from citesearch.ground_breaker import Breaker
 from citesearch.embeddings import embed_query_timeout
 from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
 from citesearch.index import CHUNK_SIZE, get_index_version, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
-from citesearch.retrieve import RetrievedChunks, fail_fast
+from citesearch.retrieve import RetrievedChunks, VectorSearchFailed, fail_fast
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,11 @@ Retriever = Callable[..., RetrievedChunks]
 
 
 class Unavailable(Exception):
-    """A retrieval side failed, so an empty result would be a lie."""
+    """A retrieval side failed, so an empty result would be a lie. retry_after is the whole seconds a host should wait."""
+
+    def __init__(self, retry_after: int = 1):
+        super().__init__()
+        self.retry_after = retry_after
 
 
 class GroundRequest(BaseModel):
@@ -145,14 +150,20 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever, fla
     fail_fast.set(True)
     k = min(request.max_items or settings.ground_default_items, settings.ground_max_items)
     version = get_index_version(settings)  # read before retrieval: a reply's version is never newer than its evidence
-    chunks = retrieve(
-        request.query,
-        settings.model_copy(update={"graph_enabled": False}),
-        k=k,
-        labels=caller_labels(request.labels, None),
-        include_superseded=request.include_superseded,
-        as_of=request.as_of,
-    )
+    breaker = _breaker(settings.ground_breaker_failures, settings.ground_breaker_open_seconds)
+    try:
+        chunks = retrieve(
+            request.query,
+            settings.model_copy(update={"graph_enabled": False}),
+            k=k,
+            labels=caller_labels(request.labels, None),
+            include_superseded=request.include_superseded,
+            as_of=request.as_of,
+        )
+    except VectorSearchFailed:
+        breaker.failure()
+        raise Unavailable from None
+    breaker.success()
     if chunks.degraded:
         raise Unavailable
     if not chunks:
@@ -220,6 +231,11 @@ def _slots(size: int) -> _Slots:
     return _Slots(size)
 
 
+@lru_cache
+def _breaker(failures: int, open_seconds: int) -> Breaker:
+    return Breaker(failures, open_seconds)
+
+
 def _release(slots: _Slots, work: asyncio.Future) -> None:
     """Frees the slot when the worker thread ends, not when the response is sent: a timed-out retrieve keeps running."""
     work.cancelled() or work.exception()
@@ -252,6 +268,7 @@ def _scope(settings: Settings) -> dict:
 
 def capabilities(settings: Settings) -> dict:
     ingest = _ingest_capabilities(settings)
+    breaker = _breaker(settings.ground_breaker_failures, settings.ground_breaker_open_seconds)
     return {
         "contract": "0.4",
         "provider": PROVIDER,
@@ -270,6 +287,7 @@ def capabilities(settings: Settings) -> dict:
         "index_version": get_index_version(settings),
         "load": _slots(settings.ground_max_concurrency).load(),  # integers only; found_total and low_confidence_total are citesearch additions, not in the contract
         "scope_hits": _slots(settings.ground_max_concurrency).hits(),  # citesearch additions, as is scope
+        "breaker": {"state": breaker.state, "opens_total": breaker.opens_total},  # a state word and a count, as is breaker only
         "scope": _scope(settings),
         **ingest,
     }
@@ -297,6 +315,8 @@ async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever
             slots.hit(rule)  # a refusal never takes a slot, so it is never shed
             return _response(settings, request, "none", [], "out_of_scope")
         flagged = rule
+    if wait := _breaker(settings.ground_breaker_failures, settings.ground_breaker_open_seconds).admit():  # open: no slot, no embed call
+        raise Unavailable(wait)
     if not slots.acquire():
         raise Overloaded
     work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings, retrieve, flagged))

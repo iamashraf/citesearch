@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 # Candidates are filtered by label after search, so the pool is oversampled to keep restricted chunks from starving it.
 OVERSAMPLE = 3
 tracer = trace.get_tracer(__name__)
+class VectorSearchFailed(Exception):
+    """Raised, not swallowed, when fail_fast is set and the vector side fails."""
+
+
 fail_fast: ContextVar[bool] = ContextVar("fail_fast", default=False)  # /v1/ground sets it: a vector failure raises, not a BM25-only fallback
 
 
@@ -123,7 +127,7 @@ def retrieve(
             except Exception:
                 logger.warning("Vector search failed; falling back to BM25-only results.", exc_info=True)
                 if fail_fast.get():
-                    raise
+                    raise VectorSearchFailed from None
                 vector_hits = []
                 degraded = True
         with tracer.start_as_current_span("bm25_search"):
