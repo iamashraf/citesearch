@@ -178,6 +178,18 @@ def test_sixty_retained_near_duplicates_cannot_crowd_out_the_current_edition(own
     assert not hidden & {c.metadata.get("doc_id") for c in got}
 
 
+def test_a_folder_row_survives_the_vector_pre_filter_with_the_keyword_side_down(owned, monkeypatch):
+    two_editions(owned)
+    load_index(owned).add_documents(
+        [Document(page_content="# Folder\n\nlate payment fee in a folder", metadata={"source": "f.md", "source_doc_id": "f", "chunk_index": 0, "labels": "public"})], ids=["f:0"]
+    )
+    monkeypatch.setattr(retrieve_module, "bm25_score", lambda *a, **k: (_ for _ in ()).throw(ChromaReadError()))
+
+    got = {c.metadata["source_doc_id"] for c in retrieve("late payment fee", owned, k=10)}
+
+    assert "f" in got and "fees-2026" in got and "fees-2025" not in got
+
+
 def test_the_answer_cache_key_splits_on_include_superseded_and_on_the_index_generation(owned):
     from citesearch.answer import _doc_cache_key
 
@@ -187,6 +199,17 @@ def test_the_answer_cache_key_splits_on_include_superseded_and_on_the_index_gene
     with get_store(owned.index_dir).transaction() as draft:
         draft.bump()
     assert first != _doc_cache_key("q", 5, owned, "q", frozenset({"public"}), False)
+
+
+READ_CALLS = r"similarity_search|get_all_chunks|get_chunks_by_refs|bm25_score|get_bm25_index|\.get\(\s*(where|include)"
+READERS = {"index.py", "bm25_index.py", "retrieve.py", "graph_retrieve.py", "app.py"}  # each filters its rows through servable or builds the keyword index it reads
+
+
+def test_only_known_modules_read_rows_so_a_new_read_path_has_to_be_reviewed():
+    readers = {path.name for path in SRC.glob("*.py") if re.search(READ_CALLS, path.read_text()) and not path.name.startswith("documents_")}
+
+    assert readers <= READERS, readers - READERS
+    assert "servable" in (SRC / "retrieve.py").read_text() and "servable" in (SRC / "index.py").read_text()
 
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "citesearch"
