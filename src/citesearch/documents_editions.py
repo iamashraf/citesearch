@@ -39,7 +39,7 @@ def check_retain_targets(documents: Mapping[str, dict], document_id: str, supers
     """E4 (and E8 at commit). Returns the ids of the editions this PUT retains, and the count of withdrawn targets that keep no history. Raises 422 or 409 with field supersedes."""
     targets = set(supersedes)
     own = documents.get(document_id) or {}
-    stored = {name for kind in ("live", "pending") if (record := own.get(kind)) and record.get("keep_superseded") for name in record["supersedes"]}
+    stored = {name for kind in (("live",) if at_commit else ("live", "pending")) if (record := own.get(kind)) and record.get("keep_superseded") for name in record["supersedes"]}
     stored_by_targets = {name for target in targets for name in retain_names(documents.get(target) or {})}
     retained, withdrawn = [], 0
     for target in sorted(targets):

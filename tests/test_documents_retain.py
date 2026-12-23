@@ -273,3 +273,13 @@ def test_a_target_superseded_by_another_id_before_the_commit_fails_the_put(a_liv
 
     assert committer.commit_next().outcome == "failed"
     assert store.get(B)["error"] == {"code": "superseded", "field": "supersedes"}
+
+
+def test_a_target_unrouted_between_accept_and_commit_fails_the_retain_put(a_live, store, committer, state):  # E8, M2
+    store.accept(retain([A]))
+    store.withdraw(A, "unrouted")
+
+    assert committer.commit_next().outcome == "failed"
+
+    assert store.get(B)["error"] == {"code": "invalid", "field": "supersedes"}
+    assert "live" not in state.snapshot().documents[B]
