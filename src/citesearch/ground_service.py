@@ -90,10 +90,9 @@ def _evidence(chunk: Document, score: float | None, settings: Settings) -> dict:
         "labels": sorted(label for label in str(meta.get("labels", "")).split("|") if label),
         "effective_date": _iso_date(meta.get("effective_date", "")),
         "superseded_by": superseded_by,
+        "valid_until": valid_until,
         "heading_path": heading,
     }
-    if valid_until:  # left out when null, so a v0.3 reply keeps its exact shape
-        item["valid_until"] = valid_until
     if score is not None:
         item["score"] = score
     return item

@@ -68,6 +68,7 @@ EVIDENCE_KEYS = {
     "labels",
     "effective_date",
     "superseded_by",
+    "valid_until",
     "heading_path",
 }
 REPLY_KEYS = {"status", "evidence", "index_version", "provider", "request_id", "notes"}

@@ -67,7 +67,7 @@ def test_include_superseded_returns_both_with_the_state_fields(app, owned):  # E
     assert items["fees-2025"]["superseded_by"] == "fees-2026"
     assert items["fees-2025"]["valid_until"] == "2026-01-01"
     assert items["fees-2026"]["superseded_by"] is None
-    assert "valid_until" not in items["fees-2026"]
+    assert items["fees-2026"]["valid_until"] is None
 
 
 def test_the_successor_withdrawn_does_not_bring_the_old_edition_back(app, owned):  # E-22
