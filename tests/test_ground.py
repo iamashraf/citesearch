@@ -649,6 +649,76 @@ async def test_shed_total_counts_each_503_overloaded_and_nothing_else(aclient, s
     assert (await load(aclient))["shed_total"] == 2
 
 
+async def until_in_flight(aclient, expected):
+    deadline = time.monotonic() + 5
+    while (body := await load(aclient))["in_flight"] != expected and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    return body
+
+
+async def test_in_flight_rises_while_a_request_is_held_and_falls_when_its_worker_ends(aclient, slow_retrieve, use_settings):  # E-47
+    gate, started, _ = slow_retrieve
+    use_settings(ground_max_concurrency=2)
+    assert (await load(aclient))["in_flight"] == 0
+    first = asyncio.ensure_future(apost(aclient, deadline_ms=5000))
+    assert await asyncio.to_thread(started.wait, 5)
+
+    assert (await load(aclient))["in_flight"] == 1  # reading capabilities took no slot: both of 2 are still the ground's
+    second = asyncio.ensure_future(apost(aclient, deadline_ms=5000))
+    assert (await until_in_flight(aclient, 2))["in_flight"] == 2
+    assert (await apost(aclient)).status_code == 503  # a shed call never counts as in flight
+    assert (await load(aclient))["in_flight"] == 2
+
+    gate.set()
+    assert (await first).status_code == 200 and (await second).status_code == 200
+    assert (await until_in_flight(aclient, 0))["in_flight"] == 0
+
+
+async def test_a_timed_out_request_stays_in_flight_until_its_worker_ends(aclient, slow_retrieve):
+    gate, started, finished = slow_retrieve
+
+    assert (await apost(aclient, deadline_ms=50)).json()["reason"] == "deadline"
+    assert (await load(aclient))["in_flight"] == 1
+
+    gate.set()
+    assert (await until_in_flight(aclient, 0))["in_flight"] == 0
+
+
+async def test_a_failing_worker_does_not_leave_the_count_up(aclient, use_settings, dependency_overrides):
+    ground_service._slots.cache_clear()
+    use_settings()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("down")
+
+    dependency_overrides[get_retriever] = lambda: boom
+
+    assert (await apost(aclient)).status_code == 503
+    assert (await until_in_flight(aclient, 0))["in_flight"] == 0
+    ground_service._slots.cache_clear()
+
+
+def test_the_counters_are_exact_under_threads():
+    slots = ground_service._Slots(3)
+    barrier = threading.Barrier(8)
+    granted = []
+
+    def worker():
+        barrier.wait()
+        for _ in range(500):
+            if slots.acquire():
+                granted.append(1)
+                slots.release()
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+
+    load = slots.load()
+    assert load["in_flight"] == 0
+    assert load["shed_total"] + len(granted) == 8 * 500
+
+
 async def test_a_deadline_timeout_is_not_shed(aclient, slow_retrieve):
     assert (await apost(aclient, deadline_ms=50)).json()["reason"] == "deadline"
 
@@ -659,7 +729,7 @@ async def test_a_deadline_timeout_is_not_shed(aclient, slow_retrieve):
 async def test_load_holds_counters_only(aclient, slow_retrieve):
     body = await load(aclient)
 
-    assert set(body) == {"queue_depth", "queue_max", "shed_total"}
+    assert set(body) == {"in_flight", "queue_depth", "queue_max", "shed_total"}
     assert all(type(value) is int and value >= 0 for value in body.values())  # no text, no labels, no nulls
     assert body["queue_depth"] == body["queue_max"] == 0  # there is no queue (see GROUND.md)
     slow_retrieve[0].set()

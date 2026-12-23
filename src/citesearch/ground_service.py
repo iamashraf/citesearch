@@ -158,21 +158,26 @@ class _Slots:
     def __init__(self, size: int):
         self._semaphore = threading.BoundedSemaphore(size)
         self._lock = threading.Lock()
+        self.in_flight = 0
         self.shed_total = 0
 
     def acquire(self) -> bool:
-        if self._semaphore.acquire(blocking=False):
-            return True
+        taken = self._semaphore.acquire(blocking=False)
         with self._lock:
-            self.shed_total += 1
-        return False
+            if taken:
+                self.in_flight += 1
+            else:
+                self.shed_total += 1
+        return taken
 
     def release(self) -> None:
+        with self._lock:
+            self.in_flight -= 1
         self._semaphore.release()
 
     def load(self) -> dict:
         with self._lock:
-            return {"queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total}  # no queue: a call over the cap is shed at once
+            return {"in_flight": self.in_flight, "queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total}  # no queue: a call over the cap is shed at once
 
 
 @lru_cache
