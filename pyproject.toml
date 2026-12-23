@@ -88,4 +88,6 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 [tool.ruff.lint.per-file-ignores]
 # assert, fixture credentials and a fixture md5 are normal in tests.
 "tests/**" = ["S101", "S105", "S106", "S324"]
+# These files reuse the fixtures of the commit and crash tests by importing them.
+"tests/test_documents_retain*.py" = ["F811"]
 "e2e/**" = ["S101"]

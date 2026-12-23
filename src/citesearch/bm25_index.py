@@ -91,6 +91,12 @@ def _rebuild_bm25_index(settings: Settings) -> tuple[bm25s.BM25 | None, list[Doc
     return bm25, chunks
 
 
+def drop_cache() -> None:
+    """Forgets the resident keyword index, so the next search rebuilds it from the rows that are left."""
+    with _bm25_cache_lock:
+        _bm25_cache.clear()
+
+
 def score(query: str, settings: Settings, k: int, exclude_ids: frozenset[str] = frozenset()) -> list[tuple[Document, float]]:
     """Top k chunks by BM25. Chunks of exclude_ids are masked out before the top k is taken, so they cannot fill it."""
     bm25, chunks = get_bm25_index(settings, raise_on_read_error=True)

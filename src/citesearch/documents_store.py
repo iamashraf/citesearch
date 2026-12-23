@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from citesearch.config import Settings
+from citesearch.documents_editions import check_labels, check_retain_targets, check_tombstone_targets, naming, successor, tombstone
 from citesearch.documents_record import DocumentRecord, check_id
 from citesearch.documents_rows import row_documents
 from citesearch.documents_texts import tidy_on_commit, write_text
@@ -67,17 +68,40 @@ class DocumentStore:
         if "tombstone" in entry:
             raise HttpError(409, "withdrawn")
         live, pending = entry.get("live"), entry.get("pending")
-        if head := pending or live:
+        if live and live.get("superseded_by"):  # E6 step 3: a superseded edition is final, an exact repeat is a no-op
+            if record.revision == live["revision"] and record.record_sha256 == live["record_sha256"]:
+                return Accepted(200, document_state(record.id, entry, index_version), created=False)
+            raise HttpError(409, "superseded")
+        head = pending or live
+        if head:
             if record.revision < head["revision"]:
                 raise HttpError(409, "stale_revision")
             if record.revision == head["revision"]:
                 if record.record_sha256 != head["record_sha256"]:
                     raise HttpError(409, "revision_conflict")
                 return Accepted(202 if pending else 200, document_state(record.id, entry, index_version), created=False)
-        elif sum(1 for other in documents.values() if other.get("live") or other.get("pending")) >= self._settings.max_documents:
+            if head.get("keep_superseded"):  # E7: a held retain record stays one, keeps its targets and its date
+                if not record.keep_superseded:
+                    raise HttpError(422, "invalid", field="keep_superseded")
+                if not set(head["supersedes"]) <= set(record.supersedes):
+                    raise HttpError(422, "invalid", field="supersedes")
+                if record.effective_date != head["effective_date"]:
+                    raise HttpError(422, "invalid", field="effective_date")
+        restored = None
+        if not entry and (restored := successor(documents, record.id)):  # E17: an id a retain record names comes back as a retained edition
+            if record.supersedes:
+                raise HttpError(422, "invalid", field="supersedes")
+            if restored[2] is not None and not set(restored[2]["labels"]) <= set(record.labels):
+                raise HttpError(422, "invalid", field="labels")
+        elif record.keep_superseded:
+            check_retain_targets(documents, record.id, record.supersedes)
+            check_labels(documents, record.id, record.labels, record.supersedes)
+        elif record.supersedes:
+            check_tombstone_targets(documents, record.supersedes)
+        if not head and sum(1 for other in documents.values() if other.get("live") or other.get("pending")) >= self._settings.max_documents:
             raise HttpError(413, "too_large", field="documents")
         unknown = {old for old in record.supersedes if old not in documents}
-        if unknown and _tombstone_load(documents) + len(unknown) > self._settings.max_tombstones:
+        if unknown and not record.keep_superseded and _tombstone_load(documents) + len(unknown) > self._settings.max_tombstones:
             raise HttpError(413, "too_large", field="supersedes")
         return None
 
@@ -100,11 +124,13 @@ class DocumentStore:
         now = self._clock()
         token = uuid.uuid4().hex
         write_text(self._settings.index_dir, record.id, token, record.text)
+        had = record.id in draft.documents
         entry = draft.documents.setdefault(record.id, {})
         entry.pop("failed", None)
         entry["pending"] = {
             **describe(record), "token": token, "accepted_at": now.isoformat(), "updated_at": now.isoformat(),
             "attempts": 0, "next_attempt_at": now.timestamp(),
+            **({"restore": True} if not had and naming(draft.documents).get(record.id) else {}),
         }  # fmt: skip
         draft.mark()
         tidy_on_commit(self._settings.index_dir, draft, record.id)
@@ -149,5 +175,5 @@ class DocumentStore:
             return {"id": document_id, "revision": revision, "state": "unrouted", "index_version": draft.index_version, "updated_at": self._clock().isoformat()}
         tidy_on_commit(self._settings.index_dir, draft, document_id)
         stamp = self._clock().isoformat()
-        draft.documents[document_id] = {"tombstone": {"withdrawn_at": stamp, "withdrawn_index_version": draft.index_version, "revision": revision}}
+        draft.documents[document_id] = tombstone(entry, stamp, draft.index_version, revision)
         return document_state(document_id, draft.documents[document_id], draft.index_version)

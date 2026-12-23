@@ -6,8 +6,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from citesearch.bm25_index import drop_cache as drop_bm25_cache
 from citesearch.config import Settings
+from citesearch.documents_editions import check_labels, check_retain_targets, check_tombstone_targets, successor, tombstone
 from citesearch.documents_record import DocumentRecord
+from citesearch.errors_http import HttpError
 from citesearch.documents_rows import row_documents
 from citesearch.documents_texts import read_text, tidy_on_commit
 from citesearch.index import INDEX_WRITE_BATCH_SIZE, embedding_model_name, load_index
@@ -87,6 +90,7 @@ class Committer:
                 id=document_id, text=text.decode(), approved_by=pending["approved_by"], source=pending["source"],
                 **{key: pending[key] for key in ("revision", "content_sha256", "record_sha256", "effective_date")},
                 **{key: tuple(pending[key]) for key in ("labels", "tags", "supersedes")},
+                keep_superseded=pending.get("keep_superseded", False),
             )  # fmt: skip
             ids, chunks = row_documents(record, pending["token"], embedding_model_name(self._settings))
         except Exception:
@@ -102,25 +106,56 @@ class Committer:
         return pending if pending and pending["token"] == token and "tombstone" not in entry else None
 
     def _commit(self, document_id: str, token: str) -> CommitResult:
-        """One state write: the revision goes live, the documents it supersedes are tombstoned, and the version moves once."""
+        """One state write: the revision goes live, the documents it supersedes are tombstoned or (keep_superseded) marked superseded, and the version moves once."""
         with self._state.transaction() as draft:
             pending = self._mine(draft, document_id, token)
             if pending is None:
                 return CommitResult(document_id, "skipped")
             now = self._clock().isoformat()
+            entry = draft.documents[document_id]
+            if (entry.get("live") or {}).get("superseded_by"):  # a later edition replaced it after this revision was accepted
+                return self._give_up(draft, document_id, "superseded")
+            retained, restored = [], None
+            try:
+                if pending.get("restore"):
+                    if (restored := successor(draft.documents, document_id)) is None:
+                        raise HttpError(409, "superseded")
+                    if restored[2] is not None and not set(restored[2]["labels"]) <= set(pending["labels"]):
+                        raise HttpError(422, "invalid", field="labels")
+                elif pending.get("keep_superseded"):
+                    retained, withdrawn = check_retain_targets(draft.documents, document_id, pending["supersedes"], at_commit=True)
+                    check_labels(draft.documents, document_id, pending["labels"], pending["supersedes"])
+                    if withdrawn:
+                        logger.info("document %s retain_target_withdrawn=%d", document_id, withdrawn)
+                elif pending["supersedes"]:
+                    check_tombstone_targets(draft.documents, pending["supersedes"])
+            except HttpError as error:
+                return self._give_up(draft, document_id, error.error, error.field)
             draft.bump()
-            for old in pending["supersedes"]:
+            for old in pending["supersedes"] if not pending.get("keep_superseded") else ():
                 last = (draft.documents.get(old, {}).get("live") or {}).get("revision", 0)
                 if "tombstone" not in draft.documents.get(old, {}):
-                    draft.documents[old] = {"tombstone": {"withdrawn_at": now, "withdrawn_index_version": draft.index_version, "revision": last}}
-            entry = draft.documents[document_id]
+                    draft.documents[old] = tombstone(draft.documents.get(old, {}), now, draft.index_version, last)
+            for target in retained:
+                self._retain(draft, target, document_id, pending["effective_date"], now)
             entry["live"] = {
-                **{key: value for key, value in entry.pop("pending").items() if key not in ("attempts", "next_attempt_at", "accepted_at")},
+                **{key: value for key, value in entry.pop("pending").items() if key not in ("attempts", "next_attempt_at", "accepted_at", "restore")},
                 "applied_index_version": draft.index_version, "updated_at": now,
             }  # fmt: skip
+            if restored:
+                entry["live"].update(superseded_by=restored[0], valid_until=restored[1], superseded_index_version=draft.index_version)
+            if retained:
+                logger.info("document %s keep_superseded retained=%d superseded_index_version=%s", document_id, len(retained), draft.index_version)
             entry.pop("failed", None)
             tidy_on_commit(self._settings.index_dir, draft, document_id, *pending["supersedes"])
         return CommitResult(document_id, "committed")
+
+    def _retain(self, draft: Draft, target: str, successor_id: str, valid_until: str, now: str) -> None:
+        """E3: the target keeps its revision, hash, labels and text; only the fields that say what replaced it change. A newer pending revision of it fails (E8)."""
+        entry = draft.documents[target]
+        entry["live"].update(superseded_by=successor_id, valid_until=valid_until, superseded_index_version=draft.index_version, updated_at=now)
+        if entry.get("pending"):
+            self._give_up(draft, target, "superseded")
 
     def _retry(self, document_id: str, token: str) -> CommitResult:
         """A transient failure: back off, or give up after six attempts or ten minutes."""
@@ -143,11 +178,12 @@ class Committer:
                 return CommitResult(document_id, "skipped")
             return self._give_up(draft, document_id, code)
 
-    def _give_up(self, draft: Draft, document_id: str, code: str) -> CommitResult:
+    def _give_up(self, draft: Draft, document_id: str, code: str, field: str | None = None) -> CommitResult:
         """The revision becomes failed. The live revision, if any, keeps serving."""
         entry = draft.documents[document_id]
         pending = entry.pop("pending")
-        entry["failed"] = {**{key: value for key, value in pending.items() if key not in ("attempts", "next_attempt_at", "accepted_at")}, "error": {"code": code}, "updated_at": self._clock().isoformat()}
+        error = {"code": code, **({"field": field} if field else {})}
+        entry["failed"] = {**{key: value for key, value in pending.items() if key not in ("attempts", "next_attempt_at", "accepted_at", "restore")}, "error": error, "updated_at": self._clock().isoformat()}
         draft.mark()
         tidy_on_commit(self._settings.index_dir, draft, document_id)
         return CommitResult(document_id, "failed")
@@ -163,3 +199,4 @@ class Committer:
             stale = [row for row, meta in zip(found["ids"], found["metadatas"], strict=True) if meta.get("doc_token") not in keep]
             if stale:
                 index.delete(ids=stale)
+                drop_bm25_cache()  # the keyword index holds the text of the rows just deleted
