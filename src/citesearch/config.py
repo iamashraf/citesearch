@@ -11,6 +11,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from citesearch import ground_guard
+
 PROVIDERS_REQUIRING_API_KEY = {"openai"}
 
 WELL_KNOWN_NEO4J_PASSWORDS = {"", "neo4j", "ask-the-docs-graph"}
@@ -103,6 +105,7 @@ class Settings(BaseSettings):
     ingest_labels: str = ""  # comma-separated allowlist for PUT labels; empty = any label
     ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists
     ground_low_confidence_score: float | None = 4.5  # rerank-score mark: a found reply whose top score is under it carries low_confidence true; on by default, an operator override. Rerank off and not set explicitly: no flag
+    ground_guard_rules: str = ""  # only "-<rule id>,..." to switch a scope rule off; the startup log and /v1/capabilities list what is off
     ground_default_items: int = Field(default=3, ge=1)
     ground_max_items: int = Field(default=10, ge=1)
     ground_max_concurrency: int = Field(default=4, ge=1)
@@ -124,6 +127,15 @@ class Settings(BaseSettings):
         if self.documents_token_file is not None and self.graph_enabled:
             raise ValueError("DOCUMENTS_TOKEN_FILE cannot be combined with GRAPH_ENABLED: the graph cannot forget a withdrawn document")
         return self
+
+    @model_validator(mode="after")
+    def check_ground_guard_rules_only_disable(self) -> "Settings":
+        ground_guard.disabled(self.ground_guard_rules)
+        return self
+
+    @property
+    def ground_guard_disabled(self) -> frozenset[str]:
+        return ground_guard.disabled(self.ground_guard_rules)
 
     @model_validator(mode="after")
     def check_ground_gate_has_a_score_to_compare(self) -> "Settings":

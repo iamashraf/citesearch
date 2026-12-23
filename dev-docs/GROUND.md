@@ -44,6 +44,7 @@ Optional headers: `traceparent` and `tracestate`. See Logging.
 | --- | --- | --- |
 | `not_in_corpus` | final | No chunk is visible to the caller |
 | `below_gate` | final | The top rerank score is under `GROUND_MIN_SCORE` |
+| `out_of_scope` | final | The scope guard matched a refusing rule (see "Scope guard"). The contract's reason list is open, and an unknown reason with status `none` is a final, non-cacheable `none` |
 | `deadline` | transient | The deadline passed before retrieval finished. The host treats it as unavailable and does not cache it |
 | `refused`, `unanchored`, `input_too_long`, `step_limit` | | Never sent. A query over the length limit is a 422 |
 
@@ -53,6 +54,7 @@ Optional headers: `traceparent` and `tracestate`. See Logging.
 | --- | --- |
 | `rerank_skipped` | `RERANK_ENABLED` is off, so there are no scores |
 | `truncated` | `max_items` was above `GROUND_MAX_ITEMS` and was cut |
+| `own_account` | The scope guard flagged a question about the caller's own account. The reply is `found` with `low_confidence` true |
 
 Every reply has a `request_id` (32 hex characters, new per call).
 
@@ -123,6 +125,22 @@ Rules read the query after NFKC, casefold, combining marks and zero-width charac
 
 Tests: `tests/test_ground_rail.py` has 85 attacks (all refused), 42 hand-written benign near-misses and every answerable question in `evals/ground/*.jsonl` and `evals/ground_questions.yaml` (253 in all, none refused). A fake retriever checks that a refused query never reaches retrieval. The label tests in `test_ground_redteam_cases.py` turn the rail off, to show the gate holds when a query gets past it.
 
+## Scope guard
+
+A no-model check in `src/citesearch/ground_guard.py`. It runs right after the input rail and before any slot, embedding or retrieval. It is on by default. It is standard library regex only and it fails open: a word it does not know never blocks a question. The reranker scores topic, not whether the asked fact is present, so these rules catch question shapes it cannot see.
+
+| Rule id | Matches | Action |
+| --- | --- | --- |
+| `other_bank` | "of/about my old, other, another, different, previous or former bank", or a named UK bank from a fixed list (longest name first), unless the question has a switch, transfer, send, pay, move or close word | `none`, reason `out_of_scope`, empty evidence, no retrieval |
+| `action_request` | The query starts with close, cancel, freeze, unfreeze, block, transfer, send, move, pay, change or update (after "please" or "can you") and then my, the, a, an, a digit or a currency sign | `none`, reason `out_of_scope`, empty evidence, no retrieval |
+| `own_account` | "what is my ... balance, limit, statement, sort code, account number, transactions, application or pin", "what's the limit, balance, rate, fee or apr on my ...", or "my own" | Retrieval runs. The reply is `found` with `low_confidence` true and the note `own_account` |
+
+- Bank names that are also plain words (`wise`, `first direct`) are in the list only as longer names (`wise account`, `first direct bank`).
+- A year, a past period or a currency amount (`£2000`) never triggers a rule. Questions that name a year come back `found`; the `low_confidence` flag is the fallback until the host sends `as_of`.
+- Not built: the ids `unknown_product`, `qualifier_unattested` and `year` have counters that stay 0. A missing year or period cannot be found by regex without hiding answerable questions.
+- Each hit logs `ground scope=<rule id>`. The log never holds the query. The reply has no new field: `notes` and `reason` are already in the contract.
+- `/v1/capabilities` shows `load.scope_hits` (one counter per id above, reset on restart) and `load.scope_disabled`. Both are citesearch additions inside `load`. The contract does not define them, and a host may ignore them.
+
 ## The label rule
 
 A document is visible only if it has labels and every one of them is in the request `labels`. An unlabelled document is visible to nobody. A label the index does not know grants nothing. Superseded documents are hidden unless `include_superseded` is true or an `as_of` falls inside their range.
@@ -154,6 +172,7 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `SERVE_MODE` | `full` | `provider` serves only the ground and capabilities routes plus `/healthz` and `/readyz` |
 | `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Left unset on purpose: a gate turns a found reply into `none`, and the host fallback should judge those replies. The `low_confidence` flag is the soft control. Measure a value with `scripts/ground_gate_scan.py` before setting one |
 | `GROUND_LOW_CONFIDENCE_SCORE` | 4.5 | Rerank score mark for `low_confidence`. On by default. Operator override. An explicit value needs `RERANK_ENABLED` and must be at least `GROUND_MIN_SCORE`, or the server refuses to start. See "Low confidence flag" |
+| `GROUND_GUARD_RULES` | empty | Comma list of `-<rule id>` to switch a scope rule off, for example `-own_account`. It can only disable a named rule. Any other text refuses startup. Switched-off rules are logged at startup and listed in `/v1/capabilities` under `load.scope_disabled` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |

@@ -16,6 +16,7 @@ from citesearch.deps import get_retriever
 from citesearch.documents_runner import Runner
 from citesearch.documents_startup import claim_index
 from citesearch.errors_http import HttpError, error_response, http_error_handler, log_failure, request_id, validation_error_handler
+from citesearch import ground_service
 from citesearch.index import load_index
 from citesearch.index_state import get_store
 from citesearch.ingest import PathSecurityError, UnsupportedFileTypeError, UrlSecurityError
@@ -70,6 +71,7 @@ def _lifespan(settings: Settings):
         configure_tracing("citesearch-app", settings)
         configure_logging("citesearch-app", settings)
         configure_metrics("citesearch-app", settings)
+        ground_service.log_guard(settings)
         if settings.documents_token_file is not None or get_store(settings.index_dir).snapshot():
             claim_index(settings)  # a provider that takes documents starts empty: no seed corpus
         seed_if_needed(settings)

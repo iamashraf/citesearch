@@ -16,7 +16,7 @@ from pydantic_core import PydanticCustomError
 
 from citesearch.access import _day, caller_labels, edition_of
 from citesearch.config import Settings
-from citesearch import ground_rail
+from citesearch import ground_guard, ground_rail
 from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
 from citesearch.index import CHUNK_SIZE, get_index_version, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
@@ -105,10 +105,11 @@ def _evidence(chunk: Document, score: float | None, settings: Settings) -> dict:
     return item
 
 
-def _notes(request: GroundRequest, settings: Settings) -> list[str]:
+def _notes(request: GroundRequest, settings: Settings, flagged: str | None = None) -> list[str]:
     return [
         *(["rerank_skipped"] if not settings.rerank_enabled else []),
         *(["truncated"] if request.max_items and request.max_items > settings.ground_max_items else []),
+        *([flagged] if flagged else []),
     ]
 
 
@@ -120,6 +121,7 @@ def _response(
     reason: str | None = None,
     version: str | None = None,
     low_confidence: bool | None = None,
+    flagged: str | None = None,
 ) -> dict:
     body = {
         "status": status,
@@ -131,12 +133,12 @@ def _response(
         body["reason"] = reason
     if low_confidence is not None:
         body["low_confidence"] = low_confidence
-    if notes := _notes(request, settings):
+    if notes := _notes(request, settings, flagged):
         body["notes"] = notes
     return body
 
 
-def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> dict:
+def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever, flagged: str | None = None) -> dict:
     """Retrieval only: no router, rewrite, graph search, generation or answer cache."""
     k = min(request.max_items or settings.ground_default_items, settings.ground_max_items)
     version = get_index_version(settings)  # read before retrieval: a reply's version is never newer than its evidence
@@ -161,7 +163,9 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> 
         items.setdefault(item["id"], item)  # ids are unique within a response
     mark = settings.ground_low_confidence_score
     low_confidence = None if mark is None else scores[0] is None or scores[0] < mark  # a missing score fails closed
-    return _response(settings, request, "found", list(items.values()), version=version, low_confidence=low_confidence)
+    if flagged:
+        low_confidence = True  # a flagging scope rule: the topic match cannot confirm an answer about the caller's own data
+    return _response(settings, request, "found", list(items.values()), version=version, low_confidence=low_confidence, flagged=flagged)
 
 
 class _Slots:
@@ -172,6 +176,7 @@ class _Slots:
         self._lock = threading.Lock()
         self.in_flight = 0
         self.shed_total = 0
+        self.scope_hits = dict.fromkeys(ground_guard.COUNTED, 0)
 
     def acquire(self) -> bool:
         taken = self._semaphore.acquire(blocking=False)
@@ -182,6 +187,10 @@ class _Slots:
                 self.shed_total += 1
         return taken
 
+    def hit(self, rule: str) -> None:
+        with self._lock:
+            self.scope_hits[rule] += 1
+
     def release(self) -> None:
         with self._lock:
             self.in_flight -= 1
@@ -189,7 +198,7 @@ class _Slots:
 
     def load(self) -> dict:
         with self._lock:
-            return {"in_flight": self.in_flight, "queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total}  # no queue: a call over the cap is shed at once
+            return {"in_flight": self.in_flight, "queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total, "scope_hits": dict(self.scope_hits)}  # no queue: a call over the cap is shed at once
 
 
 @lru_cache
@@ -239,9 +248,14 @@ def capabilities(settings: Settings) -> dict:
         },
         "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **({"score_gated": True} if settings.ground_low_confidence_score is not None else {}), **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
-        "load": _slots(settings.ground_max_concurrency).load(),
+        "load": {**_slots(settings.ground_max_concurrency).load(), "scope_disabled": sorted(settings.ground_guard_disabled)},  # scope_hits and scope_disabled are citesearch additions to load, not in the contract
         **ingest,
     }
+
+
+def log_guard(settings: Settings) -> None:
+    """Startup line: a scope rule switched off by GROUND_GUARD_RULES is never silent."""
+    logger.info("ground guard disabled=%s", ",".join(sorted(settings.ground_guard_disabled)) or "none")
 
 
 class Overloaded(Exception):
@@ -254,9 +268,16 @@ async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever
         logger.info("ground refused rail=%s", rule)
         return _response(settings, request, "none", [], "refused")
     slots = _slots(settings.ground_max_concurrency)
+    flagged = None
+    if rule := ground_guard.check(request.query, settings.ground_guard_disabled):  # the rule id goes to the log and the counter, never the query
+        logger.info("ground scope=%s", rule)
+        slots.hit(rule)
+        if ground_guard.RULES[rule]:
+            return _response(settings, request, "none", [], "out_of_scope")
+        flagged = rule
     if not slots.acquire():
         raise Overloaded
-    work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings, retrieve))
+    work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings, retrieve, flagged))
     work.add_done_callback(partial(_release, slots))
     try:
         return await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000)
