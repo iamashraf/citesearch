@@ -1,0 +1,51 @@
+"""POST /v1/documents/{id}/purge: destroys a withdrawn or superseded document. Own token, own route, mounted with the documents routes."""
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from citesearch.config import Settings, get_settings
+from citesearch.documents_record import MAX_TEXT_FIELD
+from citesearch.errors_http import HttpError
+from citesearch.request_body import read_capped, require_json
+from citesearch.routes.logged import LoggedRoute
+from citesearch.security import Role, require
+
+MAX_PURGE_BODY_BYTES = 4096
+
+
+class PurgeRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    purge_request_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    expected_record_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reason: Literal["retention", "erasure", "legal", "mistake"]
+    dry_run: bool = False
+    audit_id: str = Field(min_length=1, max_length=MAX_TEXT_FIELD)
+    approved_by: str = Field(min_length=1, max_length=MAX_TEXT_FIELD)
+
+
+def require_purge(request: Request, settings: Settings = Depends(get_settings)) -> None:
+    """A provider with no purge token does not support purge: 422, before any credential is looked at."""
+    if settings.purge_token_file is None:
+        raise HttpError(422, "unsupported")
+    require(Role.PURGE)(request, settings)
+
+
+router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require_purge)])
+
+
+def _parse(raw: bytes) -> PurgeRequest:
+    try:
+        return PurgeRequest.model_validate_json(raw)
+    except ValidationError as error:
+        raise HttpError(422, "invalid", field=".".join(map(str, error.errors()[0]["loc"])) or "body") from None
+
+
+@router.post("/v1/documents/{document_id}/purge")
+async def purge_document(document_id: str, http_request: Request) -> JSONResponse:
+    require_json(http_request)
+    _parse(await read_capped(http_request, MAX_PURGE_BODY_BYTES))
+    raise HttpError(501, "not_implemented")

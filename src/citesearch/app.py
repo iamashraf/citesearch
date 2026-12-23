@@ -24,7 +24,7 @@ from citesearch.jobs import JobStoreError, close_async_cache_client
 from citesearch.llm import LLMUnavailableError
 from citesearch.queue import QueuePublishError, close_publisher
 from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
-from citesearch.routes import ask, documents, ground, health, ingest
+from citesearch.routes import ask, documents, ground, health, ingest, purge
 from citesearch.security import assert_distinct_tokens
 from citesearch.seed import seed_if_needed
 from citesearch.tracing import configure_logging, configure_metrics, configure_tracing
@@ -133,7 +133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.dependency_overrides[get_settings] = lambda: settings
     routers = [ground.router, health.probes]
     if resolved.documents_token_file is not None:
-        routers.append(documents.router)
+        routers += [documents.router, purge.router]
     if full:
         routers += [health.router, ask.router, ingest.router]
     for router in routers:

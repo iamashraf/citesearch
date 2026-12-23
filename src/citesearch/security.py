@@ -24,6 +24,7 @@ class Role(Enum):
     API = "api"
     WRITE = "write"
     DOCUMENTS = "documents"
+    PURGE = "purge"
 
 
 def read_token(path: Path) -> tuple[bytes | None, str]:
@@ -83,15 +84,38 @@ def assert_distinct_tokens(settings: Settings) -> None:
         holders[token] = role
 
 
+def _refuse_other_scope(settings: Settings, role: Role, given: str) -> None:
+    """The purge token opens the purge route and one read, nothing else, and the write token never opens the purge route: both are 403, not 401."""
+    other = Role.DOCUMENTS if role is Role.PURGE else Role.PURGE
+    token, own = token_source(settings, other).read(), token_source(settings, role).read()
+    if given and token is not None and token != own and hmac.compare_digest(given.encode(), token):  # equal files are the shared-secret 503 below
+        raise HttpError(403, "forbidden")
+
+
+@cache
+def require_document_reader() -> Callable[..., None]:
+    """GET of one document: the write token, or the purge token so the host can verify a purge."""
+
+    def check(request: Request, settings: Settings = Depends(get_settings)) -> None:
+        scheme, _, given = request.headers.get("Authorization", "").partition(" ")
+        purge = token_source(settings, Role.PURGE).read()
+        if scheme.lower() == "bearer" and purge is not None and hmac.compare_digest(given.encode(), purge):
+            return require(Role.PURGE)(request, settings)
+        return require(Role.DOCUMENTS)(request, settings)
+
+    return check
+
+
 @cache
 def require(role: Role) -> Callable[..., None]:
     """A dependency that fails closed: no usable token is 503, a missing or wrong one is 401."""
 
     def check(request: Request, settings: Settings = Depends(get_settings)) -> None:
+        scheme, _, given = request.headers.get("Authorization", "").partition(" ")
+        _refuse_other_scope(settings, role, given if scheme.lower() == "bearer" else "")
         token = token_source(settings, role).read()
         if token is None:
             raise HttpError(503, "unavailable")
-        scheme, _, given = request.headers.get("Authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), token):
             raise HttpError(401, "unauthorized", {"WWW-Authenticate": "Bearer"})
         # After the credential check, so a caller without the token cannot learn that two roles share a secret.

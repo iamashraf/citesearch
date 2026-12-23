@@ -161,8 +161,9 @@ def _auth_check(args: argparse.Namespace, settings) -> None:
         files = {f"{service}/{role.value}.token": path for service, paths in layout.items() for role, path in paths.items()}
         copies = {f"web/{role.value}.token": f"app/{role.value}.token" for role in layout["web"]}
     else:
-        roles = [role for role in (Role if settings.serve_mode == "full" else [Role.GROUND]) if role is not Role.DOCUMENTS]
+        roles = [role for role in (Role if settings.serve_mode == "full" else [Role.GROUND]) if role not in (Role.DOCUMENTS, Role.PURGE)]
         roles += [Role.DOCUMENTS] if settings.documents_token_file else []
+        roles += [Role.PURGE] if settings.purge_token_file else []
         files = {f"{role.name}_TOKEN_FILE": getattr(settings, f"{role.value}_token_file") for role in roles}
         copies = {}
     lines, ok = check_token_files(files, copies)
