@@ -22,8 +22,8 @@ from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.deps import get_retriever
 from citesearch.ground_breaker import Breaker
-from citesearch.embeddings import OLLAMA_EMBED_TIMEOUT_SECONDS, OllamaEmbeddings
-from citesearch.retrieve import RetrievedChunks
+from citesearch.embeddings import OLLAMA_EMBED_TIMEOUT_SECONDS, OllamaEmbeddings, embed_query_cap
+from citesearch.retrieve import RetrievedChunks, fail_fast
 
 REAL_POST = requests.post
 ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
@@ -1391,6 +1391,49 @@ def test_a_trickling_embed_is_a_503_inside_the_wall_clock_cap(client, ollama, br
         server.close()
 
 
+
+
+def test_a_shed_overloaded_call_does_not_count(client, ollama, breaker, use_settings):
+    use_settings(ground_max_concurrency=1)
+    assert ground_service._slots(1).acquire()
+    try:
+        for _ in range(3):
+            response = post(client)
+            assert (response.status_code, error_body(response)["error"]) == (503, "overloaded")
+    finally:
+        ground_service._slots(1).release()
+
+    assert (breaker.state, ollama.calls) == ("closed", 0)
+
+
+def test_a_deadline_does_not_count(client, fake_retrieve, breaker, dependency_overrides):
+    def slow(*args, **kwargs):
+        time.sleep(0.2)
+        return fake_retrieve(*args, **kwargs)
+
+    dependency_overrides[get_retriever] = lambda: slow
+    for _ in range(3):
+        assert post(client, deadline_ms=50).json()["reason"] == "deadline"
+
+    assert until(lambda: client.get("/v1/capabilities").json()["load"]["in_flight"] == 0)
+    assert breaker.state == "closed"
+
+
+def test_a_deadline_does_not_hide_a_real_embed_failure(client, ollama, breaker, use_settings):
+    use_settings(ground_embed_timeout_ms=100)
+    ollama.delay = 1.0
+    for _ in range(3):
+        assert post(client, deadline_ms=20).json()["reason"] == "deadline"
+
+    assert until(lambda: breaker.state == "open")  # the worker's own embed timeout still counts
+
+
+def test_ground_leaves_the_embed_context_as_it_found_it(ollama, use_settings):
+    settings = use_settings()
+    request = ground_service.GroundRequest(**BODY, as_of="2026-01-01")
+    ground_service._ground(request, settings, lambda *a, **k: RetrievedChunks([chunk()]))
+
+    assert (embed_query_cap.get(), fail_fast.get()) == (None, False)
 
 
 def test_other_failures_and_refusals_do_not_count(client, fake_retrieve, breaker, dependency_overrides):

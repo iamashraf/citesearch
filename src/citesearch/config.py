@@ -114,7 +114,7 @@ class Settings(BaseSettings):
     ground_breaker_failures: int = Field(default=3, ge=1)  # embed failures in a row that open the ground breaker
     ground_breaker_open_seconds: int = Field(default=10, ge=1, le=300)  # how long it stays open; the Retry-After a host sees, so no more than the host cap of 300
     ground_breaker_probe_timeout_ms: int = Field(default=5000, ge=250, le=30000)  # the half-open probe's own embed timeout, longer than the ground one so a cold model load can finish
-    ground_embed_timeout_ms: int = Field(default=250, ge=1, le=1000)  # the query embed of one /v1/ground call; past it the call is a 503 unavailable. Ingest and ask keep their own 30 s
+    ground_embed_timeout_ms: int = Field(default=250, ge=1, le=1000)  # the query embed of one /v1/ground call; past it the call is a 503 unavailable. Ask keeps 30 s; ingest 15 s plus 5 s per text
 
     model_config = SettingsConfigDict(env_nested_delimiter="__", extra="ignore")
 

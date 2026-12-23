@@ -80,11 +80,11 @@ Unavailable is never a 200 `none`. When the vector side fails (the embedding is 
 
 ### Breaker
 
-A small breaker guards the query embedding. A vector-side failure (the embedding is down, too slow or malformed, or the vector search raises) counts. A refusal, a 503 `overloaded`, a rerank error or a deadline does not.
+A small breaker guards the query embedding. A vector-side failure (the embedding is down, too slow or malformed, or the vector search raises) counts. A refusal, a 503 `overloaded`, a rerank error or a deadline does not. An embed that is still running when the deadline passes and then fails or times out on its own still counts.
 
 - Closed: calls run. `GROUND_BREAKER_FAILURES` failures in a row open it. A success resets the count.
 - Open: for `GROUND_BREAKER_OPEN_SECONDS` every call is a 503 `unavailable` at once. It takes no slot and makes no embed call. `Retry-After` is the seconds left, rounded up.
-- Half open: after that time one call is let through as a probe. If it succeeds, the breaker closes. If it fails, it opens again for the full time. Other calls meanwhile get `Retry-After: 1`.
+- Half open: after that time the first call starts a probe in the background, and that call still gets a 503. The probe embeds a fixed text, never caller text, with its own timeout `GROUND_BREAKER_PROBE_TIMEOUT_MS`, so a cold model load can finish. Only one probe runs at a time. If it succeeds, the breaker closes. If it fails, it opens again for the full time. Calls meanwhile get a 503 `unavailable` with `Retry-After: 1` and never wait for the probe.
 
 The state lives in the process and resets on restart.
 
@@ -212,9 +212,10 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `GROUND_GUARD_RULES` | empty | Comma list of `-<rule id>` to switch a scope rule off, for example `-own_account`. It can only disable a named rule. Any other text refuses startup. Switched-off rules are logged at startup and listed in `/v1/capabilities` under `scope.disabled` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
-| `GROUND_EMBED_TIMEOUT_MS` | 250 | Longest wait for the query embedding in one ground call, 1 to 1000. When it passes, the call is a 503 `unavailable` and the slot is free at once. Ingest and ask keep their own 30 s timeout |
+| `GROUND_EMBED_TIMEOUT_MS` | 250 | Longest wall-clock time for the query embedding in one ground call, 1 to 1000. It holds even if the server sends bytes slowly. When it passes, the call is a 503 `unavailable` and the slot is free at once. The abandoned HTTP call ends by itself within 3 s more. It applies to the Ollama backend only. Ask keeps a 30 s timeout. Ingest uses 15 s plus 5 s per text |
 | `GROUND_BREAKER_FAILURES` | 3 | Vector-side failures in a row that open the breaker (see "Breaker"). 1 or more |
 | `GROUND_BREAKER_OPEN_SECONDS` | 10 | How long the breaker stays open, 1 to 300 |
+| `GROUND_BREAKER_PROBE_TIMEOUT_MS` | 5000 | Timeout of the half-open probe's embed, 250 to 30000 |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
 | `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |

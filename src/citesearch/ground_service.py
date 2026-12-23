@@ -146,9 +146,17 @@ def _response(
 
 
 def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever, flagged: str | None = None) -> dict:
+    """Runs one ground retrieval with the fail-fast embed settings, and puts the context back as it was."""
+    cap, fast = embed_query_cap.set(settings.ground_embed_timeout_ms / 1000), fail_fast.set(True)
+    try:
+        return _retrieve_and_build(request, settings, retrieve, flagged)
+    finally:
+        embed_query_cap.reset(cap)
+        fail_fast.reset(fast)
+
+
+def _retrieve_and_build(request: GroundRequest, settings: Settings, retrieve: Retriever, flagged: str | None) -> dict:
     """Retrieval only: no router, rewrite, graph search, generation or answer cache."""
-    embed_query_cap.set(settings.ground_embed_timeout_ms / 1000)  # this worker thread has its own context copy
-    fail_fast.set(True)
     k = min(request.max_items or settings.ground_default_items, settings.ground_max_items)
     version = get_index_version(settings)  # read before retrieval: a reply's version is never newer than its evidence
     breaker = _breaker(settings.ground_breaker_failures, settings.ground_breaker_open_seconds)
