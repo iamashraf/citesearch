@@ -287,3 +287,37 @@ def test_a_purge_leaves_no_text_only_the_withdrawn_edition_had_when_two_editions
     assert {c.metadata["doc_id"] for c in got} == {B}
     assert not any("zebra" in c.page_content for c in got)
     assert any("Refunds take thirty days" in c.page_content for c in got)
+
+
+def restore_that_failed(store, committer, settings):
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    for path in text_dir(settings.index_dir).glob(f"{A}.*"):
+        path.unlink()
+    assert committer.commit_next().outcome == "failed"
+
+
+def test_a_second_revision_over_a_pending_restore_cannot_name_another_edition(b_retains_a, store, committer):  # R1: the restore branch would tombstone C
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+
+    assert refused(store, put(A, TA2, 2, effective_date="2025-01-01", supersedes=[C])) == (422, "invalid", "supersedes")
+
+
+def test_a_second_revision_over_a_pending_restore_cannot_narrow_the_labels(b_retains_a, store, committer):  # E18
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+
+    assert refused(store, put(A, TA2, 2, effective_date="2025-01-01", labels=["verified"])) == (422, "invalid", "labels")
+
+
+def test_a_second_revision_over_a_failed_restore_cannot_name_another_edition(b_retains_a, store, committer, settings):
+    restore_that_failed(store, committer, settings)
+
+    assert refused(store, put(A, TA2, 2, effective_date="2025-01-01", supersedes=[C])) == (422, "invalid", "supersedes")
+
+
+def test_a_second_revision_over_a_failed_restore_cannot_narrow_the_labels(b_retains_a, store, committer, settings):
+    restore_that_failed(store, committer, settings)
+
+    assert refused(store, put(A, TA2, 2, effective_date="2025-01-01", labels=["verified"])) == (422, "invalid", "labels")
