@@ -7,9 +7,11 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
+import requests
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
@@ -17,6 +19,7 @@ from citesearch import ground_service
 from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.deps import get_retriever
+from citesearch.embeddings import OllamaEmbeddings
 from citesearch.retrieve import RetrievedChunks
 
 ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
@@ -1044,3 +1047,89 @@ def test_a_threshold_below_the_min_score_is_refused_at_startup():
     with pytest.raises(ValueError, match="GROUND_LOW_CONFIDENCE_SCORE must be at least GROUND_MIN_SCORE"):
         make_settings(ground_low_confidence_score=0.4, ground_min_score=0.5)
     make_settings(ground_low_confidence_score=0.5, ground_min_score=0.5)
+
+
+class FakeOllama:
+    """The Ollama HTTP boundary: down, answers after delay seconds (a request timeout shorter than that fires first), or answers without an embedding. Each sleep is capped by the timeout the caller sent, so no test waits past 2 s."""
+
+    def __init__(self):
+        self.mode, self.delay, self.calls = "ok", 0.0, 0
+
+    def post(self, url, json=None, timeout=None):
+        self.calls += 1
+        if self.mode == "down":
+            raise requests.ConnectionError("refused")
+        if self.delay > timeout:
+            time.sleep(timeout)
+            raise requests.Timeout("slow")
+        time.sleep(self.delay)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {} if self.mode == "half" else {"embedding": [0.1, 0.2]})
+
+
+class EmbeddingIndex:
+    """A vector index whose search embeds the query through the real OllamaEmbeddings, so the embed timeout is the real one."""
+
+    def similarity_search_with_score(self, query, k, **kwargs):
+        OllamaEmbeddings("m", "http://ollama").embed_query(query)
+        return [(chunk(), 0.1)]
+
+
+@pytest.fixture
+def ollama(monkeypatch, use_settings):
+    """The real retrieve over a fake Ollama; steps records which later stages ran."""
+    use_settings()
+    fake = FakeOllama()
+    fake.steps = []
+
+    class Reranker:
+        def rerank_scored(self, query, candidates, k):
+            fake.steps.append("rerank")
+            return [(c, 9.0) for c in candidates[:k]]
+
+    def bm25(*args, **kwargs):
+        fake.steps.append("bm25")
+        return []
+
+    monkeypatch.setattr("citesearch.embeddings.requests.post", fake.post)
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: EmbeddingIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", bm25)
+    monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: Reranker())
+    ground_service._slots.cache_clear()
+    yield fake
+    ground_service._slots.cache_clear()
+
+
+def timed_post(client, **overrides):
+    started = time.monotonic()
+    response = post(client, **overrides)
+    return response, time.monotonic() - started
+
+
+def test_ollama_down_is_a_fast_503_unavailable(client, ollama):
+    ollama.mode = "down"
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 1
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+    assert response.headers["Retry-After"] == "1"
+
+
+def test_ollama_half_answer_is_a_fast_503_unavailable(client, ollama):
+    ollama.mode = "half"
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 1
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+
+
+def test_a_healthy_fake_ollama_gives_found_with_a_boolean_low_confidence(client, ollama):
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 1
+    assert response.status_code == 200
+    assert response.json()["status"] == "found"
+    assert response.json()["low_confidence"] is False
