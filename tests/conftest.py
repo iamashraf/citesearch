@@ -100,6 +100,30 @@ class FakeCache:
             raise redis.ConnectionError("down")
         self.store[key] = value
 
+    def sadd(self, name, *values):
+        self.sets = getattr(self, "sets", {})
+        self.sets.setdefault(name, set()).update(values)
+
+    def expire(self, name, seconds):
+        pass
+
+    def scard(self, name):
+        return len(getattr(self, "sets", {}).get(name, ()))
+
+    def smembers(self, name):
+        return set(getattr(self, "sets", {}).get(name, ()))
+
+    def scan_iter(self, match="*"):
+        if self.fail:
+            raise redis.ConnectionError("down")
+        prefix = match.rstrip("*")
+        return iter([name for name in list(getattr(self, "sets", {})) if name.startswith(prefix)])
+
+    def delete(self, *names):
+        for name in names:
+            self.store.pop(name, None)
+            getattr(self, "sets", {}).pop(name, None)
+
 
 @pytest.fixture(autouse=True)
 def graph_cache(monkeypatch):
