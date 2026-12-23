@@ -182,6 +182,11 @@ PII handling, and output scans are not built yet.
 Layers, failure behavior, and gaps are in
 [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md).
 
+A check against 24 RAG failure modes: 4 handled, 15 partial, 5 not handled.
+The gaps include table support, citations that list every retrieved source,
+and context overflow. Each row links its evidence in
+[dev-docs/FAILURE_MODES.md](dev-docs/FAILURE_MODES.md).
+
 ### Evals
 
 | Eval | What it checks | Run |
@@ -263,7 +268,7 @@ See [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md) for architecture and
 
 | Concept | What it does | Why we use it |
 |---|---|---|
-| Chunking | Splits documents into pieces of at most 512 characters with 50 overlap, headings first for markdown and PDF | Every chunk keeps its section heading. Size choice: ? |
+| Chunking | Splits documents into pieces of at most 512 characters with 50 overlap, headings first for markdown and PDF | Every chunk keeps its section heading. One size for all content. |
 | Embeddings | Turns text into vectors so similar meanings sit close together | Finds paraphrases. Anthropic has no embeddings API, so they run on Ollama or HuggingFace |
 | Vector retrieval | Ranks chunks by vector similarity to the question (Chroma) | Catches paraphrase and synonyms that keywords miss |
 | BM25 | Ranks chunks by weighted keyword match (`bm25s`) | Catches exact terms and acronyms that vector search can miss |
@@ -272,7 +277,7 @@ See [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md) for architecture and
 | Intent routing | Rules plus one LLM call label input `doc`, `chitchat`, `meta`, or `off_topic` | Greetings, collection questions, and off-topic tasks skip the search pipeline |
 | Cross-encoder reranking | Scores each (question, chunk) pair jointly and re-sorts the pool | More accurate than comparing separate embeddings, and cheap enough on a small pool |
 | Citation-grounded generation | The model cites `[n]` chunk numbers, or refuses | Gives each answer traceable sources |
-| Structured output | On Ollama, the model returns JSON (`grounded`, `answer`, `citations`) | ? |
+| Structured output | On Ollama, the model returns JSON (`grounded`, `answer`, `citations`) | The code reads `grounded` as a field and does not guess it from the wording |
 | Graph RAG: triplets | An LLM extracts (subject, relation, object) facts per chunk | Builds the graph that local and global search read |
 | Graph RAG: entity resolution | Merges entity names above cosine 0.85 into one node | Cheaper, faster, and deterministic compared with an LLM resolver |
 | Graph RAG: Leiden communities | Neo4j GDS groups entities, and an LLM summarizes each group | Runs in the database, and Leiden improves on Louvain with well-connected communities |
@@ -280,7 +285,7 @@ See [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md) for architecture and
 | Two-tier answer cache | Valkey stores answers by raw query, then by the rewritten query | The second tier lets different conversations asking the same thing share a hit |
 | Async ingest queue and worker | NATS JetStream holds jobs. A worker process runs them | A slow ingest never ties up a request, and a crash redelivers the job |
 | Provider switch | Config picks Anthropic, Ollama, or OpenAI per role | Swapping a model needs no code change |
-| Telemetry | OpenTelemetry traces, metrics, and logs, including token counts | ? |
+| Telemetry | OpenTelemetry traces, metrics, and logs, including token counts | Token use per call, with prompt-cache reads, shows up in traces |
 | Prompt fencing | Tags mark chunks as data and escape tags inside them | Lowers the chance the model follows a document's text as an instruction |
 | Citation check | A deterministic test that each `[n]` matches a chunk | Deterministic backstop with no extra LLM call |
 | Input rail | NeMo Guardrails asks an LLM if a question is a jailbreak | Stops override and prompt extraction attempts before retrieval runs |
@@ -288,7 +293,7 @@ See [dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md) for architecture and
 | LLM-as-judge | A second model scores answers on a golden set | Compares config changes on the same questions |
 | Retrieval eval | hit@1, hit@k, and MRR on labeled questions | Measures search alone, apart from generation |
 | Routing eval | Compares routed intent to labeled intent | Catches the costly miss: a real question routed away from search |
-| promptfoo evals | Runs the golden and routing cases through the real pipeline with assertions | ? |
+| promptfoo evals | Runs the golden and routing cases through the real pipeline with assertions | A prompt or model change that breaks answers shows up in the nightly run |
 
 ## Contributing and license
 
