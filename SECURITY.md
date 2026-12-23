@@ -32,9 +32,12 @@ yet.
 - Tokens that are shared secrets with no expiry or per-user identity. This is a
   known limit of the local-use design. Use mutual TLS (with `--tls-client-san` to name the
   read callers and `--tls-ingest-san` for a separate documents identity) or your own access control for anything wider.
-- No cap on the size of a request body. The auth check runs before the body is
-  read, so only a caller with a valid token can make the server read one. Set a
-  limit in a reverse proxy for anything wider than local use.
+- Request body caps are fixed in code, not configurable: 64 KiB on `/v1/ground`,
+  1 MiB on the JSON routes `/v1/ask`, `/v1/evaluate` and `/v1/ingest`, and
+  6 x `MAX_DOCUMENT_BYTES` + 16 KiB on `/v1/documents`. A larger body is 413. The auth
+  check runs before the body is read, so only a caller with a valid token can make
+  the server read one up to its cap. Set a lower limit in a reverse proxy for
+  anything wider than local use.
 - Hosted LLM providers receiving your queries and retrieved text. That is how
   a hosted provider works. Claude is the default generator and judge, so this
   applies out of the box. Use the Ollama setup in `.env.example` if it matters.

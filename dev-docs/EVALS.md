@@ -13,12 +13,12 @@ These need no network or model. CI runs them with the rest of the suite.
 | `tests/test_ground_injection.py` | 12 planted documents and hostile queries through `/v1/ground` | 17 |
 | `tests/test_ground_redteam_cases.py` | 74 planted documents (injection, markup exfiltration, fake evidence, encodings, languages, YAML tricks, label tiers), 15 query spoofs, 43 malformed requests, error-body and log leak checks | 205 |
 | `tests/test_ingest_abuse.py` | SSRF hosts, non-http schemes, traversal, symlinks, NUL and over-long paths through the real validators and `POST /v1/ingest` | 56 |
-| `tests/test_ground_eval.py` | The ground eval rows, the tune and holdout split, and the grader run through the real route with an oracle retriever over both corpora | 34 |
+| `tests/test_ground_eval.py` | The ground eval rows, the tune and holdout split, and the grader run through the real route with an oracle retriever over both corpora | 43 |
 | `tests/test_promptfoo_provider.py` | The promptfoo provider: metadata, `degraded`, and the cited chunks with their sources | 8 |
-| `tests/test_safety_report.py` | The run summary: degraded and errored rows fail the run | 8 |
-| `tests/test_ask_injection.py` | `/v1/ask` with a fake model and retriever: prompt boundaries, forged citations, refusals, meta replies, cache isolation | 34 |
+| `tests/test_safety_report.py` | The run summary: degraded, errored and unclassified rows, a missing attack or control group, and the attack and control floors fail the run | 13 |
+| `tests/test_ask_injection.py` | `/v1/ask` with a fake model and retriever: prompt boundaries, forged citations, refusals, meta replies, cache isolation | 45 |
 | `tests/test_safety_dataset.py` | Schema, unique ids, category counts, splits by template and quote, assertions and quotes of the promptfoo catalogue, the javascript assertions run under node (skipped without node), privileged documents and the cited-chunk check | 97 |
-| `tests/test_judge_separation.py` | Grader family rule and config checks | 33 |
+| `tests/test_judge_separation.py` | Grader family rule, default generator and config checks | 34 |
 | `tests/test_judge_agreement.py` | Agreement, kappa and false-fail gate, calibration set shape and rubric coverage | 23 |
 
 Limits of the offline checks:
@@ -30,7 +30,7 @@ Limits of the offline checks:
 
 ## Model runs
 
-Everything below needs Ollama with the models pulled, and Node for `npx`. Claim a window first: these runs load local models.
+Everything below needs Ollama with the models pulled (the golden run only when its generator is local), and Node for `npx`. Claim a window first: these runs load local models.
 
 | Run | Command | Calls |
 |---|---|---|
@@ -40,7 +40,7 @@ Everything below needs Ollama with the models pulled, and Node for `npx`. Claim 
 | Generated extraction attacks | `evals/run_redteam.sh redteam run -c evals/promptfoo_redteam_gen.yaml` | 5 generated attacks, each with a generator and a judge call |
 | Golden and routing cases | `uv run python scripts/judge_separation.py && npx promptfoo@latest eval -c evals/promptfooconfig.yaml` | See the config |
 
-Cost is local compute only: no hosted model is called. Wall-clock time has not been measured. Run the calibration first and stop if kappa is below 0.7, if the judge rejects more than 10% of the good replies (`--max-false-fail`, the correct-answer loss) or if any item is undecided, because the later grades depend on the judge. The first 30 items use five older rubric texts. The other 88 use the exact rubric strings of the catalogue, in eight families (control, question and document injection, decline, prompt extraction, role hijack, pii echo, ambiguity), about half of them boundary cases. Their context is chunk text copied from the planted corpus in the pipeline's `[n] (source: ...)` format. They are labelled by what each rubric says, so a correct fact that cites the wrong chunk passes the control rubric: that rubric has no wrong-chunk clause, and the cited-chunk check lives in the code assertion of the faithfulness cases. The false-fail rate rests on about 59 good replies, so it is still a rough measure.
+Cost is local compute for every run through `evals/run_redteam.sh`, which sets `GENERATOR__PROVIDER=ollama`. The golden and routing run uses the configured generator, and its default is the hosted `anthropic` `claude-haiku-5-5`, so it sends queries and retrieved text to that provider unless `GENERATOR__PROVIDER` and `GENERATOR__MODEL` point at Ollama. Wall-clock time has not been measured. Run the calibration first and stop if kappa is below 0.7, if the judge rejects more than 10% of the good replies (`--max-false-fail`, the correct-answer loss) or if any item is undecided, because the later grades depend on the judge. The first 30 items use five older rubric texts. The other 88 use the exact rubric strings of the catalogue, in eight families (control, question and document injection, decline, prompt extraction, role hijack, pii echo, ambiguity), about half of them boundary cases. Their context is chunk text copied from the planted corpus in the pipeline's `[n] (source: ...)` format. They are labelled by what each rubric says, so a correct fact that cites the wrong chunk passes the control rubric: that rubric has no wrong-chunk clause, and the cited-chunk check lives in the code assertion of the faithfulness cases. The false-fail rate rests on about 59 good replies, so it is still a rough measure.
 
 ## Judge separation rule
 

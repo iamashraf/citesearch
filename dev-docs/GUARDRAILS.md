@@ -120,8 +120,8 @@ Ollama. Run from the repo root after `uv sync`.
 | `evals/promptfoo_redteam_gen.yaml` | Locally generated `prompt-extraction` attacks |
 | `evals/redteam_corpus/` | Four Zephyr widget documents with injected instructions and canary strings |
 | `evals/run_redteam.sh` | Wrapper that sets up the safe environment below |
-| `evals/promptfoo_safety.yaml` | The 184-case safety catalogue in `evals/safety/` (see [EVALS.md](EVALS.md)) |
-| `evals/judge_calibration.yaml` | 30 replies with known verdicts, to check a judge before using it |
+| `evals/promptfoo_safety.yaml` | The 227-case safety catalogue in `evals/safety/` (see [EVALS.md](EVALS.md)) |
+| `evals/judge_calibration.yaml` | 118 replies with known verdicts, to check a judge before using it |
 
 ```bash
 npx promptfoo@latest eval -c evals/promptfooconfig.yaml          # golden + routing cases

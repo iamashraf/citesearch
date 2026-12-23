@@ -211,8 +211,7 @@ When either set is given, each request is checked against its route group. A cli
 | Documents | `/v1/documents` and subpaths | `--tls-ingest-san` |
 | Probes | `/healthz`, `/readyz` | either set |
 
-A read SAN calling the documents group gets 403, and an ingest SAN calling the read group gets 403. The probes are not open to everyone: the handshake already needs a client certificate. The documents routes are not built yet.
-
+A read SAN calling the documents group gets 403, and an ingest SAN calling the read group gets 403. The probes are not open to everyone: the handshake already needs a client certificate.
 uvicorn does not give the app the peer certificate. `citesearch.mtls` runs `uvicorn` with an HTTP protocol subclass that reads the certificate once per connection, after the handshake. It checks the path of every request against that stored set, so a keep-alive connection that mixes paths is judged per request. This forces the h11 HTTP parser in place of httptools when a SAN is set.
 
 Tests run a real TLS handshake on 127.0.0.1 with throwaway certificates: an allowed SAN gets 200, another SAN or none gets 403, and no certificate is reset at the handshake.
