@@ -1,8 +1,14 @@
 """A real purge: hidden at once, erased store by store, safe to retry."""
 # ruff: noqa: F811  (imported fixtures are used as arguments)
 
+import gc
 import logging
 import re
+import sys
+
+import chromadb
+import pytest
+from chromadb.api.shared_system_client import SharedSystemClient
 
 from citesearch.cache import cache_set
 from citesearch.documents_ledger import ledger_path, read_all
@@ -83,6 +89,25 @@ def test_after_the_purge_no_file_holds_the_text_or_the_vector_and_the_old_segmen
     assert not (stack.settings.index_dir / "documents" / "old-chroma").exists()
     assert not (stack.settings.index_dir / "documents" / "rebuild").exists()
     assert not (stack.settings.index_dir / "documents" / "swap.json").exists()
+
+
+@pytest.mark.xfail(strict=sys.platform == "darwin", reason="chroma 1.5.9 rewrites data_level0.bin at full capacity from unzeroed malloc memory when a read loads the segment, so freed heap bytes of this process reach disk")  # proven on macOS only
+def test_the_rebuilt_store_holds_no_freed_bytes_of_an_earlier_store_in_this_process(stack, tmp_path):
+    stack.retain_v1()
+    mine = [vec for row, (_, vec) in rows_of(stack).items() if row.startswith("doc:runbook-v1:")]
+    as_bytes = lambda vec: __import__("numpy").array(vec, dtype="float32").tobytes()  # noqa: E731
+    kept_bytes = {as_bytes(vec) for row, (_, vec) in rows_of(stack).items() if not row.startswith("doc:runbook-v1:")}
+    vectors = [as_bytes(vec) for vec in mine if as_bytes(vec) not in kept_bytes]
+    assert vectors
+    for n in range(5):  # freed: Chroma writes unused HNSW slots from malloc, so the next store of this size can inherit these bytes
+        residue = chromadb.PersistentClient(path=str(tmp_path / f"residue-{n}")).get_or_create_collection("residue", embedding_function=None)
+        residue.add(ids=[f"r{i}" for i in range(len(mine))], embeddings=mine)
+    SharedSystemClient.clear_system_cache()
+    gc.collect()
+
+    purge_v1(stack)
+
+    assert not any(vector in disk_bytes(stack) for vector in vectors)
 
 
 def test_the_purge_is_hidden_in_the_state_the_moment_it_commits(stack, monkeypatch):
