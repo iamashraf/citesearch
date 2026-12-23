@@ -141,6 +141,30 @@ A no-model check in `src/citesearch/ground_guard.py`. It runs right after the in
 - Each hit logs `ground scope=<rule id>`. The log never holds the query. The reply has no new field: `notes` and `reason` are already in the contract.
 - `/v1/capabilities` shows these under `load`: `scope_hits` (one counter per id above), `scope_disabled`, `found_total` (replies with status `found`) and `low_confidence_total` (found replies with `low_confidence` true). All four are citesearch additions. The contract defines only `queue_depth`, `queue_max`, `p50_ms`, `p95_ms`, `shed_total` and `in_flight`, and a host may ignore the rest. Counters live in the process and reset on restart. A reply that hits the deadline is not counted.
 
+### Scope guard measurement
+
+`scripts/ground_guard_check.py` runs the guard on the saved tune capture and prints one line per rule. It loads no model. It refuses a holdout file name or folder and any row whose split is not `tune`. Poisoned rows are skipped. Wrong-found means a row of class near_miss, out_of_scope or unanswerable whose top rerank score is 4.0 or more. The 24 unanswerable rows have no score in the 236-row capture, so their scores come from the earlier 98-question capture (same question text), and are approximate.
+
+`uv run python scripts/ground_guard_check.py tune236_top5.json --extra per_question.json`
+
+| Rule | Action | Wrong-found rows hit (of 14) | Other none-rows hit | Answerable rows hit (of 132) |
+| --- | --- | --- | --- | --- |
+| `other_bank` | refuse | 2: a371, a374 | 0 | 0 |
+| `action_request` | refuse | 1: u018 | 1: u005 | 0 |
+| `own_account` | flag | 3: a312, a437, u023 | 5: a268, a428, a433, a435, u001 | 0 |
+| Total | | 6 | 6 | 0 |
+
+- The refusing rules remove 3 of 14 wrong-found rows and refuse 0 of 132 answerable rows.
+- The flagging rule keeps its 3 wrong-found rows as `found` but sets `low_confidence` true, where their scores (4.07 to 9.36) would not.
+- 8 wrong-found rows are not touched: a286, a292, a295, a356, u002, u014, u019, u024. Year and past-period questions are not guarded, by decision: a year or past-period question must reach retrieval. The analysis rules for them (S4, S6) caught a286, a292, a295 and u002, and the year rule also refused the answerable row a172.
+
+#### Limits
+
+- The rules were shaped on these tune rows. 0 of 132 answerable rows hit shows precision on tune only. Recall on other questions is not measured.
+- The named-bank list comes from another provider's list, not from tune rows. No tune row names a bank, so that part has no measured count here.
+- Fact-absent rows (a356, u014, u019), advice or prediction rows (u002, u024) and qualifier rows (a286, a295) are not covered. Only the `low_confidence` mark acts on them.
+- Holdout was not read or run.
+
 ## The label rule
 
 A document is visible only if it has labels and every one of them is in the request `labels`. An unlabelled document is visible to nobody. A label the index does not know grants nothing. Superseded documents are hidden unless `include_superseded` is true or an `as_of` falls inside their range.
