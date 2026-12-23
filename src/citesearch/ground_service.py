@@ -17,6 +17,7 @@ from pydantic_core import PydanticCustomError
 from citesearch.access import _day, caller_labels, edition_of
 from citesearch.config import Settings
 from citesearch import ground_guard, ground_rail
+from citesearch.embeddings import embed_query_timeout
 from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
 from citesearch.index import CHUNK_SIZE, get_index_version, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
@@ -140,6 +141,7 @@ def _response(
 
 def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever, flagged: str | None = None) -> dict:
     """Retrieval only: no router, rewrite, graph search, generation or answer cache."""
+    embed_query_timeout.set(settings.ground_embed_timeout_ms / 1000)  # this worker thread has its own context copy
     k = min(request.max_items or settings.ground_default_items, settings.ground_max_items)
     version = get_index_version(settings)  # read before retrieval: a reply's version is never newer than its evidence
     chunks = retrieve(

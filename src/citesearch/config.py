@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     ground_max_concurrency: int = Field(default=4, ge=1)
     ground_warmup: bool = True  # run one throwaway retrieval at startup so the first real call does not load the models
     ground_max_deadline_ms: int = Field(default=5000, ge=1)  # a larger deadline_ms from the host is clamped to this
+    ground_embed_timeout_ms: int = Field(default=250, ge=1, le=1000)  # the query embed of one /v1/ground call; past it the call is a 503 unavailable. Ingest and ask keep their own 30 s
 
     model_config = SettingsConfigDict(env_nested_delimiter="__", extra="ignore")
 

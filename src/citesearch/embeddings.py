@@ -2,6 +2,7 @@
 implementing LangChain's own Embeddings interface so they plug directly
 into any LangChain-compatible vector store, not just Chroma."""
 
+from contextvars import ContextVar
 from functools import lru_cache
 
 import requests
@@ -12,6 +13,7 @@ from citesearch.config import Settings
 from citesearch.llm import OLLAMA_KEEP_ALIVE, OllamaUnavailableError
 
 OLLAMA_EMBED_TIMEOUT_SECONDS = 30
+embed_query_timeout: ContextVar[float] = ContextVar("embed_query_timeout", default=OLLAMA_EMBED_TIMEOUT_SECONDS)  # /v1/ground sets a shorter one for its own worker thread
 # embed_documents sends every text in the batch as one request, so a flat
 # per-call timeout sized for one text isn't enough -- found against a real
 # Ollama server, where a 12-text batch took 28.41s. Base covers connection
@@ -39,7 +41,7 @@ class OllamaEmbeddings(Embeddings):
         return response.json()
 
     def embed_query(self, text: str) -> list[float]:
-        data = self._post("/api/embeddings", {"model": self.model, "prompt": text, "keep_alive": OLLAMA_KEEP_ALIVE}, OLLAMA_EMBED_TIMEOUT_SECONDS)
+        data = self._post("/api/embeddings", {"model": self.model, "prompt": text, "keep_alive": OLLAMA_KEEP_ALIVE}, embed_query_timeout.get())
         if "embedding" not in data:
             raise ValueError(f"Ollama embeddings response has no 'embedding' key: {str(data)[:200]}")
         return data["embedding"]

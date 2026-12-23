@@ -19,7 +19,7 @@ from citesearch import ground_service
 from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.deps import get_retriever
-from citesearch.embeddings import OllamaEmbeddings
+from citesearch.embeddings import OLLAMA_EMBED_TIMEOUT_SECONDS, OllamaEmbeddings
 from citesearch.retrieve import RetrievedChunks
 
 ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
@@ -1133,3 +1133,41 @@ def test_a_healthy_fake_ollama_gives_found_with_a_boolean_low_confidence(client,
     assert response.status_code == 200
     assert response.json()["status"] == "found"
     assert response.json()["low_confidence"] is False
+
+
+def test_slow_embeddings_give_503_unavailable_within_300ms(client, ollama, use_settings):
+    use_settings(ground_embed_timeout_ms=100)
+    ollama.mode, ollama.delay = "slow", 1.5
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 0.3
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+    assert re.fullmatch(r"[0-9]+", response.headers["Retry-After"])
+    assert client.get("/v1/capabilities").json()["load"]["in_flight"] == 0  # the worker ended with the timeout, so the slot is free
+
+
+def test_an_embed_slower_than_the_timeout_but_inside_it_still_answers(client, ollama, use_settings):
+    use_settings(ground_embed_timeout_ms=500)
+    ollama.delay = 0.1
+
+    assert post(client).status_code == 200
+
+
+def test_the_ground_embed_timeout_does_not_reach_other_embed_calls(client, ollama, use_settings, monkeypatch):
+    use_settings(ground_embed_timeout_ms=100)
+    sent = []
+    monkeypatch.setattr("citesearch.embeddings.requests.post", lambda url, json=None, timeout=None: sent.append(timeout) or ollama.post(url, json, timeout))
+
+    post(client)
+    OllamaEmbeddings("m", "http://ollama").embed_query("q")
+
+    assert sent == [0.1, OLLAMA_EMBED_TIMEOUT_SECONDS]
+
+
+def test_embed_timeout_setting_is_validated():
+    assert make_settings().ground_embed_timeout_ms == 250
+    for bad in (0, 1001):
+        with pytest.raises(ValueError):
+            make_settings(ground_embed_timeout_ms=bad)

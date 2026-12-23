@@ -70,7 +70,7 @@ Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"
 | 422 | `{"error":"invalid","field":...}` | Invalid request, including a query over 300 characters |
 | 422 | `{"error":"unsupported_field","field":...}` | Non-empty `tags` |
 | 503 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached. `Retry-After` is a whole number of seconds (1), never an HTTP date, and never above the host's cap of 300. A host tells it from a failed dependency by the error code |
-| 503 | `{"error":"unavailable"}` | A dependency is down, or no token is configured |
+| 503 | `{"error":"unavailable"}` | A dependency is down or too slow (the query embedding passed `GROUND_EMBED_TIMEOUT_MS`), or no token is configured |
 
 The other routes use the same body. Their codes are in `USAGE.md`.
 
@@ -200,6 +200,7 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `GROUND_GUARD_RULES` | empty | Comma list of `-<rule id>` to switch a scope rule off, for example `-own_account`. It can only disable a named rule. Any other text refuses startup. Switched-off rules are logged at startup and listed in `/v1/capabilities` under `scope.disabled` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
+| `GROUND_EMBED_TIMEOUT_MS` | 250 | Longest wait for the query embedding in one ground call, 1 to 1000. When it passes, the call is a 503 `unavailable` and the slot is free at once. Ingest and ask keep their own 30 s timeout |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
 | `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |
