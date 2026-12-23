@@ -158,7 +158,7 @@ with a unique password.
   back to plain hybrid search.
 
 **Generate with citations.** The prompt numbers each chunk `[1]`, `[2]`, and
-tells the model to cite them. Claude and OpenAI return free text that the
+tells the model to cite them. The `citations` field lists only the sources of chunks the answer cites. Claude and OpenAI return free text that the
 system scans for markers. Ollama returns JSON with `grounded`, `answer`, and
 `citations`. No retrieved chunks means a refusal with no model call. Answers
 are cached in Valkey for 24 hours, and a re-ingest invalidates them.
@@ -183,7 +183,7 @@ Layers, failure behavior, and gaps are in
 [dev-docs/GUARDRAILS.md](dev-docs/GUARDRAILS.md).
 
 A check against 24 RAG failure modes: 4 handled, 15 partial, 5 not handled.
-The gaps include table support, citations that list every retrieved source,
+The gaps include table support, claims not checked against their chunk,
 and context overflow. Each row links its evidence in
 [dev-docs/FAILURE_MODES.md](dev-docs/FAILURE_MODES.md).
 

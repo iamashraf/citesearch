@@ -266,6 +266,48 @@ def test_answer_dedupes_citations_preserving_order(monkeypatch):
     assert result.citations == ["a.pdf", "b.pdf"]
 
 
+def test_answer_citations_list_only_sources_the_answer_cited(monkeypatch):
+    chunks = [
+        Document(page_content="chunk one", metadata={"source": "a.pdf"}),
+        Document(page_content="chunk two", metadata={"source": "b.pdf"}),
+        Document(page_content="chunk three", metadata={"source": "c.pdf"}),
+        Document(page_content="chunk four", metadata={"source": "a.pdf"}),
+    ]
+    monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
+    monkeypatch.setattr(
+        "citesearch.answer.get_llm_client",
+        lambda config: Mock(
+            generate_structured=Mock(
+                return_value=StructuredJSONResult(
+                    data={"grounded": True, "answer": "uses [3] then [1] and [4] and [3] again", "citations": [3, 1]},
+                    input_tokens=None,
+                    output_tokens=None,
+                )
+            )
+        ),
+    )
+
+    result = answer("What is X?", make_settings())
+
+    assert result.citations == ["c.pdf", "a.pdf"]
+
+
+def test_answer_citations_follow_markers_on_the_free_text_path(monkeypatch):
+    chunks = [
+        Document(page_content="chunk one", metadata={"source": "a.pdf"}),
+        Document(page_content="chunk two", metadata={"source": "b.pdf"}),
+    ]
+    monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
+    monkeypatch.setattr(
+        "citesearch.answer.get_llm_client",
+        lambda config: Mock(generate_with_usage=Mock(return_value=GenerationResult(text="only the second [2]", input_tokens=None, output_tokens=None))),
+    )
+
+    result = answer("What is X?", make_freetext_settings())
+
+    assert result.citations == ["b.pdf"]
+
+
 def test_answer_returns_refusal_message_when_guardrail_fails(monkeypatch):
     """Every attempt is grounded=True but malformed (missing citations) --
     a genuinely recoverable-looking failure, not a model refusal -- so the

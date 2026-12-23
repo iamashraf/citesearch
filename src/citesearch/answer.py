@@ -283,8 +283,10 @@ def _compute_answer(
             if is_model_refusal:
                 metrics.refusal_total.add(1)
                 return AnswerResult(text=REFUSAL_MESSAGE, citations=[], kind="refusal", degraded=degraded)
+            # The guardrail passed, so every marker is in range and there is at least one.
+            cited = dict.fromkeys(int(n) for n in CITATION_PATTERN.findall(text))
             citations = list(
-                dict.fromkeys(display_source(str(chunk.metadata["source"]), settings.docs_dir) for chunk in chunks)
+                dict.fromkeys(display_source(str(chunks[n - 1].metadata["source"]), settings.docs_dir) for n in cited)
             )
             return AnswerResult(text=text, citations=citations, context=context, degraded=degraded)
         logger.warning(
