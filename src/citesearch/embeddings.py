@@ -2,6 +2,7 @@
 implementing LangChain's own Embeddings interface so they plug directly
 into any LangChain-compatible vector store, not just Chroma."""
 
+import threading
 from contextvars import ContextVar
 from functools import lru_cache
 
@@ -13,7 +14,8 @@ from citesearch.config import Settings
 from citesearch.llm import OLLAMA_KEEP_ALIVE, OllamaUnavailableError
 
 OLLAMA_EMBED_TIMEOUT_SECONDS = 30
-embed_query_timeout: ContextVar[float] = ContextVar("embed_query_timeout", default=OLLAMA_EMBED_TIMEOUT_SECONDS)  # /v1/ground sets a shorter one for its own worker thread
+embed_query_cap: ContextVar[float | None] = ContextVar("embed_query_cap", default=None)  # /v1/ground sets a wall-clock cap in seconds for its own worker thread; None keeps the plain 30 s timeout
+EMBED_ABANDONED_EXTRA_SECONDS = 3  # a capped call that ran out leaves its HTTP call to end by this much past the cap
 # embed_documents sends every text in the batch as one request, so a flat
 # per-call timeout sized for one text isn't enough -- found against a real
 # Ollama server, where a 12-text batch took 28.41s. Base covers connection
@@ -40,8 +42,29 @@ class OllamaEmbeddings(Embeddings):
         response.raise_for_status()
         return response.json()
 
+    def _post_capped(self, path: str, body: dict, cap: float) -> dict:
+        """Returns or raises within cap seconds of wall time, even if the server trickles bytes (requests only limits each read). The abandoned thread ends at the requests timeout."""
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                box["data"] = self._post(path, body, cap + EMBED_ABANDONED_EXTRA_SECONDS)
+            except Exception as exc:
+                box["error"] = exc
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(cap)
+        if worker.is_alive():
+            raise OllamaUnavailableError(f"Ollama at {self.base_url} did not answer within {cap:g} s.")
+        if "error" in box:
+            raise box["error"]
+        return box["data"]
+
     def embed_query(self, text: str) -> list[float]:
-        data = self._post("/api/embeddings", {"model": self.model, "prompt": text, "keep_alive": OLLAMA_KEEP_ALIVE}, embed_query_timeout.get())
+        body = {"model": self.model, "prompt": text, "keep_alive": OLLAMA_KEEP_ALIVE}
+        cap = embed_query_cap.get()
+        data = self._post("/api/embeddings", body, OLLAMA_EMBED_TIMEOUT_SECONDS) if cap is None else self._post_capped("/api/embeddings", body, cap)
         if "embedding" not in data:
             raise ValueError(f"Ollama embeddings response has no 'embedding' key: {str(data)[:200]}")
         return data["embedding"]

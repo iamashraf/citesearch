@@ -3,6 +3,7 @@ import hashlib
 import json
 import logging
 import re
+import socket
 import threading
 import time
 import unicodedata
@@ -23,6 +24,7 @@ from citesearch.ground_breaker import Breaker
 from citesearch.embeddings import OLLAMA_EMBED_TIMEOUT_SECONDS, OllamaEmbeddings
 from citesearch.retrieve import RetrievedChunks
 
+REAL_POST = requests.post
 ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
 FINAL_REASONS = {"not_in_corpus", "below_gate", "refused", "unanchored", "input_too_long"}
 TRANSIENT_REASONS = {"deadline", "step_limit"}
@@ -1177,7 +1179,7 @@ def test_the_ground_embed_timeout_does_not_reach_other_embed_calls(client, ollam
     post(client)
     OllamaEmbeddings("m", "http://ollama").embed_query("q")
 
-    assert sent == [0.1, OLLAMA_EMBED_TIMEOUT_SECONDS]
+    assert sent == [pytest.approx(3.1), OLLAMA_EMBED_TIMEOUT_SECONDS]  # the capped call's requests backstop is the cap plus 3 s
 
 
 def test_embed_timeout_setting_is_validated():
@@ -1265,6 +1267,62 @@ def test_half_open_probe_that_fails_opens_it_again(client, ollama, breaker):
 
     assert post(client).status_code == 503
     assert client.get("/v1/capabilities").json()["breaker"] == {"state": "open", "opens_total": 2}
+
+
+def trickle_server():
+    """A real local socket: sends the headers, then one body byte every 100 ms for 2 s, so no single read ever times out."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    stop = threading.Event()
+
+    def serve():
+        while not stop.is_set():
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            threading.Thread(target=trickle, args=(conn,), daemon=True).start()
+
+    def trickle(conn):
+        try:
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n")
+            for _ in range(20):
+                conn.sendall(b" ")
+                time.sleep(0.1)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server, stop
+
+
+@pytest.mark.allow_network
+def test_a_trickling_embed_is_a_503_inside_the_wall_clock_cap(client, ollama, breaker, monkeypatch):
+    server, stop = trickle_server()
+    real_post = REAL_POST
+    monkeypatch.setattr("citesearch.embeddings.requests.post", real_post)
+    url = f"http://127.0.0.1:{server.getsockname()[1]}"
+
+    class TrickleIndex:
+        def similarity_search_with_score(self, query, k, **kwargs):
+            OllamaEmbeddings("m", url).embed_query(query)
+            return [(chunk(), 0.1)]
+
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: TrickleIndex())
+    try:
+        for _ in range(3):
+            response, elapsed = timed_post(client, deadline_ms=2000)
+            assert elapsed < 0.6
+            assert (response.status_code, error_body(response), response.headers["Retry-After"]) == (503, {"error": "unavailable"}, "1")
+            assert client.get("/v1/capabilities").json()["load"]["in_flight"] == 0  # the slot is free at once
+        assert breaker.state == "open"  # each capped call counted as a failure
+    finally:
+        stop.set()
+        server.close()
 
 
 def test_other_failures_and_refusals_do_not_count(client, fake_retrieve, breaker, dependency_overrides):
