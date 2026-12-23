@@ -289,8 +289,8 @@ async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever
     slots = _slots(settings.ground_max_concurrency)
     flagged = None
     if rule := ground_guard.check(request.query, settings.ground_guard_disabled):  # the rule id goes to the log and the counter, never the query
-        logger.info("ground scope=%s", rule)
         if ground_guard.RULES[rule]:
+            logger.info("ground scope=%s", rule)
             slots.hit(rule)  # a refusal never takes a slot, so it is never shed
             return _response(settings, request, "none", [], "out_of_scope")
         flagged = rule
@@ -301,8 +301,9 @@ async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever
     try:
         reply = await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000)
         slots.found(reply)
-        if flagged:
-            slots.hit(flagged)  # only a reply that was built: a shed, timed-out or unavailable call is not counted
+        if flagged:  # log and counter together, only for a reply that was built: a shed, timed-out or unavailable call has neither
+            logger.info("ground scope=%s", flagged)
+            slots.hit(flagged)
         return reply
     except TimeoutError:
         return _response(settings, request, "none", [], "deadline")

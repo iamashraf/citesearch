@@ -457,6 +457,22 @@ def test_scope_actions_show_off_for_a_disabled_rule_and_enabled_is_false_only_wh
     assert caps(guard_client)["scope"] == {"enabled": False, "actions": dict.fromkeys(ground_guard.RULES, "off"), "disabled": sorted(ground_guard.RULES)}
 
 
+async def test_a_flagged_query_logs_its_scope_only_when_its_reply_is_built(monkeypatch, guard_client, caplog):
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
+    settings = make_settings(ground_max_concurrency=1)
+    ok = lambda *a, **k: RetrievedChunks([chunk()], scores=[9.0])  # noqa: E731
+    assert ground_service._slots(1).acquire()  # the only slot is taken
+
+    with caplog.at_level(logging.INFO), pytest.raises(ground_service.Overloaded):
+        await ground_service.ground(_own_account_request(), settings, ok)
+    assert "scope=own_account" not in caplog.text
+
+    ground_service._slots(1).release()
+    with caplog.at_level(logging.INFO):
+        await ground_service.ground(_own_account_request(), settings, ok)
+    assert caplog.text.count("scope=own_account") == 1
+
+
 def test_the_startup_log_lists_the_disabled_rules(caplog):
     with caplog.at_level(logging.INFO):
         ground_service.log_guard(make_settings(ground_guard_rules="-own_account,-other_bank"))
