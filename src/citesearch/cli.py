@@ -76,7 +76,7 @@ def _evaluate(args: argparse.Namespace, settings) -> None:
         # re-runs it, so an out-of-range --hybrid-alpha is rejected here the
         # same way the API already rejects it, instead of silently passing
         # through to run_evaluation.
-        settings = Settings.model_validate({**settings.model_dump(), **overrides})
+        settings = Settings.model_validate({**settings.model_dump(exclude={"ground_low_confidence_score"}), **overrides})  # evaluate never reads the mark; the default would otherwise count as explicit
 
     questions_path = Path(args.questions) if args.questions else GOLDEN_QUESTIONS_PATH
     results = run_evaluation(settings, questions_path)

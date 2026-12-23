@@ -152,8 +152,8 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | --- | --- | --- |
 | `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503. It must differ from `API_TOKEN_FILE` and `WRITE_TOKEN_FILE`, or the server refuses to start, and a request answers 503 if a rotation makes them equal later |
 | `SERVE_MODE` | `full` | `provider` serves only the ground and capabilities routes plus `/healthz` and `/readyz` |
-| `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Unset until a value is measured with `scripts/ground_gate_scan.py` |
-| `GROUND_LOW_CONFIDENCE_SCORE` | unset | Rerank score mark for `low_confidence`. Needs `RERANK_ENABLED`. Must be at least `GROUND_MIN_SCORE`, or the server refuses to start. See "Low confidence flag" |
+| `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Left unset on purpose: a gate turns a found reply into `none`, and the host fallback should judge those replies. The `low_confidence` flag is the soft control. Measure a value with `scripts/ground_gate_scan.py` before setting one |
+| `GROUND_LOW_CONFIDENCE_SCORE` | 4.5 | Rerank score mark for `low_confidence`. On by default. Operator override. An explicit value needs `RERANK_ENABLED` and must be at least `GROUND_MIN_SCORE`, or the server refuses to start. See "Low confidence flag" |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
@@ -229,10 +229,11 @@ It prints min, p10, p50, p90 and max of the top rerank score per class. For fals
 
 ## Low confidence flag
 
-Set `GROUND_LOW_CONFIDENCE_SCORE` and every reply with status `found` carries a top-level boolean `low_confidence` (contract v0.4 rev 7, S12). It is `true` when the top rerank score is below the value, `false` when it is equal or above. A missing top score gives `true`. Capabilities then show `supports.score_gated: true`.
+With the default `GROUND_LOW_CONFIDENCE_SCORE` of 4.5, every reply with status `found` carries a top-level boolean `low_confidence` (contract v0.4 rev 7, S12). It is `true` when the top rerank score is below the value, `false` when it is equal or above. A missing top score gives `true`. Capabilities then show `supports.score_gated: true`.
 
 - A `none` reply never carries the flag. `GROUND_MIN_SCORE` still turns a low top score into `none` with reason `below_gate`, so the flag only splits the replies that pass it.
-- Unset: no `low_confidence` field and no `score_gated` key, as before. Rev 7 reads an absent `score_gated` as false.
+- Rerank off (`RERANK_ENABLED=false`) and the value not set: the server starts, sends no `low_confidence` field and no `score_gated` key (fail-soft). Rev 7 reads an absent `score_gated` as false. Setting the value with rerank off still refuses startup.
+- With `GROUND_MIN_SCORE` set above 4.5 and the value not set, the mark is raised to `GROUND_MIN_SCORE`.
 - The flag is a topic match of the top passage. It is not proof that the asked fact is in the text. The host's reply check is the fact gate.
 
 ### How the value was chosen

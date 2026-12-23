@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     max_tombstones: int = Field(default=10000, ge=1)  # tombstones for ids that never existed (DELETE, supersedes); each rewrites state.json, so they stay bounded
     ingest_labels: str = ""  # comma-separated allowlist for PUT labels; empty = any label
     ground_min_score: float | None = None  # rerank-score gate for /v1/ground; unset until a measured value exists
-    ground_low_confidence_score: float | None = None  # rerank-score mark: a found reply whose top score is under it carries low_confidence true; unset = no flag
+    ground_low_confidence_score: float | None = 4.5  # rerank-score mark: a found reply whose top score is under it carries low_confidence true; on by default, an operator override. Rerank off and not set explicitly: no flag
     ground_default_items: int = Field(default=3, ge=1)
     ground_max_items: int = Field(default=10, ge=1)
     ground_max_concurrency: int = Field(default=4, ge=1)
@@ -135,6 +135,13 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def check_low_confidence_mark_is_usable(self) -> "Settings":
         """The flag reads rerank scores, and a mark under the gate would never be reached by a found reply."""
+        explicit = "ground_low_confidence_score" in self.model_fields_set
+        if not explicit:  # the default fits the operator's other settings instead of refusing them
+            if not self.rerank_enabled:
+                self.ground_low_confidence_score = None
+            elif self.ground_min_score is not None:
+                self.ground_low_confidence_score = max(self.ground_low_confidence_score, self.ground_min_score)
+            return self
         if self.ground_low_confidence_score is None:
             return self
         if not self.rerank_enabled:

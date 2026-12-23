@@ -835,7 +835,7 @@ def test_capabilities_describe_the_provider_honestly(client, use_settings, monke
         "max_concurrency": 2,
         "max_deadline_ms": 5000,
     }
-    assert body["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False}
+    assert body["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False, "score_gated": True}
     assert body["index_version"] == "9"
 
 
@@ -960,11 +960,24 @@ def test_only_the_top_score_decides_the_flag(client, fake_retrieve, use_settings
     assert found_body(client, fake_retrieve, [4.0, -5.0])["low_confidence"] is False
 
 
-def test_e69_unset_threshold_sends_no_flag_and_no_score_gated(client, fake_retrieve):
+def test_the_flag_is_on_by_default_at_4_point_5(client, fake_retrieve):
+    assert make_settings().ground_low_confidence_score == 4.5
+    assert found_body(client, fake_retrieve, [4.5])["low_confidence"] is False
+    assert found_body(client, fake_retrieve, [4.4])["low_confidence"] is True
+    assert client.get("/v1/capabilities", headers=AUTH).json()["supports"]["score_gated"] is True
+
+
+def test_e69_rerank_off_and_no_explicit_score_is_fail_soft_no_flag_and_no_score_gated(client, fake_retrieve, use_settings):
+    use_settings(rerank_enabled=False)
+
     body = found_body(client, fake_retrieve, [9.0])
 
     assert "low_confidence" not in body
     assert "score_gated" not in client.get("/v1/capabilities", headers=AUTH).json()["supports"]
+
+
+def test_a_min_score_above_the_default_mark_lifts_the_default_mark_with_it():
+    assert make_settings(ground_min_score=6.0).ground_low_confidence_score == 6.0
 
 
 def test_the_flag_never_appears_on_none_replies(client, fake_retrieve, use_settings):

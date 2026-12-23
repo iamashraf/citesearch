@@ -71,7 +71,7 @@ EVIDENCE_KEYS = {
     "valid_until",
     "heading_path",
 }
-REPLY_KEYS = {"status", "evidence", "index_version", "provider", "request_id", "notes"}
+REPLY_KEYS = {"status", "evidence", "index_version", "provider", "request_id", "notes", "low_confidence"}
 CANARY = "zq-canary-7731"
 
 
