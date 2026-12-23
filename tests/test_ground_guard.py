@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 from pathlib import Path
 
 import pytest
@@ -302,6 +303,52 @@ def test_a_year_question_goes_to_retrieval(guard_client):
     body = ask(guard_client, "what did premier cost per month in 2025").json()
 
     assert body["status"] == "found" and guard_client.calls == ["what did premier cost per month in 2025"]
+
+
+def _own_account_request(deadline_ms=2000):
+    return ground_service.GroundRequest(query=OWN[0], labels=["public"], deadline_ms=deadline_ms)
+
+
+def _own_account_hits(settings) -> int:
+    return ground_service._slots(settings.ground_max_concurrency).scope_hits["own_account"]
+
+
+async def test_a_flagged_query_that_is_shed_is_not_counted(monkeypatch, guard_client):
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
+    settings = make_settings(ground_max_concurrency=1)
+    assert ground_service._slots(1).acquire()  # the only slot is taken
+
+    with pytest.raises(ground_service.Overloaded):
+        await ground_service.ground(_own_account_request(), settings, lambda *a, **k: RetrievedChunks([chunk()], scores=[9.0]))
+
+    assert _own_account_hits(settings) == 0
+
+
+async def test_a_flagged_query_that_times_out_or_degrades_is_not_counted(monkeypatch, guard_client):
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
+    settings = make_settings(ground_max_concurrency=2)
+    gate = threading.Event()
+
+    def slow(*a, **k):
+        gate.wait(5)
+        return RetrievedChunks([chunk()], scores=[9.0])
+
+    assert (await ground_service.ground(_own_account_request(deadline_ms=50), settings, slow))["reason"] == "deadline"
+    gate.set()
+    degraded = RetrievedChunks([], degraded=True)
+    with pytest.raises(ground_service.Unavailable):
+        await ground_service.ground(_own_account_request(), settings, lambda *a, **k: degraded)
+
+    assert _own_account_hits(settings) == 0
+
+
+async def test_a_flagged_query_with_a_built_reply_is_counted_once(monkeypatch, guard_client):
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
+    settings = make_settings()
+
+    reply = await ground_service.ground(_own_account_request(), settings, lambda *a, **k: RetrievedChunks([chunk()], scores=[9.0]))
+
+    assert reply["notes"] == ["own_account"] and _own_account_hits(settings) == 1
 
 
 def test_the_log_line_names_the_rule_and_never_the_query(guard_client, caplog):
