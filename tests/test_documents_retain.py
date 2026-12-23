@@ -153,7 +153,7 @@ def test_a_retain_put_may_not_narrow_the_audience(store, committer, state):  # E
     assert state.snapshot().documents[B]["live"]["revision"] == 1
 
 
-def test_later_revisions_of_a_retain_record(b_retains_a, store, committer, state):  # E-25, E-39, E-54
+def test_later_revisions_of_a_retain_record(b_retains_a, store, committer, state):  # E-25, E-25b, E-39, E-54
     assert refused(store, put(B, TB, 2, supersedes=[A])) == (422, "invalid", "keep_superseded")  # E-39 row 1
     assert refused(store, put(B, TB, 2, supersedes=[])) == (422, "invalid", "keep_superseded")  # E-54
     assert refused(store, put(B, TB, 2, effective_date="2026-02-01", supersedes=[A], keep_superseded=True)) == (422, "invalid", "effective_date")
@@ -283,3 +283,25 @@ def test_a_target_unrouted_between_accept_and_commit_fails_the_retain_put(a_live
 
     assert store.get(B)["error"] == {"code": "invalid", "field": "supersedes"}
     assert "live" not in state.snapshot().documents[B]
+
+
+def test_before_the_retain_put_is_indexed_ground_serves_the_old_edition_and_after_it_only_the_new_one(a_live, store, committer, settings):  # E-30
+    assert store.accept(retain([A])).status == 202
+    assert seen(settings) == {A}
+
+    assert committer.commit_next().outcome == "committed"
+
+    assert seen(settings) == {B}
+    assert seen(settings, include_superseded=True) == {A, B}
+
+
+def test_an_exact_repeat_of_the_retain_put_at_the_document_cap_is_a_no_op(b_retains_a, store, state, settings):  # E-48
+    with state.transaction() as draft:
+        for n in range(settings.max_documents - 2):
+            draft.documents[f"filler-{n}"] = {"live": {"revision": 1, "labels": ["public"], "token": f"t{n}"}}
+        draft.mark()
+    assert refused(store, put("fees-new", TC)) == (413, "too_large", "documents")
+
+    again = store.accept(retain([A]))
+
+    assert (again.status, again.created) == (200, False)

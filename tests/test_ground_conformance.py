@@ -187,7 +187,7 @@ def test_no_query_text_or_token_reaches_the_logs(client, monkeypatch, caplog):
     assert TOKEN not in caplog.text
 
 
-async def test_over_capacity_is_503_overloaded_with_retry_after(app, indexed, monkeypatch, dependency_overrides):
+async def test_over_capacity_is_503_overloaded_with_retry_after(app, indexed, monkeypatch, dependency_overrides):  # E-47
     indexed.ground_max_concurrency = 1
     ground_service._slots.cache_clear()
     gate, started = threading.Event(), threading.Event()

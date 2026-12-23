@@ -9,6 +9,7 @@ from citesearch import bm25_index
 from citesearch.documents_sweep import sweep
 from citesearch.documents_texts import text_dir
 from citesearch.index import load_index
+from citesearch.retrieve import retrieve
 from tests.test_documents_commit import clock, committer, embedder, record, rows, settings, state, store  # noqa: F401
 from tests.test_documents_retain import A, B, C, TA, TA2, TB, TC, a_live, b_retains_a, land, live, put, refused, retain, seen  # noqa: F401
 
@@ -269,3 +270,20 @@ def test_the_successor_cannot_change_labels_while_a_restore_is_pending(b_retains
     assert land(store, committer, retain([A], TB + "x", revision=2, labels=["public", "staff"])).outcome == "failed"  # E8: A has no live revision yet
 
     assert store.get(B)["error"]["code"] == "invalid" and live(state, B)["revision"] == 1
+
+
+def test_a_purge_leaves_no_text_only_the_withdrawn_edition_had_when_two_editions_share_a_section(a_live, store, committer, settings):  # E-34
+    shared = "# Terms\n\nRefunds take thirty days to arrive.\n\n"
+    old, new = shared + "# Fees\n\nThe zebra edition fee is 12 pounds.\n", shared + "# Fees\n\nThe giraffe edition fee is 20 pounds.\n"
+    store.withdraw(A, "unrouted")
+    committer.clean(A)
+    land(store, committer, put(A, old, effective_date="2025-01-01"))
+    assert land(store, committer, retain([A], new)).outcome == "committed"
+
+    store.withdraw(A, "withdrawn")
+    committer.clean(A)
+
+    got = retrieve("zebra giraffe edition fee refunds", settings.model_copy(update={"rerank_enabled": False}), k=10, include_superseded=True)
+    assert {c.metadata["doc_id"] for c in got} == {B}
+    assert not any("zebra" in c.page_content for c in got)
+    assert any("Refunds take thirty days" in c.page_content for c in got)
