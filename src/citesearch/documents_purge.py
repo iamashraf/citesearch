@@ -169,6 +169,8 @@ class Purger:
     def _erase_rows(self, document_id: str) -> dict:
         with rows_lock:
             rebuild_without(self._settings, document_id)
+            if load_index(self._settings).get(where={"doc_id": document_id}, include=[])["ids"]:
+                raise OSError("rows of the id remain after the rebuild")  # erased only when a scan finds none; a retry rebuilds again
         return dict.fromkeys(ROW_STORES, "erased")
 
     def _erase_text(self, document_id: str) -> dict:

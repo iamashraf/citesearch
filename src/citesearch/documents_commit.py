@@ -97,6 +97,8 @@ class Committer:
         except Exception:
             raise _Permanent("text cannot be chunked") from None
         with rows_lock:  # a purge copies the rows into a fresh store: it must not miss one
+            if self._mine(self._state.snapshot(), document_id, pending["token"]) is None:  # withdrawn or purged while the text was read: write nothing
+                return
             index = load_index(self._settings)
             for start in range(0, len(chunks), INDEX_WRITE_BATCH_SIZE):
                 index.add_documents(chunks[start : start + INDEX_WRITE_BATCH_SIZE], ids=ids[start : start + INDEX_WRITE_BATCH_SIZE])
