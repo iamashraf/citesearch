@@ -54,7 +54,7 @@ export function ChatMessage({ message }: { message: Message }) {
       )}
       {message.citations && message.citations.length > 0 && (
         <div className="message__citations-wrap">
-          <p className="message__citations-label">Sources retrieved</p>
+          <p className="message__citations-label">Sources</p>
           <ul className="message__citations">
             {message.citations.map((citation) => {
               const { kind, href } = classifyCitation(citation);
