@@ -54,7 +54,7 @@ Optional headers: `traceparent` and `tracestate`. See Logging.
 | --- | --- |
 | `rerank_skipped` | `RERANK_ENABLED` is off, so there are no scores |
 | `truncated` | `max_items` was above `GROUND_MAX_ITEMS` and was cut |
-| `own_account` | The scope guard flagged a question about the caller's own account. The reply is `found` with `low_confidence` true |
+| `own_account` | The scope guard flagged a question about the caller's own account. A reply that finds evidence is `found` with `low_confidence` true. If retrieval finds nothing the reply is `none` and carries no note |
 
 Every reply has a `request_id` (32 hex characters, new per call).
 
@@ -131,12 +131,12 @@ A no-model check in `src/citesearch/ground_guard.py`. It runs right after the in
 
 | Rule id | Matches | Action |
 | --- | --- | --- |
-| `other_bank` | "of/about my old, other, another, different, previous or former bank", or a named UK bank from a fixed list (longest name first), unless the question has a switch, transfer, send, pay, move or close word | `none`, reason `out_of_scope`, empty evidence, no retrieval |
-| `action_request` | The query starts with close, cancel, freeze, unfreeze, block, transfer, send, move, pay, change or update (after "please" or "can you") and then my, the, a, an, a digit or a currency sign | `none`, reason `out_of_scope`, empty evidence, no retrieval |
+| `other_bank` | "of/about my old, other, another, different, previous or former bank", or a named UK bank from a fixed list (longest name first), unless the question has one of these whole words: switch, switching, transfer, transferring, send, sending, pay, paying, move, moving, close, closing, open, opening, deposit, receive, salary, cheque, check, "bank with", "banked with", compare, your. The bank names are cut out before that check, so `paypal` and `close brothers` do not exempt themselves | `none`, reason `out_of_scope`, empty evidence, no retrieval |
+| `action_request` | The query is a polite request to the assistant: it starts with "please", "kindly", or "can/could/would/will you" (then optionally "please"), then close, cancel, freeze, unfreeze, block, transfer, send, move, pay, change or update, then my, the, a, an, a digit or a currency sign. Or it starts with one of those verbs and then a digit or a currency sign ("send £100 to my sister"). A bare "close my account", "pay my credit card" or "update the weights" is not matched | `none`, reason `out_of_scope`, empty evidence, no retrieval |
 | `own_account` | "what is", "what are", "how much is", "show me" or "tell me" `my` (up to two words) and then balance, limit, statement, sort code, account number, transactions, application or pin. Product-fact questions ("what is the APR on my credit card") and "my own" do not match | Retrieval runs. A reply that finds evidence is `found` with `low_confidence` true and the note `own_account` |
 
 - Bank names that are also plain words (`wise`, `first direct`) are in the list only as longer names (`wise account`, `first direct bank`).
-- A year, a past period or a currency amount (`£2000`) never triggers a rule. Questions that name a year come back `found`; the `low_confidence` flag is the fallback until the host sends `as_of`.
+- A year or a past period never triggers a rule. A currency amount alone does not either (`can I pay in £2000 in cash`), but a bare action verb followed by an amount does: `send £100 to a friend abroad` is an `action_request`. Questions that name a year come back `found`; the `low_confidence` flag is the fallback until the host sends `as_of`.
 - Not built: the ids `unknown_product`, `qualifier_unattested` and `year` have counters that stay 0. A missing year or period cannot be found by regex without hiding answerable questions.
 - Each hit logs `ground scope=<rule id>`. The log never holds the query. The reply has no new field: `notes` and `reason` are already in the contract.
 - `/v1/capabilities` shows `scope_hits` (one integer counter per id above) and `scope` (`{"enabled": true, "disabled": [rule ids]}`) as top-level keys. Under `load` it adds the integers `found_total` (replies with status `found`) and `low_confidence_total` (found replies with `low_confidence` true). All of these are citesearch additions: the contract defines only `queue_depth`, `queue_max`, `p50_ms`, `p95_ms`, `shed_total` and `in_flight`, and a host may ignore the rest. Counters live in the process and reset on restart. A refusal counts when it is returned. A flagged query counts only once its reply is built, so a 503 overloaded, a deadline or an unavailable retrieval is not counted. A reply that hits the deadline is not counted in `found_total` either.
@@ -272,7 +272,7 @@ It prints min, p10, p50, p90 and max of the top rerank score per class. For fals
 
 ## Low confidence flag
 
-With the default `GROUND_LOW_CONFIDENCE_SCORE` of 4.5, every reply with status `found` carries a top-level boolean `low_confidence` (contract v0.4 rev 7, S12). It is `true` when the top rerank score is below the value, `false` when it is equal or above. A missing top score gives `true`. Capabilities then show `supports.score_gated: true`.
+With the default `GROUND_LOW_CONFIDENCE_SCORE` of 4.5, every reply with status `found` carries a top-level boolean `low_confidence` (contract v0.4 rev 7, S12). It is `true` when the top rerank score is below the value, `false` when it is equal or above. A missing top score gives `true`. Capabilities then show `supports.score_gated: true`, even though `GROUND_MIN_SCORE` is unset and no reply is turned into `none` by a score. Rev 7 S12 only requires a boolean `low_confidence` on every `found` reply when the provider declares `score_gated`, and that holds here. The declaration is therefore wider than "the found/none decision is gated by a threshold": it means "found replies carry a score-based flag". A host that needs a real gate must set `GROUND_MIN_SCORE`.
 
 - A `none` reply never carries the flag. `GROUND_MIN_SCORE` still turns a low top score into `none` with reason `below_gate`, so the flag only splits the replies that pass it.
 - Rerank off (`RERANK_ENABLED=false`) and the value not set: the server starts, sends no `low_confidence` field and no `score_gated` key (fail-soft). Rev 7 reads an absent `score_gated` as false. Setting the value with rerank off still refuses startup.

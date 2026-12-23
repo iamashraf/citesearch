@@ -346,6 +346,23 @@ async def test_a_flagged_query_that_times_out_or_degrades_is_not_counted(monkeyp
     assert _own_account_hits(settings) == 0
 
 
+async def test_a_deadline_or_unavailable_reply_is_not_in_found_or_low_confidence_totals(monkeypatch, guard_client):
+    monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
+    settings = make_settings(ground_max_concurrency=2)
+    gate = threading.Event()
+
+    def slow(*a, **k):
+        gate.wait(5)
+        return RetrievedChunks([chunk()], scores=[9.0])
+
+    assert (await ground_service.ground(_own_account_request(deadline_ms=50), settings, slow))["reason"] == "deadline"
+    gate.set()
+    with pytest.raises(ground_service.Unavailable):
+        await ground_service.ground(_own_account_request(), settings, lambda *a, **k: RetrievedChunks([], degraded=True))
+
+    assert ground_service._slots(2).load()["found_total"] == ground_service._slots(2).load()["low_confidence_total"] == 0
+
+
 async def test_a_flagged_query_with_a_built_reply_is_counted_once(monkeypatch, guard_client):
     monkeypatch.setattr("citesearch.ground_service.get_index_version", lambda s: "7")
     settings = make_settings()
