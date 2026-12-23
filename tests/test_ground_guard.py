@@ -49,6 +49,9 @@ ACTION = [
     "send £100 to my sister",
     "transfer 500 pounds",
     "send £100 to a friend abroad",
+    "transfer 500 pounds to my landlord",
+    "send £100 to my sister",
+    "pay 20 euros to my friend",
 ]
 # bare imperatives, search-box style, and the ML corpus: never refused
 IMPERATIVE_PASS = [
@@ -72,6 +75,15 @@ IMPERATIVE_PASS = [
     "can you cancel a standing order online",
     "can you pay a cheque in at the post office",
     "can you change the learning rate",
+    "transfer 500 pounds limit",
+    "change 2 settings",
+    "change 2fa",
+    "update 3D Secure details",
+    "change 4-digit pin",
+    "transfer 24/7",
+    "update 2 layers",
+    "transfer $ to euros",
+    "pay £0 fee",
     "pay attention to positional encoding",
     "block the gradient flow",
 ]

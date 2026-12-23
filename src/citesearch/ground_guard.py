@@ -31,12 +31,14 @@ _OLD_BANK = re.compile(r"\b(?:of|about)\s+(?:my\s+|an?\s+|the\s+)?(?:old|other|a
 _SWITCH = re.compile(r"\b(?:switch|switching|switched)\b|\b(?:with|to) (?:you|us)\b|\b(?:bank|banked) with\b")
 _FIRST_PERSON = re.compile(r"\b(?:can|could|may|how do|how can|how could|how would|how should) i\b")
 _DO = re.compile(r"\b(?:deposit|receive|pay in|paying in|open|bank|move|moving|transfer|transferring|close|closing|send|cheque|salary)\b")
-# Only a polite request to the assistant, or a bare verb with an explicit amount. A bare "close my account" is a search.
+# Only a polite request to the assistant, or a bare verb with a currency amount. A bare "close my account" is a search.
 _VERB = r"(?:close|cancel|freeze|unfreeze|block|transfer|send|move|pay|change|update)\b"
 _ACTION = re.compile(
     r"^(?:(?:please|kindly)\s+(?:(?:can|could|would|will)\s+you\s+)?|(?:can|could|would|will)\s+you\s+(?:please\s+)?)"
-    rf"{_VERB}(?=\s+(?:my|the|an?|\d|[£$€]))|^{_VERB}(?=\s+(?:\d|[£$€]))"
+    rf"{_VERB}(?=\s+(?:my|the|an?|\d|[£$€]))"
 )
+_AMOUNT = re.compile(rf"^{_VERB}\s+(?:[£$€]\d|\d[\d,]*(?:\.\d+)?\s*(?:pounds?|gbp|quid|euros?|eur|dollars?|usd)\b)")
+_NOT_A_REQUEST = re.compile(r"\b(?:limit|fee|charge|cost|rate|how|what|why)")
 _POLITE_ONLY = re.compile(r"^(?:can|could|would|will)\s+you\b")
 _REQUEST_WORD = re.compile(r"\b(?:please|for me|my)\b")
 _OWN = re.compile(
@@ -73,6 +75,8 @@ def _other_bank(low: str) -> bool:
 
 
 def _action(low: str) -> bool:
+    if _AMOUNT.search(low) and not _NOT_A_REQUEST.search(low):  # a bare verb needs a currency amount, not "2fa" or "24/7"
+        return True
     # "can you" counts as a request only beside please / for me / my; "can you transfer an ISA mid-year" is a how-it-works question
     return bool(_ACTION.search(low)) and not (_POLITE_ONLY.search(low) and not _REQUEST_WORD.search(low))
 
