@@ -3,13 +3,17 @@ import hashlib
 import json
 import logging
 import re
+import socket
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import unicodedata
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
+import requests
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 
@@ -17,8 +21,11 @@ from citesearch import ground_service
 from citesearch.bm25_index import ChromaReadError
 from citesearch.config import ProviderConfig, Settings, get_settings
 from citesearch.deps import get_retriever
-from citesearch.retrieve import RetrievedChunks
+from citesearch.ground_breaker import Breaker
+from citesearch.embeddings import OLLAMA_EMBED_TIMEOUT_SECONDS, OllamaEmbeddings, embed_query_cap
+from citesearch.retrieve import RetrievedChunks, fail_fast
 
+REAL_POST = requests.post
 ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$"
 FINAL_REASONS = {"not_in_corpus", "below_gate", "refused", "unanchored", "input_too_long"}
 TRANSIENT_REASONS = {"deadline", "step_limit"}
@@ -1044,3 +1051,419 @@ def test_a_threshold_below_the_min_score_is_refused_at_startup():
     with pytest.raises(ValueError, match="GROUND_LOW_CONFIDENCE_SCORE must be at least GROUND_MIN_SCORE"):
         make_settings(ground_low_confidence_score=0.4, ground_min_score=0.5)
     make_settings(ground_low_confidence_score=0.5, ground_min_score=0.5)
+
+
+class Clock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+
+class FakeOllama:
+    """The Ollama HTTP boundary: down, answers after delay seconds (a request timeout shorter than that fires first), or answers without an embedding. Each sleep is capped by the timeout the caller sent, so no test waits past 2 s."""
+
+    def __init__(self):
+        self.mode, self.delay, self.calls = "ok", 0.0, 0
+
+    def post(self, url, json=None, timeout=None):
+        self.calls += 1
+        if self.mode == "down":
+            raise requests.ConnectionError("refused")
+        if self.delay > timeout:
+            time.sleep(timeout)
+            raise requests.Timeout("slow")
+        time.sleep(self.delay)
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {} if self.mode == "half" else {"embedding": [0.1, 0.2]})
+
+
+class EmbeddingIndex:
+    """A vector index whose search embeds the query through the real OllamaEmbeddings, so the embed timeout is the real one."""
+
+    def similarity_search_with_score(self, query, k, **kwargs):
+        OllamaEmbeddings("m", "http://ollama").embed_query(query)
+        return [(chunk(), 0.1)]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_breaker():
+    ground_service._breaker.cache_clear()  # before only: the breaker fixture's patch is still on at teardown
+
+
+@pytest.fixture
+def ollama(monkeypatch, use_settings):
+    """The real retrieve over a fake Ollama; steps records which later stages ran."""
+    use_settings()
+    fake = FakeOllama()
+    fake.steps = []
+
+    class Reranker:
+        def rerank_scored(self, query, candidates, k):
+            fake.steps.append("rerank")
+            return [(c, 9.0) for c in candidates[:k]]
+
+    def bm25(*args, **kwargs):
+        fake.steps.append("bm25")
+        return []
+
+    monkeypatch.setattr("citesearch.embeddings.requests.post", fake.post)
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: EmbeddingIndex())
+    monkeypatch.setattr("citesearch.retrieve.bm25_score", bm25)
+    monkeypatch.setattr("citesearch.retrieve.get_reranker", lambda model_name: Reranker())
+    ground_service._slots.cache_clear()
+    yield fake
+    ground_service._slots.cache_clear()
+
+
+def timed_post(client, **overrides):
+    started = time.monotonic()
+    response = post(client, **overrides)
+    return response, time.monotonic() - started
+
+
+def test_ollama_down_is_a_fast_503_unavailable(client, ollama):
+    ollama.mode = "down"
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 1
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+    assert response.headers["Retry-After"] == "1"
+
+
+def test_ollama_half_answer_is_a_fast_503_unavailable(client, ollama):
+    ollama.mode = "half"
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 1
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+
+
+def test_a_healthy_fake_ollama_gives_found_with_a_boolean_low_confidence(client, ollama):
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 1
+    assert response.status_code == 200
+    assert response.json()["status"] == "found"
+    assert response.json()["low_confidence"] is False
+
+
+def test_slow_embeddings_give_503_unavailable_within_300ms(client, ollama, use_settings):
+    use_settings(ground_embed_timeout_ms=100)
+    ollama.mode, ollama.delay = "slow", 1.5
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 0.3
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+    assert re.fullmatch(r"[0-9]+", response.headers["Retry-After"])
+    assert client.get("/v1/capabilities").json()["load"]["in_flight"] == 0  # the worker ended with the timeout, so the slot is free
+
+
+def test_an_embed_slower_than_the_timeout_but_inside_it_still_answers(client, ollama, use_settings):
+    use_settings(ground_embed_timeout_ms=500)
+    ollama.delay = 0.1
+
+    assert post(client).status_code == 200
+
+
+def test_the_ground_embed_timeout_does_not_reach_other_embed_calls(client, ollama, use_settings, monkeypatch):
+    use_settings(ground_embed_timeout_ms=100)
+    sent = []
+    monkeypatch.setattr("citesearch.embeddings.requests.post", lambda url, json=None, timeout=None: sent.append(timeout) or ollama.post(url, json, timeout))
+
+    post(client)
+    OllamaEmbeddings("m", "http://ollama").embed_query("q")
+
+    assert sent == [pytest.approx(3.1), OLLAMA_EMBED_TIMEOUT_SECONDS]  # the capped call's requests backstop is the cap plus 3 s
+
+
+def test_embed_timeout_setting_is_validated():
+    assert make_settings().ground_embed_timeout_ms == 250
+    for bad in (0, 1001):
+        with pytest.raises(ValueError):
+            make_settings(ground_embed_timeout_ms=bad)
+
+
+def test_vector_down_skips_bm25_and_rerank_and_is_503(client, ollama):
+    ollama.mode = "down"
+
+    response = post(client)
+
+    assert response.status_code == 503
+    assert error_body(response) == {"error": "unavailable"}
+    assert ollama.steps == []
+
+
+def test_a_working_embed_still_runs_bm25_and_rerank(client, ollama):
+    assert post(client).status_code == 200
+    assert ollama.steps == ["bm25", "rerank"]
+
+
+@pytest.fixture
+def breaker(monkeypatch):
+    """One breaker on a clock the test moves, whatever the settings say."""
+    clock = Clock()
+    shared = Breaker(3, 10, clock)
+    monkeypatch.setattr(ground_service, "_breaker", lambda failures, open_seconds: shared)
+    shared.clock = clock
+    return shared
+
+
+def trip(client, ollama):
+    ollama.mode = "down"
+    for _ in range(3):
+        assert post(client).status_code == 503
+
+
+def test_breaker_opens_after_3_embed_failures(client, ollama, breaker):
+    trip(client, ollama)
+    calls = ollama.calls
+
+    response = post(client)
+
+    assert (response.status_code, error_body(response)) == (503, {"error": "unavailable"})
+    assert ollama.calls == calls  # no embed call
+    assert client.get("/v1/capabilities").json()["breaker"] == {"state": "open", "opens_total": 1}
+
+
+def test_open_breaker_answers_503_under_50ms_without_a_slot(client, ollama, breaker, use_settings):
+    use_settings(ground_max_concurrency=1)
+    trip(client, ollama)
+
+    response, elapsed = timed_post(client)
+
+    assert elapsed < 0.05
+    assert response.status_code == 503
+    load = client.get("/v1/capabilities").json()["load"]
+    assert (load["in_flight"], load["shed_total"]) == (0, 0)
+
+
+def test_retry_after_is_seconds_left_integer(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 3.2
+
+    response = post(client)
+
+    assert response.headers["Retry-After"] == "7"
+
+
+def until(condition, seconds=3.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return condition()
+
+
+def test_half_open_probe_runs_in_the_background_and_closes_on_success(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode = "ok"
+    calls = ollama.calls
+
+    response, elapsed = timed_post(client)
+
+    assert (response.status_code, elapsed < 0.3) == (503, True)  # the caller never carries the probe
+    assert response.headers["Retry-After"] == "1"
+    assert until(lambda: breaker.state == "closed")
+    assert ollama.calls == calls + 1
+    assert post(client).status_code == 200
+
+
+def test_probe_survives_a_slow_cold_model_load(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode, ollama.delay = "ok", 1.5  # the model loads: far over the 250 ms ground cap
+
+    for _ in range(3):
+        response, elapsed = timed_post(client)
+        assert (response.status_code, elapsed < 0.3) == (503, True)
+    assert breaker.state == "half_open"
+    assert until(lambda: breaker.state == "closed", 4)
+    assert breaker.opens_total == 1
+
+
+def test_probe_that_fails_opens_it_again_for_the_full_time(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+
+    assert post(client).status_code == 503
+    assert until(lambda: breaker.state == "open")
+    assert breaker.opens_total == 2
+    assert post(client).headers["Retry-After"] == "10"
+
+
+def test_concurrent_calls_make_one_probe(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode, ollama.delay = "ok", 0.5
+    calls = ollama.calls
+
+    with ThreadPoolExecutor(4) as pool:
+        responses = list(pool.map(lambda _: post(client), range(4)))
+
+    assert {r.status_code for r in responses} == {503}
+    assert until(lambda: breaker.state == "closed")
+    assert ollama.calls == calls + 1
+
+
+def test_probe_sends_fixed_text_never_the_callers(client, ollama, breaker, monkeypatch):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode = "ok"
+    sent = []
+    monkeypatch.setattr("citesearch.embeddings.requests.post", lambda url, json=None, timeout=None: sent.append(json["prompt"]) or ollama.post(url, json, timeout))
+
+    post(client, query="secret caller words")
+
+    assert until(lambda: breaker.state == "closed")
+    assert sent == [ground_service.PROBE_TEXT]
+
+
+def test_probe_timeout_setting_is_validated():
+    assert make_settings().ground_breaker_probe_timeout_ms == 5000
+    for bad in (249, 30001):
+        with pytest.raises(ValueError):
+            make_settings(ground_breaker_probe_timeout_ms=bad)
+    assert make_settings(ground_breaker_probe_timeout_ms=250).ground_breaker_probe_timeout_ms == 250
+
+
+def trickle_server():
+    """A real local socket: sends the headers, then one body byte every 100 ms for 2 s, so no single read ever times out."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    stop = threading.Event()
+
+    def serve():
+        while not stop.is_set():
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            threading.Thread(target=trickle, args=(conn,), daemon=True).start()
+
+    def trickle(conn):
+        try:
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n")
+            for _ in range(20):
+                conn.sendall(b" ")
+                time.sleep(0.1)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server, stop
+
+
+@pytest.mark.allow_network
+def test_a_trickling_embed_is_a_503_inside_the_wall_clock_cap(client, ollama, breaker, monkeypatch):
+    server, stop = trickle_server()
+    real_post = REAL_POST
+    monkeypatch.setattr("citesearch.embeddings.requests.post", real_post)
+    url = f"http://127.0.0.1:{server.getsockname()[1]}"
+
+    class TrickleIndex:
+        def similarity_search_with_score(self, query, k, **kwargs):
+            OllamaEmbeddings("m", url).embed_query(query)
+            return [(chunk(), 0.1)]
+
+    monkeypatch.setattr("citesearch.retrieve.load_index", lambda settings: TrickleIndex())
+    try:
+        for _ in range(3):
+            response, elapsed = timed_post(client, deadline_ms=2000)
+            assert elapsed < 0.6
+            assert (response.status_code, error_body(response), response.headers["Retry-After"]) == (503, {"error": "unavailable"}, "1")
+            assert client.get("/v1/capabilities").json()["load"]["in_flight"] == 0  # the slot is free at once
+        assert breaker.state == "open"  # each capped call counted as a failure
+    finally:
+        stop.set()
+        server.close()
+
+
+
+
+def test_a_shed_overloaded_call_does_not_count(client, ollama, breaker, use_settings):
+    use_settings(ground_max_concurrency=1)
+    assert ground_service._slots(1).acquire()
+    try:
+        for _ in range(3):
+            response = post(client)
+            assert (response.status_code, error_body(response)["error"]) == (503, "overloaded")
+    finally:
+        ground_service._slots(1).release()
+
+    assert (breaker.state, ollama.calls) == ("closed", 0)
+
+
+def test_a_deadline_does_not_count(client, fake_retrieve, breaker, dependency_overrides):
+    def slow(*args, **kwargs):
+        time.sleep(0.2)
+        return fake_retrieve(*args, **kwargs)
+
+    dependency_overrides[get_retriever] = lambda: slow
+    for _ in range(3):
+        assert post(client, deadline_ms=50).json()["reason"] == "deadline"
+
+    assert until(lambda: client.get("/v1/capabilities").json()["load"]["in_flight"] == 0)
+    assert breaker.state == "closed"
+
+
+def test_a_deadline_does_not_hide_a_real_embed_failure(client, ollama, breaker, use_settings):
+    use_settings(ground_embed_timeout_ms=100)
+    ollama.delay = 1.0
+    for _ in range(3):
+        assert post(client, deadline_ms=20).json()["reason"] == "deadline"
+
+    assert until(lambda: breaker.state == "open")  # the worker's own embed timeout still counts
+
+
+def test_ground_leaves_the_embed_context_as_it_found_it(ollama, use_settings):
+    settings = use_settings()
+    request = ground_service.GroundRequest(**BODY, as_of="2026-01-01")
+    ground_service._ground(request, settings, lambda *a, **k: RetrievedChunks([chunk()]))
+
+    assert (embed_query_cap.get(), fail_fast.get()) == (None, False)
+
+
+def test_other_failures_and_refusals_do_not_count(client, fake_retrieve, breaker, dependency_overrides):
+    def boom(*args, **kwargs):
+        raise RuntimeError("rerank failed")
+
+    dependency_overrides[get_retriever] = lambda: boom
+    for _ in range(3):
+        assert post(client).status_code == 503
+
+    assert breaker.state == "closed"
+
+
+def test_a_slow_embed_counts_as_a_failure(client, ollama, breaker, use_settings):
+    use_settings(ground_embed_timeout_ms=50)
+    ollama.delay = 1.0
+
+    for _ in range(3):
+        assert post(client).status_code == 503
+
+    assert breaker.state == "open"
+
+
+def test_capabilities_reports_breaker_state_only(client, fake_retrieve, breaker):
+    assert client.get("/v1/capabilities").json()["breaker"] == {"state": "closed", "opens_total": 0}
+
+
+def test_breaker_settings_are_validated():
+    settings = make_settings()
+    assert (settings.ground_breaker_failures, settings.ground_breaker_open_seconds) == (3, 10)
+    for bad in ({"ground_breaker_failures": 0}, {"ground_breaker_open_seconds": 0}, {"ground_breaker_open_seconds": 301}):
+        with pytest.raises(ValueError):
+            make_settings(**bad)

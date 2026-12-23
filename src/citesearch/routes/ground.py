@@ -11,7 +11,7 @@ from citesearch import ground_service
 from citesearch.config import Settings, get_settings
 from citesearch.deps import get_retriever
 from citesearch.errors_http import error_response, request_id
-from citesearch.ground_service import GroundRequest, Overloaded, Retriever
+from citesearch.ground_service import GroundRequest, Overloaded, Retriever, Unavailable
 from citesearch.request_body import read_capped, require_json
 from citesearch.routes.logged import LoggedRoute
 from citesearch.security import Role, require
@@ -44,6 +44,8 @@ async def ground(
         body = await ground_service.ground(request, settings, retriever)
     except Overloaded:
         return error_response(503, "overloaded", rid)  # S11: hosts tell this from a failed dependency by the error code, never the status
+    except Unavailable as error:  # the breaker may ask for more than 1 s
+        return error_response(503, "unavailable", rid, headers={"Retry-After": str(error.retry_after)})
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
         return error_response(503, "unavailable", rid)
