@@ -73,6 +73,7 @@ def test_a_dry_run_of_a_retained_edition_counts_its_artifacts_and_changes_nothin
         "purge_request_id": "pr-7f3a9c01", "id": "runbook-v1", "state": "superseded",
         "artifacts": [{"store": "index", "count": mine}, {"store": "text", "count": 1}, {"store": "vectors", "count": mine}, {"store": "derived", "count": mine}],
         "editions": ["runbook-v1"], "caches": [{"store": "answer_cache", "count": 2}], "backup_retention_days": 0,
+        "ledger_outside_index": False,
     }  # fmt: skip
     assert (stack.settings.index_dir / "documents" / "state.json").read_bytes() == state
     assert load_index(stack.settings).get(include=["metadatas"])["ids"] == rows

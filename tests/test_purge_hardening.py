@@ -292,3 +292,24 @@ def test_hidden_backups_are_erased_by_the_first_finish_after_they_expire(tmp_pat
     assert finish(purged_at + timedelta(days=36)) == "erased"
     assert stack.purge(dry_run=False, expected_record_sha256=stack.v1_sha).status_code == 200  # the retry now reads every store erased
     assert UTC
+
+
+def test_the_default_ledger_inside_index_dir_warns_at_start_and_shows_in_the_dry_run(tmp_path, embedder, caplog):
+    import logging
+
+    caplog.set_level(logging.WARNING)
+    stack = Stack(tmp_path)
+
+    assert any("purge ledger" in r.message and "INDEX_DIR" in r.message and r.levelno == logging.WARNING for r in caplog.records)
+    body = stack.purge("never-held", expected_record_sha256="0" * 64).json()
+    assert body["ledger_outside_index"] is False
+
+
+def test_a_ledger_outside_index_dir_has_no_warning_and_the_dry_run_says_so(tmp_path, embedder, caplog):
+    import logging
+
+    caplog.set_level(logging.WARNING)
+    stack = Stack(tmp_path, purge_ledger_file=tmp_path / "elsewhere" / "ledger.jsonl")
+
+    assert not any("purge ledger" in r.message for r in caplog.records)
+    assert stack.purge("never-held", expected_record_sha256="0" * 64).json()["ledger_outside_index"] is True

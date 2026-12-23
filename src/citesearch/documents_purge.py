@@ -13,7 +13,7 @@ import redis
 
 from citesearch.cache import count_answer_entries, flush_answer_entries
 from citesearch.config import Settings
-from citesearch.documents_ledger import append, purge_record, purged_entry
+from citesearch.documents_ledger import append, ledger_outside_index, purge_record, purged_entry
 from citesearch.documents_rebuild import rebuild_without, rows_lock
 from citesearch.documents_record import check_id
 from citesearch.documents_store import _tombstone_load
@@ -115,7 +115,7 @@ class Purger:
             "artifacts": [{"store": "index", "count": rows}, {"store": "text", "count": texts}, {"store": "vectors", "count": rows}, {"store": "derived", "count": rows}],
             "editions": [document_id] if kind != "unknown" else [],
             "caches": [{"store": "answer_cache", "count": self._answer_entries()}],
-            "backup_retention_days": self._settings.backup_retention_days,
+            "backup_retention_days": self._settings.backup_retention_days, "ledger_outside_index": ledger_outside_index(self._settings),
         }  # fmt: skip
 
     def _receipt(self, document_id: str) -> dict:

@@ -1,10 +1,14 @@
 """Makes the index the document API's: one state file, and the embeddings it was built with."""
 
+import logging
+
 from citesearch.config import Settings
-from citesearch.documents_ledger import replay
+from citesearch.documents_ledger import ledger_outside_index, replay
 from citesearch.documents_rebuild import recover_swap
 from citesearch.index import embedding_model_name
 from citesearch.index_state import get_store
+
+logger = logging.getLogger(__name__)
 
 
 def claim_index(settings: Settings) -> None:
@@ -19,4 +23,6 @@ def claim_index(settings: Settings) -> None:
             draft.mark()
         elif draft.embeddings != wanted:
             raise ValueError(f"the index was built with embeddings {draft.embeddings}, this start uses {wanted}")
+    if settings.purge_token_file is not None and not ledger_outside_index(settings):
+        logger.warning("purge ledger is inside INDEX_DIR: a restore of INDEX_DIR takes the ledger back and a purged id serves again. Set PURGE_LEDGER_FILE to a path outside it")
     replay(settings)  # before anything serves: a restored state file must not bring a purged id back

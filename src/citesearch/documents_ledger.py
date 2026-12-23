@@ -21,6 +21,11 @@ def ledger_path(settings: Settings) -> Path:
     return settings.purge_ledger_file or Path(settings.index_dir) / "documents" / "purge-ledger.jsonl"
 
 
+def ledger_outside_index(settings: Settings) -> bool:
+    """False for the default: a restore of the whole INDEX_DIR then takes the ledger back with the state, and a purged id serves again."""
+    return not ledger_path(settings).resolve().is_relative_to(Path(settings.index_dir).resolve())
+
+
 def _fsync_dir(directory: Path) -> None:
     fd = os.open(directory, os.O_RDONLY)
     try:
