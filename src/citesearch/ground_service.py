@@ -14,7 +14,7 @@ from langchain_core.documents import Document
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
-from citesearch.access import caller_labels, edition_of
+from citesearch.access import _day, caller_labels, edition_of
 from citesearch.config import Settings
 from citesearch import ground_rail
 from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
@@ -43,7 +43,7 @@ class GroundRequest(BaseModel):
     include_superseded: bool = False
     max_items: int | None = Field(default=None, ge=1)
     want_draft: bool = False  # no draft is ever produced
-    as_of: date = Field(default=None)  # None only when absent: a sent null is 422 (the contract types it as a date string). Strict parsing keeps anything but YYYY-MM-DD out
+    as_of: str = Field(default=None)  # None only when absent: a sent null is 422 (the contract types it as a date string). A str, not a date: pydantic reads "1735689600" as an epoch date
     tags: list[str] = []  # chunks carry no tags
 
     @field_validator("query")
@@ -53,6 +53,13 @@ class GroundRequest(BaseModel):
             raise ValueError("blank")
         if any(unicodedata.category(c) == "Cc" and c not in "\t\n\r" for c in value):
             raise ValueError("control character")
+        return value
+
+    @field_validator("as_of")
+    @classmethod
+    def _canonical_day(cls, value: str) -> str:
+        if _day(value) is None:  # the round trip keeps out everything but YYYY-MM-DD
+            raise ValueError("not a canonical date")
         return value
 
     @field_validator("tags")
@@ -136,7 +143,7 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> 
         k=k,
         labels=caller_labels(request.labels, None),
         include_superseded=request.include_superseded,
-        as_of=request.as_of.isoformat() if request.as_of else None,
+        as_of=request.as_of,
     )
     if chunks.degraded:
         raise Unavailable

@@ -320,6 +320,11 @@ def test_want_draft_is_accepted_and_ignored(client, fake_retrieve):
         {"as_of": "２０２５-01-01"},
         {"as_of": "2025-01-01T00:00:00"},
         {"as_of": " 2025-01-01"},
+        {"as_of": "1735689600"},  # pydantic JSON mode reads a numeric string as a Unix timestamp
+        {"as_of": "1735689600000"},
+        {"as_of": "0"},
+        {"as_of": "86400"},
+        {"as_of": "-86400"},
         {"tags": "x"},
     ],
 )

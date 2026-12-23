@@ -27,7 +27,7 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 | `include_superseded` | Optional. Default false. True adds retained editions |
 | `max_items` | Optional. Capped by `GROUND_MAX_ITEMS` |
 | `want_draft` | Accepted and ignored. No draft is made |
-| `as_of` | Optional. A UTC date, `YYYY-MM-DD`, exactly 10 characters. Returns only editions in force on that day (see "As of"). A sent null or any other invalid value is 422 `invalid` |
+| `as_of` | Optional. A UTC date as a string in canonical `YYYY-MM-DD` form (the parser checks that it reads back unchanged, so `"2025-1-1"`, `"20250101"` and epoch strings such as `"0"` or `"1735689600"` are 422). Returns only editions in force on that day (see "As of"). A sent null or any other invalid value is 422 `invalid` |
 | `tags` | Rejected with 422 `unsupported_field` when non-empty (see below) |
 
 Unknown fields are ignored. Known fields are checked strictly. A larger `deadline_ms` than `GROUND_MAX_DEADLINE_MS` is cut to that value, never rejected. A larger `max_items` is cut to `GROUND_MAX_ITEMS`, never rejected.
