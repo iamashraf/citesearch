@@ -119,6 +119,7 @@ def _response(
     evidence: list[dict],
     reason: str | None = None,
     version: str | None = None,
+    low_confidence: bool | None = None,
 ) -> dict:
     body = {
         "status": status,
@@ -128,6 +129,8 @@ def _response(
     }
     if reason:
         body["reason"] = reason
+    if low_confidence is not None:
+        body["low_confidence"] = low_confidence
     if notes := _notes(request, settings):
         body["notes"] = notes
     return body
@@ -156,7 +159,9 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> 
     for chunk, score in zip(chunks, scores, strict=True):
         item = _evidence(chunk, score, settings)
         items.setdefault(item["id"], item)  # ids are unique within a response
-    return _response(settings, request, "found", list(items.values()), version=version)
+    mark = settings.ground_low_confidence_score
+    low_confidence = None if mark is None else scores[0] is None or scores[0] < mark  # a missing score fails closed
+    return _response(settings, request, "found", list(items.values()), version=version, low_confidence=low_confidence)
 
 
 class _Slots:
@@ -232,7 +237,7 @@ def capabilities(settings: Settings) -> dict:
             "max_deadline_ms": settings.ground_max_deadline_ms,
             **ingest.pop("limits", {}),
         },
-        "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **ingest.pop("supports", {})},
+        "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **({"score_gated": True} if settings.ground_low_confidence_score is not None else {}), **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
         "load": _slots(settings.ground_max_concurrency).load(),
         **ingest,

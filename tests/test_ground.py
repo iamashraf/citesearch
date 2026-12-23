@@ -916,3 +916,90 @@ def test_ground_accepts_json_with_a_charset_parameter(client, fake_retrieve):
     response = client.post("/v1/ground", content=json.dumps(BODY).encode(), headers={"Content-Type": "application/json; charset=utf-8"})
 
     assert response.status_code == 200
+
+
+# --- GROUND_LOW_CONFIDENCE_SCORE (contract v0.4 rev 7, S12) ---
+
+
+def found_body(client, fake_retrieve, scores):
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk(index=i) for i in range(len(scores))], scores=scores)
+    return post(client).json()
+
+
+def test_e68_every_found_reply_has_a_boolean_low_confidence_both_values_appear(client, fake_retrieve, use_settings):
+    use_settings(ground_low_confidence_score=3.0)
+
+    low = found_body(client, fake_retrieve, [2.0, 1.0])
+    high = found_body(client, fake_retrieve, [5.0, 1.0])
+
+    assert (low["status"], high["status"]) == ("found", "found")
+    assert low["low_confidence"] is True
+    assert high["low_confidence"] is False
+    assert "low_confidence" not in low["evidence"][0]
+
+
+def test_score_equal_to_the_threshold_is_not_low_confidence(client, fake_retrieve, use_settings):
+    use_settings(ground_low_confidence_score=3.0)
+
+    assert found_body(client, fake_retrieve, [3.0])["low_confidence"] is False
+    assert found_body(client, fake_retrieve, [2.999])["low_confidence"] is True
+
+
+def test_a_missing_top_score_fails_closed_to_low_confidence(client, fake_retrieve, use_settings):
+    use_settings(ground_low_confidence_score=3.0)
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()])
+
+    body = post(client).json()
+
+    assert (body["status"], body["low_confidence"]) == ("found", True)
+
+
+def test_only_the_top_score_decides_the_flag(client, fake_retrieve, use_settings):
+    use_settings(ground_low_confidence_score=3.0)
+
+    assert found_body(client, fake_retrieve, [4.0, -5.0])["low_confidence"] is False
+
+
+def test_e69_unset_threshold_sends_no_flag_and_no_score_gated(client, fake_retrieve):
+    body = found_body(client, fake_retrieve, [9.0])
+
+    assert "low_confidence" not in body
+    assert "score_gated" not in client.get("/v1/capabilities", headers=AUTH).json()["supports"]
+
+
+def test_the_flag_never_appears_on_none_replies(client, fake_retrieve, use_settings):
+    use_settings(ground_low_confidence_score=3.0, ground_min_score=1.0)
+
+    below_gate = found_body(client, fake_retrieve, [0.5])
+    not_in_corpus = found_body(client, fake_retrieve, [])
+
+    assert (below_gate["reason"], not_in_corpus["reason"]) == ("below_gate", "not_in_corpus")
+    assert "low_confidence" not in below_gate and "low_confidence" not in not_in_corpus
+
+
+def test_a_score_between_the_min_gate_and_the_threshold_is_found_and_low_confidence(client, fake_retrieve, use_settings):
+    use_settings(ground_low_confidence_score=3.0, ground_min_score=1.0)
+
+    body = found_body(client, fake_retrieve, [2.0])
+
+    assert (body["status"], body["low_confidence"]) == ("found", True)
+
+
+def test_capabilities_declare_score_gated_inside_supports(client, use_settings):
+    use_settings(ground_low_confidence_score=3.0)
+
+    caps = client.get("/v1/capabilities", headers=AUTH).json()
+
+    assert caps["supports"]["score_gated"] is True
+    assert "score_gated" not in caps
+
+
+def test_a_threshold_without_rerank_is_refused_at_startup():
+    with pytest.raises(ValueError, match="GROUND_LOW_CONFIDENCE_SCORE requires RERANK_ENABLED"):
+        make_settings(ground_low_confidence_score=3.0, rerank_enabled=False)
+
+
+def test_a_threshold_below_the_min_score_is_refused_at_startup():
+    with pytest.raises(ValueError, match="GROUND_LOW_CONFIDENCE_SCORE must be at least GROUND_MIN_SCORE"):
+        make_settings(ground_low_confidence_score=0.4, ground_min_score=0.5)
+    make_settings(ground_low_confidence_score=0.5, ground_min_score=0.5)
