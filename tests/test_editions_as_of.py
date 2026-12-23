@@ -72,6 +72,13 @@ def test_a_withdrawn_edition_is_never_reached_by_as_of(client, retained):  # E12
     assert seen(client, as_of="2025-06-01", include_superseded=True) == []
 
 
+def test_an_unrouted_edition_is_never_reached_by_as_of(client, retained):  # E12
+    assert client.delete("/v1/documents/fees-2025?reason=unrouted").json()["state"] == "unrouted"
+
+    assert seen(client, as_of="2025-06-01") == []
+    assert seen(client, as_of="2025-06-01", include_superseded=True) == []
+
+
 def test_the_edition_with_an_empty_range_is_never_returned_for_as_of(client, settings):  # E-26, D2
     put_live(client, settings, "fees-2025", OLD, effective_date=TODAY.isoformat())
     put_live(client, settings, "fees-2026", NEW, effective_date=TODAY.isoformat(), supersedes=["fees-2025"], keep_superseded=True)

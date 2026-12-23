@@ -331,6 +331,8 @@ def test_invalid_request_is_422_with_a_fixed_body_that_never_echoes_input(client
     assert response.status_code == 422
     assert set(response.json()) == {"error", "field", "request_id"}
     assert response.json()["error"] == "invalid"
+    if "as_of" in overrides:
+        assert response.json()["field"] == "as_of"
     assert "secret" not in response.text
     assert fake_retrieve.calls == []
 
@@ -350,9 +352,16 @@ def test_a_tags_filter_we_cannot_honour_is_422_unsupported_field(client, fake_re
     assert fake_retrieve.calls == []
 
 
-def test_an_empty_tags_list_and_a_null_as_of_narrow_nothing(client, fake_retrieve):
-    assert post(client, tags=[], as_of=None).status_code == 200
+def test_an_empty_tags_list_narrows_nothing_and_an_absent_as_of_is_none(client, fake_retrieve):
+    assert post(client, tags=[]).status_code == 200
     assert fake_retrieve.calls[-1]["as_of"] is None
+
+
+def test_a_null_as_of_is_422_because_the_contract_types_it_as_a_date_string(client, fake_retrieve):
+    response = post(client, as_of=None)
+
+    assert (response.status_code, error_body(response)) == (422, {"error": "invalid", "field": "as_of"})
+    assert fake_retrieve.calls == []
 
 
 def test_as_of_reaches_retrieve_as_a_date_string_and_never_as_today(client, fake_retrieve):

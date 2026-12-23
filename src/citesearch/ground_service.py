@@ -43,7 +43,7 @@ class GroundRequest(BaseModel):
     include_superseded: bool = False
     max_items: int | None = Field(default=None, ge=1)
     want_draft: bool = False  # no draft is ever produced
-    as_of: date | None = None  # a UTC calendar date; strict parsing keeps anything but YYYY-MM-DD out
+    as_of: date = Field(default=None)  # None only when absent: a sent null is 422 (the contract types it as a date string). Strict parsing keeps anything but YYYY-MM-DD out
     tags: list[str] = []  # chunks carry no tags
 
     @field_validator("query")
