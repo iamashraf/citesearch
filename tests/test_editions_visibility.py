@@ -80,6 +80,14 @@ def test_the_successor_withdrawn_does_not_bring_the_old_edition_back(app, owned)
     assert ids(post(app, include_superseded=True)) == {"fees-2025"}
 
 
+def test_servable_alone_keeps_a_retained_edition_off_ground_without_the_pre_rank_filter(app, owned, monkeypatch):  # the state check is not guarded by hidden_ids alone
+    monkeypatch.setattr(retrieve_module, "hidden_ids", lambda retained, include_superseded: frozenset())
+    two_editions(owned)
+
+    assert ids(post(app)) == {"fees-2026"}
+    assert ids(post(app, include_superseded=True)) == {"fees-2025", "fees-2026"}
+
+
 @pytest.mark.parametrize("broken", ["vector", "bm25"])
 def test_each_search_side_alone_honours_the_state(owned, monkeypatch, broken):
     two_editions(owned)
