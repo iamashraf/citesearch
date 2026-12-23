@@ -159,7 +159,7 @@ def _no_real_cache_or_index(monkeypatch):
     every test in this file would hit a real Chroma dir and a real Valkey
     connection. A fresh, empty FakeCacheClient per test means every call
     here is a cache miss by default unless a test wires up its own."""
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 0)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 0)
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: FakeCacheClient())
 
 
@@ -725,7 +725,7 @@ def test_answer_logs_prompt_at_debug_level(monkeypatch, caplog):
 
 
 def test_answer_returns_cached_result_without_calling_generator(monkeypatch):
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     fake_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: fake_cache)
     settings = make_settings()
@@ -858,7 +858,7 @@ def test_answer_recomputes_when_cached_value_is_corrupted(monkeypatch):
 def test_answer_calls_generator_once_for_repeated_identical_calls(monkeypatch):
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
 
@@ -885,7 +885,7 @@ def test_answer_calls_generator_once_for_repeated_identical_calls(monkeypatch):
 def test_answer_cache_key_changes_when_system_prompt_template_changes(monkeypatch):
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
 
@@ -914,7 +914,7 @@ def test_answer_cache_key_changes_when_system_prompt_template_changes(monkeypatc
 def test_answer_cache_key_changes_when_candidate_pool_size_changes(monkeypatch):
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
 
@@ -951,7 +951,7 @@ def test_answer_cache_key_changes_when_candidate_pool_size_changes(monkeypatch):
 def test_answer_cache_key_changes_when_graph_setting_changes(monkeypatch, field, value_a, value_b):
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
 
@@ -985,7 +985,7 @@ def test_answer_cache_key_changes_when_history_max_turns_changes(monkeypatch):
     and a route() that resolves based on how many turns it actually received."""
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
 
@@ -1031,7 +1031,7 @@ def test_answer_cache_key_changes_when_index_generation_changes(monkeypatch):
         call_count["n"] += 1
         return 2 if call_count["n"] <= 2 else 3
 
-    monkeypatch.setattr("citesearch.answer.get_index_generation", fake_get_index_generation)
+    monkeypatch.setattr("citesearch.answer.get_index_version", fake_get_index_generation)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
 
@@ -1066,7 +1066,7 @@ def test_answer_cache_key_changes_with_history(monkeypatch):
     test_answer_doc_cache_hits_for_same_standalone_query_across_different_history.)"""
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
 
@@ -1108,7 +1108,7 @@ def test_answer_doc_cache_hits_for_same_standalone_query_across_different_histor
     repeats (see test_answer_returns_cached_result_without_calling_generator)."""
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
     mock_route = Mock(return_value=Route(intent="doc", standalone_query="what is BM25?", reply="", source="llm"))
@@ -1145,7 +1145,7 @@ def test_answer_doc_cache_recomputes_when_cached_value_is_corrupted(monkeypatch)
     """Second-tier counterpart to test_answer_recomputes_when_cached_value_is_corrupted."""
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     settings = make_settings()
 
     # Prime the second-tier key (keyed on the resolved standalone_query, not
@@ -1182,7 +1182,7 @@ def test_answer_doc_cache_recomputes_when_cached_value_is_corrupted(monkeypatch)
     # Uses a refusal (not chitchat) here: chitchat/meta results are never
     # cached (Fix 3), so a chitchat round trip wouldn't prove kind survives
     # serialization -- "answer" wouldn't either, since it's the default.
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
     mock_route = Mock(return_value=Route(intent="doc", standalone_query="hi", reply="", source="llm"))
@@ -1200,7 +1200,7 @@ def test_answer_doc_cache_recomputes_when_cached_value_is_corrupted(monkeypatch)
 
 
 def test_answer_use_cache_false_skips_cache(monkeypatch):
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
@@ -1839,7 +1839,7 @@ def test_answer_does_not_cache_when_both_stores_failed(monkeypatch):
 def _style_fixture(monkeypatch, standalone="what is BM25?"):
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     mock_retrieve = Mock(return_value=chunks)
     monkeypatch.setattr("citesearch.answer.retrieve", mock_retrieve)
@@ -2006,7 +2006,7 @@ def test_answer_neither_answers_nor_caches_when_input_rail_has_no_verdict(monkey
 def _cache_isolation_harness(monkeypatch):
     chunks = [Document(page_content="chunk one", metadata={"source": "a.pdf"})]
     monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **_: chunks)
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 1)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 1)
     shared_cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: shared_cache)
     calls = {"count": 0}

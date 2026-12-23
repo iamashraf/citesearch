@@ -23,7 +23,7 @@ from citesearch.config import (
     REFUSAL_MESSAGE,
     Settings,
 )
-from citesearch.index import get_index_generation, list_sources
+from citesearch.index import get_index_version, list_sources
 from citesearch.ingest import display_source
 from citesearch.input_rail import input_rail_blocks
 from citesearch.llm import (
@@ -330,7 +330,7 @@ def _doc_cache_key(
         settings.graph_enabled,
         settings.graph_traversal_hop_depth,
         settings.global_search_top_communities,
-        get_index_generation(settings),
+        get_index_version(settings),
         STRUCTURED_SYSTEM_PROMPT_TEMPLATE,
         ANALYZE_SYSTEM_PROMPT,
     )
@@ -456,7 +456,7 @@ def answer(
             settings.graph_enabled,
             settings.graph_traversal_hop_depth,
             settings.global_search_top_communities,
-            get_index_generation(settings),
+            get_index_version(settings),
             # Not settings-controlled, but invalidates cached entries from before the structured-output path existed.
             STRUCTURED_SYSTEM_PROMPT_TEMPLATE,
             [(t.role, t.content.strip().lower()) for t in trimmed_history],

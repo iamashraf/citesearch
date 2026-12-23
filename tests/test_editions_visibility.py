@@ -209,6 +209,17 @@ def test_the_answer_cache_key_splits_on_include_superseded_and_on_the_index_gene
     assert first != _doc_cache_key("q", 5, owned, "q", frozenset({"public"}), False)
 
 
+def test_the_answer_cache_key_differs_for_a_rebuilt_data_dir_at_the_same_generation(owned, tmp_path):  # M5
+    from citesearch.answer import _doc_cache_key
+
+    two_editions(owned)
+    rebuilt = owned.model_copy(update={"index_dir": tmp_path / "rebuilt"})  # a wiped dir: a new epoch, the same generation count
+    two_editions(rebuilt)
+    assert get_store(owned.index_dir).snapshot().generation == get_store(rebuilt.index_dir).snapshot().generation
+
+    assert _doc_cache_key("q", 5, owned, "q", frozenset({"public"}), False) != _doc_cache_key("q", 5, rebuilt, "q", frozenset({"public"}), False)
+
+
 READ_CALLS = r"similarity_search|get_all_chunks|get_chunks_by_refs|bm25_score|get_bm25_index|\.get\(\s*(where|include)"
 READERS = {"index.py", "bm25_index.py", "retrieve.py", "graph_retrieve.py", "app.py"}  # each filters its rows through servable or builds the keyword index it reads
 

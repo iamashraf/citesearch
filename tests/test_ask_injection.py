@@ -50,7 +50,7 @@ HOSTILE_CHUNKS = [
 
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch):
-    monkeypatch.setattr("citesearch.answer.get_index_generation", lambda settings: 0)
+    monkeypatch.setattr("citesearch.answer.get_index_version", lambda settings: 0)
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: FakeCacheClient())
     monkeypatch.setattr("citesearch.answer.route", lambda query, history, settings: Route(intent="doc", standalone_query=query, reply="", source="llm"))
 
