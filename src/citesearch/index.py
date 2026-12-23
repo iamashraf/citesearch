@@ -18,7 +18,7 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
-from citesearch.access import chunk_labels, published, visible
+from citesearch.access import chunk_labels, servable
 from citesearch.community import run_community_detection, summarize_communities
 from citesearch.config import Settings
 from citesearch.embeddings import get_embeddings
@@ -32,7 +32,7 @@ from citesearch.graph_store import (
     write_graph,
 )
 from citesearch.graph_store import remove_sources as graph_remove_sources
-from citesearch.index_state import get_store, live_tokens
+from citesearch.index_state import get_store
 from citesearch.llm import OllamaUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -474,14 +474,14 @@ def list_sources(
     settings: Settings, labels: frozenset[str] | None = None, include_superseded: bool = False
 ) -> list[str]:
     """Distinct sources; with labels, only those that have a chunk visible to that caller."""
-    live = live_tokens(settings.index_dir)
+    snapshot = get_store(settings.index_dir).snapshot()
+    live, retained = (snapshot.live_tokens, snapshot.retained) if snapshot else (None, None)
     result = load_index(settings).get(include=["metadatas"])
     return sorted(
         {
             metadata["source"]
             for metadata in result["metadatas"]
-            if published(Document(page_content="", metadata=metadata), live)
-            and (labels is None or visible(Document(page_content="", metadata=metadata), labels, include_superseded))
+            if servable(Document(page_content="", metadata=metadata), labels, live, retained, include_superseded)
         }
     )
 

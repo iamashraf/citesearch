@@ -34,10 +34,17 @@ class Snapshot:
     documents: Mapping[str, dict]
     embeddings: Mapping[str, str]
     live_tokens: Mapping[str, str] = field(init=False)
+    retained: Mapping[str, dict] = field(init=False)
 
     def __post_init__(self) -> None:
         live = {doc_id: entry["live"]["token"] for doc_id, entry in self.documents.items() if entry.get("live")}
         object.__setattr__(self, "live_tokens", live)
+        retained = {
+            doc_id: {key: entry["live"].get(key) for key in ("superseded_by", "valid_until")}
+            for doc_id, entry in self.documents.items()
+            if entry.get("live", {}).get("superseded_by")
+        }
+        object.__setattr__(self, "retained", retained)
 
     @property
     def index_version(self) -> str:
@@ -175,3 +182,9 @@ def live_tokens(index_dir: Path) -> Mapping[str, str] | None:
     """Document id to the token of its served revision; None when the directory has no state file."""
     snapshot = get_store(index_dir).snapshot()
     return snapshot.live_tokens if snapshot else None
+
+
+def retained_editions(index_dir: Path) -> Mapping[str, dict] | None:
+    """Document id to its superseded_by and valid_until, for every served edition a later one replaced; None when there is no state file."""
+    snapshot = get_store(index_dir).snapshot()
+    return snapshot.retained if snapshot else None

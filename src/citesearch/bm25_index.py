@@ -6,6 +6,7 @@ import re
 import threading
 
 import bm25s
+import numpy as np
 from langchain_core.documents import Document
 
 from citesearch.config import Settings
@@ -90,11 +91,13 @@ def _rebuild_bm25_index(settings: Settings) -> tuple[bm25s.BM25 | None, list[Doc
     return bm25, chunks
 
 
-def score(query: str, settings: Settings, k: int) -> list[tuple[Document, float]]:
+def score(query: str, settings: Settings, k: int, exclude_ids: frozenset[str] = frozenset()) -> list[tuple[Document, float]]:
+    """Top k chunks by BM25. Chunks of exclude_ids are masked out before the top k is taken, so they cannot fill it."""
     bm25, chunks = get_bm25_index(settings, raise_on_read_error=True)
     if bm25 is None or not chunks:
         return []
     # bm25s.BM25.retrieve() raises ValueError if k exceeds the corpus size.
     k = min(k, len(chunks))
-    doc_indices, scores = bm25.retrieve([_tokenize(query)], k=k, show_progress=False)
+    mask = {} if not exclude_ids else {"weight_mask": np.array([0.0 if chunk.metadata.get("doc_id") in exclude_ids else 1.0 for chunk in chunks])}
+    doc_indices, scores = bm25.retrieve([_tokenize(query)], k=k, show_progress=False, **mask)
     return [(chunks[idx], float(s)) for idx, s in zip(doc_indices[0], scores[0], strict=True)]

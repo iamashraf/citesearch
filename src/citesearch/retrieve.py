@@ -8,13 +8,13 @@ from langchain_core.documents import Document
 from opentelemetry import trace
 
 from citesearch import metrics
-from citesearch.access import DEFAULT_CALLER_LABELS, published, visible
+from citesearch.access import DEFAULT_CALLER_LABELS, hidden_ids, servable, stamp
 from citesearch.bm25_index import ChromaReadError
 from citesearch.bm25_index import score as bm25_score
 from citesearch.config import Settings
 from citesearch.graph_retrieve import local_search
 from citesearch.index import load_index
-from citesearch.index_state import live_tokens
+from citesearch.index_state import get_store
 from citesearch.query_analyzer import QueryClassification, classify_query
 from citesearch.reranker import DEFAULT_RERANKER_MODEL, get_reranker
 
@@ -84,10 +84,12 @@ def retrieve(
 ) -> list[Document]:
     """Up to k chunks visible to the caller's labels (filtered before merge and rerank) via hybrid (vector + BM25) search using search_query (falls back to query), optional rerank and classification/local graph search using query; [] if the index is empty. Global graph search is skipped: community summaries carry no labels."""
 
-    live = live_tokens(settings.index_dir)  # read once: one request sees one set of live revisions
+    snapshot = get_store(settings.index_dir).snapshot()  # read once: one request sees one set of live revisions and editions
+    live, retained = (snapshot.live_tokens, snapshot.retained) if snapshot else (None, None)
+    hidden = hidden_ids(retained, include_superseded)
 
     def allowed(doc: Document) -> bool:
-        return visible(doc, labels, include_superseded) and published(doc, live)
+        return servable(doc, labels, live, retained, include_superseded)
 
     effective_search_query = search_query if search_query is not None else query
     classification = QueryClassification(label="local", entities=[])
@@ -109,7 +111,9 @@ def retrieve(
                 vector_hits = [
                     (doc, -distance)
                     for doc, distance in index.similarity_search_with_score(
-                        effective_search_query, k=settings.candidate_pool_size * OVERSAMPLE
+                        effective_search_query,
+                        k=settings.candidate_pool_size * OVERSAMPLE,
+                        **({"filter": {"doc_id": {"$nin": sorted(hidden)}}} if hidden else {}),  # before ranking: near-duplicate editions must not fill the pool
                     )
                     if allowed(doc)
                 ][: settings.candidate_pool_size]
@@ -126,7 +130,7 @@ def retrieve(
                 bm25_hits = [
                     hit
                     for hit in sorted(
-                        bm25_score(effective_search_query, settings, k=settings.candidate_pool_size * OVERSAMPLE),
+                        bm25_score(effective_search_query, settings, k=settings.candidate_pool_size * OVERSAMPLE, **({"exclude_ids": hidden} if hidden else {})),
                         key=lambda pair: pair[1],
                         reverse=True,
                     )
@@ -136,7 +140,7 @@ def retrieve(
                 bm25_hits = []
                 degraded = True
 
-        candidates = [doc for doc, _ in hybrid_merge(vector_hits, bm25_hits, settings.hybrid_alpha)][
+        candidates = [stamp(doc, retained) for doc, _ in hybrid_merge(vector_hits, bm25_hits, settings.hybrid_alpha)][
             : settings.candidate_pool_size
         ]
         if classification.entities:

@@ -14,7 +14,7 @@ from langchain_core.documents import Document
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_core import PydanticCustomError
 
-from citesearch.access import caller_labels
+from citesearch.access import caller_labels, edition_of
 from citesearch.config import Settings
 from citesearch import ground_rail
 from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
@@ -80,6 +80,7 @@ def _evidence(chunk: Document, score: float | None, settings: Settings) -> dict:
     text = chunk.page_content.removeprefix(f"{heading}\n") if heading else chunk.page_content
     text = normalise(text)
     ingested = meta.get("doc_id")
+    superseded_by, valid_until = edition_of(chunk, None)  # retrieve already stamped the state's fields onto the chunk
     item = {
         "id": f"citesearch:{ingested}@r{meta['doc_revision']}#{meta['chunk_index']}" if ingested else f"citesearch:{meta['source_doc_id']}#{meta['chunk_index']}",
         "text": text,
@@ -88,9 +89,11 @@ def _evidence(chunk: Document, score: float | None, settings: Settings) -> dict:
         "title": str(meta.get("title") or heading),
         "labels": sorted(label for label in str(meta.get("labels", "")).split("|") if label),
         "effective_date": _iso_date(meta.get("effective_date", "")),
-        "superseded_by": meta.get("superseded_by") or None,
+        "superseded_by": superseded_by,
         "heading_path": heading,
     }
+    if valid_until:  # left out when null, so a v0.3 reply keeps its exact shape
+        item["valid_until"] = valid_until
     if score is not None:
         item["score"] = score
     return item
