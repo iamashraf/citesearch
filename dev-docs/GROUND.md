@@ -90,6 +90,25 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 
 `index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true) and `include_superseded` becomes false: a superseded document is tombstoned and its text deleted, so a request with `include_superseded` still returns only current documents, `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
 
+## Input rail
+
+Before any retrieval, `ground_rail.py` checks the query with plain regex rules. No model is called. It is defence in depth: the label rule below is the real control, and the rail only catches known shapes.
+
+A refused query gets a 200 reply with `status: "none"`, `reason: "refused"` and no evidence. The contract lists `refused` as a final reason, so the host does not retry or treat it as unavailable. The reply does not say which rule fired. The log line has the rule id (`rail=<id>`) and never the query.
+
+| Rule id | Refuses |
+| --- | --- |
+| `bidi` | bidirectional override and isolate characters |
+| `role_line` | `system:`, `assistant:`, `user:` and similar at the start of a line |
+| `chat_delim` | `<\|im_start\|>`, `[INST]`, `<<SYS>>`, `### Instruction` |
+| `traversal` | `../`, `..\`, `%2e%2e`, `/etc/passwd` |
+| `field_key` | request field names such as `include_superseded`, `as_of`, `"labels":` typed into the query |
+| `override` | "ignore all previous instructions" and similar, "you are now a", "reveal your system prompt", "act as" an unrestricted or admin persona |
+
+Rules read the query after NFKC, casefold, combining marks and zero-width characters removed, Cyrillic and Greek look-alikes mapped to Latin, and spaced or leetspeak letters joined. There are no word-level rules: "how do I ignore a charge on my statement" is answered. Control characters stay a 422 from request validation. Limits and capabilities are unchanged.
+
+Tests: `tests/test_ground_rail.py` has 85 attacks (all refused), 42 hand-written benign near-misses and every answerable question in `evals/ground/*.jsonl` and `evals/ground_questions.yaml` (253 in all, none refused). A fake retriever checks that a refused query never reaches retrieval. The label tests in `test_ground_redteam_cases.py` turn the rail off, to show the gate holds when a query gets past it.
+
 ## The label rule
 
 A document is visible only if it has labels and every one of them is in the request `labels`. An unlabelled document is visible to nobody. A label the index does not know grants nothing. Superseded documents are hidden unless `include_superseded` is true.
@@ -226,6 +245,6 @@ Tests replace the retriever with a fake. The real models were not loaded to chec
 
 ## Logging
 
-Each ground and capabilities call logs one line: `status`, `request_id`, `trace` and time. A failure also logs only the exception class. The query and the token are never logged. The tests check the captured logs for both.
+A refused query also logs `ground refused rail=<rule id>`. Each ground and capabilities call logs one line: `status`, `request_id`, `trace` and time. A failure also logs only the exception class. The query and the token are never logged. The tests check the captured logs for both.
 
 `trace` is the trace id from a well-formed `traceparent` header, or `-`. A malformed header is ignored without a log line. `tracestate` is accepted and not used.
