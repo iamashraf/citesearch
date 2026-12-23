@@ -257,3 +257,15 @@ def test_a_tombstone_put_cannot_take_an_id_a_failed_restore_left_behind(b_retain
 
     assert refused(store, put("fees-d", TC, supersedes=[A])) == (409, "superseded", "supersedes")
     assert "tombstone" not in state.snapshot().documents[A]
+
+
+def test_the_successor_cannot_change_labels_while_a_restore_is_pending(b_retains_a, store, committer, state):  # M4: why the restore needs no E18 check at commit
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    with state.transaction() as draft:
+        draft.documents[A]["pending"]["next_attempt_at"] = 4e9  # B would commit first
+        draft.mark()
+
+    assert land(store, committer, retain([A], TB + "x", revision=2, labels=["public", "staff"])).outcome == "failed"  # E8: A has no live revision yet
+
+    assert store.get(B)["error"]["code"] == "invalid" and live(state, B)["revision"] == 1
