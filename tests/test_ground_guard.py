@@ -29,12 +29,35 @@ OTHER_BANK = [
 ]
 ACTION = [
     "Please move 500 pounds to my savings",
-    "change my mobile number",
     "Please close my account now.",
     "Transfer 500 pounds to my landlord for me.",
     "can you freeze my card",
-    "cancel my standing order",
+    "Could you please cancel my standing order",
+    "kindly update my details",
+    "send £100 to my sister",
+    "transfer 500 pounds",
+    "send £100 to a friend abroad",
+]
+# bare imperatives, search-box style, and the ML corpus: never refused
+IMPERATIVE_PASS = [
     "Pay my credit card bill",
+    "pay my credit card",
+    "pay a bill",
+    "close my account",
+    "change my address",
+    "change my mobile number",
+    "update my details",
+    "change the PIN on my card",
+    "freeze my card",
+    "block my card",
+    "cancel a direct debit",
+    "cancel my standing order",
+    "update the app",
+    "move my ISA to you",
+    "change the learning rate in LoRA",
+    "update the weights during fine-tuning",
+    "pay attention to positional encoding",
+    "block the gradient flow",
 ]
 OWN = [
     "what is my balance",
@@ -90,6 +113,11 @@ def test_action_request_is_a_refusing_rule(query):
 def test_own_account_is_a_flagging_rule(query):
     assert ground_guard.check(query) == "own_account"
     assert ground_guard.RULES["own_account"] is False
+
+
+@pytest.mark.parametrize("query", IMPERATIVE_PASS)
+def test_a_bare_imperative_is_never_an_action_request(query):
+    assert ground_guard.check(query) is None
 
 
 @pytest.mark.parametrize("query", PASS)

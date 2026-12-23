@@ -26,9 +26,11 @@ _BANK = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(n) for n in sorted(_BANKS,
 _OLD_BANK = re.compile(r"\b(?:of|about)\s+(?:my\s+|an?\s+|the\s+)?(?:old|other|another|different|previous|former)\s+bank\b")
 # A question about moving to us from another bank is ours, so a bank name beside these is allowed.
 _SWITCH = re.compile(r"\b(?:switch\w*|transfer\w*|send\w*|pay\w*|move\w*|mov\w+|close\w*)\b")
+# Only a polite request to the assistant, or a bare verb with an explicit amount. A bare "close my account" is a search.
+_VERB = r"(?:close|cancel|freeze|unfreeze|block|transfer|send|move|pay|change|update)\b"
 _ACTION = re.compile(
-    r"^(?:please\s+|kindly\s+)?(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?"
-    r"(?:close|cancel|freeze|unfreeze|block|transfer|send|move|pay|change|update)\b(?=\s+(?:my|the|an?|\d|[£$€]))"
+    r"^(?:(?:please|kindly)\s+(?:(?:can|could|would|will)\s+you\s+)?|(?:can|could|would|will)\s+you\s+(?:please\s+)?)"
+    rf"{_VERB}(?=\s+(?:my|the|an?|\d|[£$€]))|^{_VERB}(?=\s+(?:\d|[£$€]))"
 )
 _OWN = re.compile(
     r"\b(?:what(?:'s|\s+is|\s+are)|how much is|show me|tell me)\s+my\s+(?:\w+\s+){0,2}?"
