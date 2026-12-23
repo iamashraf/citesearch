@@ -88,7 +88,7 @@ class DocumentStore:
                 if record.effective_date != head["effective_date"]:
                     raise HttpError(422, "invalid", field="effective_date")
         restored = None
-        if not entry and (restored := successor(documents, names, record.id)):  # E17: an id a retain record names comes back as a retained edition
+        if not live and (restored := successor(documents, names, record.id)):  # E17: an id a retain record names comes back as a retained edition
             if record.supersedes:
                 raise HttpError(422, "invalid", field="supersedes")
             if restored[2] is not None and not set(restored[2]["labels"]) <= set(record.labels):
@@ -124,13 +124,13 @@ class DocumentStore:
         now = self._clock()
         token = uuid.uuid4().hex
         write_text(self._settings.index_dir, record.id, token, record.text)
-        had = record.id in draft.documents
+        restore = not (draft.documents.get(record.id) or {}).get("live") and bool(draft.naming.get(record.id))  # state decides, never entry presence (E17)
         entry = draft.documents.setdefault(record.id, {})
         entry.pop("failed", None)
         entry["pending"] = {
             **describe(record), "token": token, "accepted_at": now.isoformat(), "updated_at": now.isoformat(),
             "attempts": 0, "next_attempt_at": now.timestamp(),
-            **({"restore": True} if not had and draft.naming.get(record.id) else {}),
+            **({"restore": True} if restore else {}),
         }  # fmt: skip
         draft.mark()
         tidy_on_commit(self._settings.index_dir, draft, record.id)
