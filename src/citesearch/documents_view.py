@@ -42,5 +42,6 @@ def document_state(document_id: str, entry: dict, index_version: str) -> dict | 
             "withdrawn_at": tombstone["withdrawn_at"], "withdrawn_index_version": tombstone["withdrawn_index_version"],
             "index_version": index_version,
             **{key: tombstone[key] for key in ("supersedes", "effective_date") if key in tombstone},
+            **({"purged": True} if "purged" in entry else {}),
         }  # fmt: skip
     return None

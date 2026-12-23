@@ -118,4 +118,6 @@ async def list_documents(
 async def get_document(document_id: str, store: DocumentStore = Depends(get_document_store)) -> JSONResponse:
     if (view := await asyncio.to_thread(store.get, document_id)) is None:
         raise HttpError(404, "not_found")
+    if view.get("purged") and (purged := await asyncio.to_thread(store.purge_of, document_id)):
+        return JSONResponse(purged, 410)
     return JSONResponse(view)
