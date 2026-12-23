@@ -268,6 +268,6 @@ def test_capabilities_and_limits_are_unchanged(rail_client):
     assert caps["contract"] == "0.4"
     assert caps["limits"]["max_query_chars"] == 300
     assert caps["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False, "score_gated": True}
-    assert set(caps) == {"contract", "provider", "provenance", "labels", "tags", "limits", "supports", "index_version", "load"}
-    assert set(caps["load"]) == {"in_flight", "queue_depth", "queue_max", "shed_total", "found_total", "low_confidence_total", "scope_hits", "scope_disabled"}
+    assert set(caps) == {"contract", "provider", "provenance", "labels", "tags", "limits", "supports", "index_version", "load", "scope_hits", "scope"}
+    assert set(caps["load"]) == {"in_flight", "queue_depth", "queue_max", "shed_total", "found_total", "low_confidence_total"}
     assert set(caps["limits"]) == {"max_query_chars", "max_items", "max_item_chars", "max_concurrency", "max_deadline_ms"}

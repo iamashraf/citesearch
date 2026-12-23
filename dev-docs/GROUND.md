@@ -139,7 +139,7 @@ A no-model check in `src/citesearch/ground_guard.py`. It runs right after the in
 - A year, a past period or a currency amount (`£2000`) never triggers a rule. Questions that name a year come back `found`; the `low_confidence` flag is the fallback until the host sends `as_of`.
 - Not built: the ids `unknown_product`, `qualifier_unattested` and `year` have counters that stay 0. A missing year or period cannot be found by regex without hiding answerable questions.
 - Each hit logs `ground scope=<rule id>`. The log never holds the query. The reply has no new field: `notes` and `reason` are already in the contract.
-- `/v1/capabilities` shows these under `load`: `scope_hits` (one counter per id above), `scope_disabled`, `found_total` (replies with status `found`) and `low_confidence_total` (found replies with `low_confidence` true). All four are citesearch additions. The contract defines only `queue_depth`, `queue_max`, `p50_ms`, `p95_ms`, `shed_total` and `in_flight`, and a host may ignore the rest. Counters live in the process and reset on restart. A reply that hits the deadline is not counted.
+- `/v1/capabilities` shows `scope_hits` (one integer counter per id above) and `scope` (`{"enabled": true, "disabled": [rule ids]}`) as top-level keys. Under `load` it adds the integers `found_total` (replies with status `found`) and `low_confidence_total` (found replies with `low_confidence` true). All of these are citesearch additions: the contract defines only `queue_depth`, `queue_max`, `p50_ms`, `p95_ms`, `shed_total` and `in_flight`, and a host may ignore the rest. Counters live in the process and reset on restart. A refusal counts when it is returned. A flagged query counts only once its reply is built, so a 503 overloaded, a deadline or an unavailable retrieval is not counted. A reply that hits the deadline is not counted in `found_total` either.
 
 ### Scope guard measurement
 
@@ -196,7 +196,7 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `SERVE_MODE` | `full` | `provider` serves only the ground and capabilities routes plus `/healthz` and `/readyz` |
 | `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Left unset on purpose: a gate turns a found reply into `none`, and the host fallback should judge those replies. The `low_confidence` flag is the soft control. Measure a value with `scripts/ground_gate_scan.py` before setting one |
 | `GROUND_LOW_CONFIDENCE_SCORE` | 4.5 | Rerank score mark for `low_confidence`. On by default. Operator override. An explicit value needs `RERANK_ENABLED` and must be at least `GROUND_MIN_SCORE`, or the server refuses to start. See "Low confidence flag" |
-| `GROUND_GUARD_RULES` | empty | Comma list of `-<rule id>` to switch a scope rule off, for example `-own_account`. It can only disable a named rule. Any other text refuses startup. Switched-off rules are logged at startup and listed in `/v1/capabilities` under `load.scope_disabled` |
+| `GROUND_GUARD_RULES` | empty | Comma list of `-<rule id>` to switch a scope rule off, for example `-own_account`. It can only disable a named rule. Any other text refuses startup. Switched-off rules are logged at startup and listed in `/v1/capabilities` under `scope.disabled` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |

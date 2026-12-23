@@ -203,9 +203,13 @@ class _Slots:
             self.in_flight -= 1
         self._semaphore.release()
 
+    def hits(self) -> dict:
+        with self._lock:
+            return dict(self.scope_hits)
+
     def load(self) -> dict:
         with self._lock:
-            return {"in_flight": self.in_flight, "queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total, "found_total": self.found_total, "low_confidence_total": self.low_confidence_total, "scope_hits": dict(self.scope_hits)}  # no queue: a call over the cap is shed at once
+            return {"in_flight": self.in_flight, "queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total, "found_total": self.found_total, "low_confidence_total": self.low_confidence_total}  # no queue: a call over the cap is shed at once
 
 
 @lru_cache
@@ -255,7 +259,9 @@ def capabilities(settings: Settings) -> dict:
         },
         "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **({"score_gated": True} if settings.ground_low_confidence_score is not None else {}), **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
-        "load": {**_slots(settings.ground_max_concurrency).load(), "scope_disabled": sorted(settings.ground_guard_disabled)},  # found_total, low_confidence_total, scope_hits and scope_disabled are citesearch additions to load, not in the contract
+        "load": _slots(settings.ground_max_concurrency).load(),  # integers only; found_total and low_confidence_total are citesearch additions, not in the contract
+        "scope_hits": _slots(settings.ground_max_concurrency).hits(),  # citesearch additions, as is scope
+        "scope": {"enabled": True, "disabled": sorted(settings.ground_guard_disabled)},
         **ingest,
     }
 
