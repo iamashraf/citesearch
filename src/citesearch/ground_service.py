@@ -177,6 +177,8 @@ class _Slots:
         self.in_flight = 0
         self.shed_total = 0
         self.scope_hits = dict.fromkeys(ground_guard.COUNTED, 0)
+        self.found_total = 0
+        self.low_confidence_total = 0
 
     def acquire(self) -> bool:
         taken = self._semaphore.acquire(blocking=False)
@@ -186,6 +188,11 @@ class _Slots:
             else:
                 self.shed_total += 1
         return taken
+
+    def found(self, reply: dict) -> None:
+        with self._lock:
+            self.found_total += reply["status"] == "found"
+            self.low_confidence_total += reply.get("low_confidence") is True
 
     def hit(self, rule: str) -> None:
         with self._lock:
@@ -198,7 +205,7 @@ class _Slots:
 
     def load(self) -> dict:
         with self._lock:
-            return {"in_flight": self.in_flight, "queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total, "scope_hits": dict(self.scope_hits)}  # no queue: a call over the cap is shed at once
+            return {"in_flight": self.in_flight, "queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total, "found_total": self.found_total, "low_confidence_total": self.low_confidence_total, "scope_hits": dict(self.scope_hits)}  # no queue: a call over the cap is shed at once
 
 
 @lru_cache
@@ -248,7 +255,7 @@ def capabilities(settings: Settings) -> dict:
         },
         "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **({"score_gated": True} if settings.ground_low_confidence_score is not None else {}), **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
-        "load": {**_slots(settings.ground_max_concurrency).load(), "scope_disabled": sorted(settings.ground_guard_disabled)},  # scope_hits and scope_disabled are citesearch additions to load, not in the contract
+        "load": {**_slots(settings.ground_max_concurrency).load(), "scope_disabled": sorted(settings.ground_guard_disabled)},  # found_total, low_confidence_total, scope_hits and scope_disabled are citesearch additions to load, not in the contract
         **ingest,
     }
 
@@ -280,6 +287,8 @@ async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever
     work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings, retrieve, flagged))
     work.add_done_callback(partial(_release, slots))
     try:
-        return await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000)
+        reply = await asyncio.wait_for(asyncio.shield(work), min(request.deadline_ms, settings.ground_max_deadline_ms) / 1000)
+        slots.found(reply)
+        return reply
     except TimeoutError:
         return _response(settings, request, "none", [], "deadline")

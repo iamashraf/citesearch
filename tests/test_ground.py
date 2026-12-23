@@ -734,7 +734,7 @@ async def test_a_deadline_timeout_is_not_shed(aclient, slow_retrieve):
 async def test_load_holds_counters_only(aclient, slow_retrieve):
     body = await load(aclient)
 
-    assert set(body) == {"in_flight", "queue_depth", "queue_max", "shed_total", "scope_hits", "scope_disabled"}  # the last two are citesearch additions
+    assert set(body) == {"in_flight", "queue_depth", "queue_max", "shed_total", "found_total", "low_confidence_total", "scope_hits", "scope_disabled"}  # the last four are citesearch additions
     counters = {k: v for k, v in body.items() if k not in ("scope_hits", "scope_disabled")}
     assert all(type(value) is int and value >= 0 for value in counters.values())  # no text, no labels, no nulls
     assert all(type(v) is int and v >= 0 for v in body["scope_hits"].values()) and body["scope_disabled"] == []

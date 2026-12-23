@@ -139,7 +139,7 @@ A no-model check in `src/citesearch/ground_guard.py`. It runs right after the in
 - A year, a past period or a currency amount (`£2000`) never triggers a rule. Questions that name a year come back `found`; the `low_confidence` flag is the fallback until the host sends `as_of`.
 - Not built: the ids `unknown_product`, `qualifier_unattested` and `year` have counters that stay 0. A missing year or period cannot be found by regex without hiding answerable questions.
 - Each hit logs `ground scope=<rule id>`. The log never holds the query. The reply has no new field: `notes` and `reason` are already in the contract.
-- `/v1/capabilities` shows `load.scope_hits` (one counter per id above, reset on restart) and `load.scope_disabled`. Both are citesearch additions inside `load`. The contract does not define them, and a host may ignore them.
+- `/v1/capabilities` shows these under `load`: `scope_hits` (one counter per id above), `scope_disabled`, `found_total` (replies with status `found`) and `low_confidence_total` (found replies with `low_confidence` true). All four are citesearch additions. The contract defines only `queue_depth`, `queue_max`, `p50_ms`, `p95_ms`, `shed_total` and `in_flight`, and a host may ignore the rest. Counters live in the process and reset on restart. A reply that hits the deadline is not counted.
 
 ## The label rule
 
