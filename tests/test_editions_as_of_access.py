@@ -31,6 +31,13 @@ def row(**meta) -> Document:
         ("2026-01-01", "b", "2026-01-01", "2026-01-01", False),  # empty range (D2, E-26)
         ("2026-06-01", "b", "2026-01-01", "2026-03-01", False),  # inverted range
         ("2026-06-01", "b", "2026-01-01", "2026-06-01", False),
+        ("20250101", None, None, "2025-06-01", False),  # a stored date that is not canonical is never in force, not compared as text
+        ("20250101", None, None, "2026-01-01", False),
+        ("2025-W01-3", None, None, "2025-06-01", False),
+        ("2025-W01-3", None, None, "2026-01-01", False),
+        ("2025-01-01T00:00", None, None, "2025-06-01", False),
+        ("2025-01-01", "b", "20260101", "2025-06-01", False),
+        ("2025-01-01", "b", "2026-01-01T00:00", "2025-06-01", False),
     ],
 )
 def test_in_force_is_the_e9_rule(effective, superseded_by, valid_until, as_of, expected):
