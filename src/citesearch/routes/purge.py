@@ -75,6 +75,6 @@ async def purge_document(document_id: str, http_request: Request, purger: Purger
     except HttpError as error:
         _audit(http_request, document_id, request, error.error)
         raise
-    done = all(status == "erased" for store, status in receipt["stores"].items() if store != "backups")
+    done = all(status == "erased" for status in receipt["stores"].values())  # rev 8: 200 means every store is erased, kept backups included
     _audit(http_request, document_id, request, "done" if done else "moving", receipt["purge_id"])
     return JSONResponse(receipt, 200 if done else 202)

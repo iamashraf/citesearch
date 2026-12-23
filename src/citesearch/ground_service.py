@@ -237,7 +237,7 @@ def _ingest_capabilities(settings: Settings) -> dict:
             "max_ingest_body_bytes": max_ingest_body_bytes(settings),
             "document_id_pattern": DOCUMENT_ID_PATTERN,
             "reserved_ids": [],
-            **({"purge_complete_days": 0, "backup_retention_days": settings.backup_retention_days} if purge else {}),  # 0: the rebuild that erases the rows runs inside the purge request
+            **({"purge_complete_days": settings.backup_retention_days, "backup_retention_days": settings.backup_retention_days} if purge else {}),  # 0 without backups: the rebuild that erases the rows runs inside the purge request; else the days a backup lives
         },
         **extra,
     }

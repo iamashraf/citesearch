@@ -178,13 +178,13 @@ def test_a_current_edition_is_refused_and_leaves_no_trace(stack):
     assert read_all(stack.settings) == [] and "purged" not in state_of(stack.settings)["runbook-v2"]
 
 
-def test_with_backups_kept_the_purge_is_200_and_the_receipt_says_when_they_expire(tmp_path, embedder):
+def test_with_backups_kept_the_purge_is_202_and_the_receipt_says_when_they_expire(tmp_path, embedder):
     stack = Stack(tmp_path, backup_retention_days=35)
     stack.retain_v1()
 
     response = purge_v1(stack)
 
-    assert response.status_code == 200
+    assert response.status_code == 202  # rev 8: 200 means every store is erased
     assert response.json()["stores"] == {**ERASED, "backups": "hidden"}
     assert re.fullmatch(r"\d{4}-\d\d-\d\d", response.json()["backups_expire_on"])
 

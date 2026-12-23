@@ -151,13 +151,15 @@ class Purger:
         draft.documents[document_id] = purged_entry(record, draft.index_version, self._settings)
 
     def _set_stores(self, document_id: str, **status: str) -> None:
+        if not status:
+            return
         with self._state.transaction() as draft:
             draft.documents[document_id]["purged"]["stores"].update(status)
             draft.mark()
 
     def finish(self, document_id: str) -> None:
         """Runs the stages that are not yet erased, each safe to repeat. A stage that fails stays hidden: the receipt says so and a retry or the sweep tries again."""
-        for stage, stores, work in (("rows", ROW_STORES, self._erase_rows), ("text", ("text",), self._erase_text), ("cache", ("cache",), self._erase_cache)):
+        for stage, stores, work in (("rows", ROW_STORES, self._erase_rows), ("text", ("text",), self._erase_text), ("cache", ("cache",), self._erase_cache), ("backups", ("backups",), self._expire_backups)):
             current = self._snapshot().documents[document_id]["purged"]["stores"]
             if all(current[name] == "erased" for name in stores):
                 continue
@@ -180,6 +182,12 @@ class Purger:
         if stored_tokens(self._settings.index_dir).get(document_id):
             raise OSError("text files remain")
         return {"text": "erased"}
+
+    def _expire_backups(self, document_id: str) -> dict:
+        """Backups hold the text until the operator's retention ends: hidden before that date, erased on and after it."""
+        purged = self._snapshot().documents[document_id]["purged"]
+        expires = date.fromisoformat(purged["purged_at"][:10]) + timedelta(days=self._settings.backup_retention_days)
+        return {"backups": "erased"} if self._clock().date() >= expires else {}
 
     def _flush_early(self, document_id: str) -> None:
         """Entries cached before the hide go now. The flush after the swap catches an answer that was still being made. A failure here is left to that second flush, which reports it."""

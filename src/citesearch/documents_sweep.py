@@ -35,5 +35,5 @@ def sweep(settings: Settings, state: StateStore, now: float | None = None, cache
     logger.info("document sweep: %d stale rows removed", len(stale))
     purger = Purger(settings, state, cache)
     for doc_id, entry in state.snapshot().documents.items():
-        if any(status != "erased" for store, status in (entry.get("purged") or {}).get("stores", {}).items() if store != "backups"):
+        if any(status != "erased" for status in (entry.get("purged") or {}).get("stores", {}).values()):
             purger.finish(doc_id)  # a purge a kill left half done

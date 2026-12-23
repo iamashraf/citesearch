@@ -273,3 +273,22 @@ def test_a_retention_purge_still_binds_its_request_hash_to_the_expected_record_h
 
     assert other.status_code == 409 and other.json()["error"] == "purge_conflict"
     assert first
+
+
+def test_hidden_backups_are_erased_by_the_first_finish_after_they_expire(tmp_path, embedder):
+    from datetime import UTC, datetime, timedelta
+
+    from citesearch.documents_purge import Purger
+
+    stack = Stack(tmp_path, backup_retention_days=35)
+    stack.retain_v1()
+    purged_at = datetime.fromisoformat(purge_v1(stack).json()["purged_at"])
+
+    def finish(now):
+        Purger(stack.settings, cache=lambda: stack.cache, clock=lambda: now).finish("runbook-v1")
+        return state_of(stack.settings)["runbook-v1"]["purged"]["stores"]["backups"]
+
+    assert finish(purged_at + timedelta(days=34)) == "hidden"
+    assert finish(purged_at + timedelta(days=36)) == "erased"
+    assert stack.purge(dry_run=False, expected_record_sha256=stack.v1_sha).status_code == 200  # the retry now reads every store erased
+    assert UTC

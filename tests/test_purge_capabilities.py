@@ -13,7 +13,11 @@ def test_a_provider_with_a_purge_token_declares_purge_and_its_limits(tmp_path):
     body = capabilities(tmp_path, backup_retention_days=35)
 
     assert body["supports"]["purge"] is True
-    assert body["limits"]["purge_complete_days"] == 0 and body["limits"]["backup_retention_days"] == 35
+    assert body["limits"]["purge_complete_days"] == 35 and body["limits"]["backup_retention_days"] == 35
+
+
+def test_purge_complete_days_is_zero_without_backups(tmp_path):
+    assert capabilities(tmp_path)["limits"]["purge_complete_days"] == 0
 
 
 def test_the_retention_default_is_zero(tmp_path):
