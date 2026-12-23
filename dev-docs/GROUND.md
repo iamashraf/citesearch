@@ -32,7 +32,7 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 
 Unknown fields are ignored. Known fields are checked strictly. A larger `deadline_ms` than `GROUND_MAX_DEADLINE_MS` is cut to that value, never rejected. A larger `max_items` is cut to `GROUND_MAX_ITEMS`, never rejected.
 
-The call answers by the (cut) `deadline_ms`. There is no queue: a call over the concurrency cap gets a 503 `overloaded` at once, so waiting time is zero.
+The call answers by the (cut) `deadline_ms`. There is no queue: a call over the concurrency cap gets a 503 `overloaded` at once, so waiting time is zero. Each such reply adds 1 to `load.shed_total` (see "Load").
 
 Optional headers: `traceparent` and `tracestate`. See Logging.
 
@@ -67,7 +67,7 @@ Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"
 | 401 | `{"error":"unauthorized"}` | Missing or wrong token |
 | 422 | `{"error":"invalid","field":...}` | Invalid request, including a query over 300 characters |
 | 422 | `{"error":"unsupported_field","field":...}` | Non-empty `tags` |
-| 503 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached. `Retry-After` is whole seconds. A host tells it from a failed dependency by the error code |
+| 503 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached. `Retry-After` is a whole number of seconds (1), never an HTTP date, and never above the host's cap of 300. A host tells it from a failed dependency by the error code |
 | 503 | `{"error":"unavailable"}` | A dependency is down, or no token is configured |
 
 The other routes use the same body. Their codes are in `USAGE.md`.
@@ -88,6 +88,19 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 | `limits.max_item_chars` | The chunk size |
 | `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
 | `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
+
+### Load
+
+`GET /v1/capabilities` also returns `load`, four whole numbers. A host may use them to prefer a provider. They are never a correctness signal.
+
+| Field | Meaning |
+| --- | --- |
+| `in_flight` | Ground calls holding a slot now. A call that timed out stays counted until its worker thread ends, as it keeps its slot |
+| `queue_depth` | Always 0: there is no queue |
+| `queue_max` | Always 0: there is no queue |
+| `shed_total` | 503 `overloaded` replies since the process started |
+
+The counters live in the process and start at 0 on every restart. Reading capabilities takes no slot, so it works when every slot is busy and does not change `in_flight`. Invalid, refused (`reason: "refused"`) and timed-out calls are not shed. `p50_ms` and `p95_ms` are not sent.
 
 `index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true) and `supersedes_mode: "retain"`, so a PUT may send `keep_superseded`. `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
 
