@@ -21,7 +21,7 @@ BOM = chr(0xFEFF)
 MAX_TAGS, MAX_TAG_CHARS, MAX_TEXT_FIELD = 32, 64, 256
 BODY_SLACK = 16 * 1024  # the JSON around the text
 JSON_ESCAPE = 6  # a control character in ASCII-escaped JSON is six bytes
-HASHED = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source", "supersedes")
+HASHED = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source", "supersedes", "keep_superseded")
 
 
 class DocumentPut(BaseModel):
@@ -38,6 +38,7 @@ class DocumentPut(BaseModel):
     tags: list[str] = []
     approved_by: str | None = None
     source: str | None = None
+    keep_superseded: bool = False
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class DocumentRecord:
     supersedes: tuple[str, ...]
     approved_by: str
     source: str
+    keep_superseded: bool = False
 
 
 def max_ingest_body_bytes(settings: Settings) -> int:
@@ -66,8 +68,8 @@ def allowed_labels(settings: Settings) -> frozenset[str] | None:
 
 
 def record_sha256(fields: dict) -> str:
-    """sha256 of the canonical JSON (sorted keys, no spaces, no ASCII escapes) of the hashed fields; an absent, null, empty-string or empty-list optional is left out. Not revision, not content_sha256."""
-    kept = {key: fields[key] for key in HASHED if fields.get(key) not in (None, "", [])}
+    """sha256 of the canonical JSON (sorted keys, no spaces, no ASCII escapes) of the hashed fields; an absent, null, empty-string or empty-list optional is left out, and so is keep_superseded when it is false (tested by identity: 0 is not false). Not revision, not content_sha256."""
+    kept = {key: fields[key] for key in HASHED if fields.get(key) not in (None, "", []) and fields.get(key) is not False}
     return hashlib.sha256(json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
@@ -129,6 +131,8 @@ def build_record(document_id: str, put: DocumentPut, settings: Settings, today: 
     supersedes = sorted(set(put.supersedes))
     if document_id in supersedes or not all(DOCUMENT_ID.fullmatch(each) for each in supersedes):
         raise _invalid("supersedes")
+    if put.keep_superseded and not supersedes:
+        raise _invalid("keep_superseded")
     _check_tags(put.tags)
     for field in ("approved_by", "source"):
         value = getattr(put, field) or ""
@@ -142,9 +146,10 @@ def build_record(document_id: str, put: DocumentPut, settings: Settings, today: 
     fields = {
         "id": document_id, "text": put.text, "labels": labels, "effective_date": put.effective_date,
         "tags": sorted(set(put.tags)), "approved_by": put.approved_by, "source": put.source, "supersedes": supersedes,
+        "keep_superseded": put.keep_superseded,
     }  # fmt: skip
     return DocumentRecord(
         id=document_id, revision=put.revision, text=put.text, content_sha256=content_sha256, record_sha256=record_sha256(fields),
         labels=tuple(labels), effective_date=put.effective_date, tags=tuple(fields["tags"]), supersedes=tuple(supersedes),
-        approved_by=put.approved_by or "", source=put.source or "",
+        approved_by=put.approved_by or "", source=put.source or "", keep_superseded=put.keep_superseded,
     )  # fmt: skip
