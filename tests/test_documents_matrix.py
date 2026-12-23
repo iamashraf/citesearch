@@ -2,6 +2,7 @@
 # ruff: noqa: F811  (imported fixtures are used as arguments)
 
 import logging
+import re
 import os
 import shutil
 import threading
@@ -284,12 +285,15 @@ def test_pii_digits_in_a_put_never_reach_a_log_line_or_an_error_body(client, set
         cases += [client.put("/v1/documents/a", json=put_body(**good, revision=1, labels=["public"])), client.get("/v1/documents/a"), client.get("/v1/documents"), client.delete("/v1/documents/a")]
 
     assert {r.status_code for r in cases} >= {202, 413, 415, 422, 409}
-    secrets = (PII, PII_DIGITS, "4929", "9010")
+    secrets = (PII, PII_DIGITS)
+    groups = re.compile(r"(?<![0-9a-f])(4929|9010)(?![0-9a-f])")  # a hash prefix or request id may hold these digits by chance
     for response in cases:
         assert not any(secret in response.text or secret in str(response.headers) for secret in secrets)
+        assert not groups.search(response.text + str(response.headers))
     logged = "\n".join(f"{r.getMessage()} {r.exc_text or ''} {r.args}" for r in caplog.records)
     assert "document.write" in logged
     assert not any(secret in logged for secret in (*secrets, "belong to the customer"))
+    assert not groups.search(logged)
 
 
 def test_an_audit_line_cannot_be_forged_through_the_path_id(client, caplog):
