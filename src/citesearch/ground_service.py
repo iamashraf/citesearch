@@ -184,7 +184,7 @@ def _ingest_capabilities(settings: Settings) -> dict:
 def capabilities(settings: Settings) -> dict:
     ingest = _ingest_capabilities(settings)
     return {
-        "contract": "0.3",
+        "contract": "0.4",
         "provider": PROVIDER,
         "provenance": "quotable",
         "labels": list_labels(settings),

@@ -77,7 +77,7 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 
 ### Capabilities
 
-`GET /v1/capabilities` returns `contract: "0.3"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
+`GET /v1/capabilities` returns `contract: "0.4"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
 
 | Field | Value |
 | --- | --- |

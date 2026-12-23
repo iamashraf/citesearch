@@ -30,7 +30,7 @@ def retained(client, settings):
 def test_capabilities_declare_retain_and_still_no_as_of(settings):
     body = caps(settings)
 
-    assert body["contract"] == "0.3"  # S11 is not built, so the provider does not claim 0.4 yet
+    assert body["contract"] == "0.4"
     assert body["supports"] == {
         "draft": False, "as_of": False, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain",
     }

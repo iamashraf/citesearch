@@ -679,7 +679,7 @@ def test_capabilities_describe_the_provider_honestly(client, use_settings, monke
 
     body = client.get("/v1/capabilities").json()
 
-    assert body["contract"] == "0.3"
+    assert body["contract"] == "0.4"
     assert body["provider"]["name"] == "citesearch"
     assert body["provenance"] == "quotable"
     assert body["labels"] == ["hr", "public"]
