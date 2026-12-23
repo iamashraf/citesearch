@@ -173,8 +173,20 @@ def test_sixty_retained_near_duplicates_cannot_crowd_out_the_current_edition(own
 
     assert not hidden & set(seen), "a hidden edition reached the ranker"
     assert "fees-now" in {c.metadata.get("doc_id") for c in got}
+    assert "f" in {c.metadata.get("source_doc_id") for c in retrieve("late payment fee folder", settings, k=10)}  # a row with no doc_id survives the pre-rank filter
     assert len(got) <= 3
     assert not hidden & {c.metadata.get("doc_id") for c in got}
+
+
+def test_the_answer_cache_key_splits_on_include_superseded_and_on_the_index_generation(owned):
+    from citesearch.answer import _doc_cache_key
+
+    two_editions(owned)
+    first = _doc_cache_key("q", 5, owned, "q", frozenset({"public"}), False)
+    assert first != _doc_cache_key("q", 5, owned, "q", frozenset({"public"}), True)
+    with get_store(owned.index_dir).transaction() as draft:
+        draft.bump()
+    assert first != _doc_cache_key("q", 5, owned, "q", frozenset({"public"}), False)
 
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "citesearch"

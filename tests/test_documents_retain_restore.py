@@ -1,0 +1,191 @@
+"""Unrouting, withdrawing and restoring around retained editions (E17 and its neighbours), and the purge: DELETE of a retained edition erases it."""
+
+import json
+
+import pytest
+
+from citesearch import bm25_index
+from citesearch.documents_sweep import sweep
+from citesearch.documents_texts import text_dir
+from citesearch.index import load_index
+from tests.test_documents_commit import clock, committer, embedder, record, rows, settings, state, store  # noqa: F401
+from tests.test_documents_retain import A, B, C, TA, TB, TC, a_live, b_retains_a, land, live, put, refused, retain, seen  # noqa: F401
+
+
+def unroute_a(store, committer):
+    store.withdraw(A, "unrouted")
+    committer.clean(A)
+
+
+def restore_a(store, committer, **extra):
+    return land(store, committer, put(A, TA, effective_date="2025-01-01", **extra))
+
+
+def test_delete_of_the_target_withdraws_it_for_good(b_retains_a, store, committer, settings):  # E-21
+    store.withdraw(A, "withdrawn")
+    committer.clean(A)
+
+    assert seen(settings, include_superseded=True) == {B}
+    assert refused(store, put(A, TA, effective_date="2025-01-01")) == (409, "withdrawn", None)
+
+
+def test_the_purge_erases_the_text_from_state_rows_keyword_index_and_disk(b_retains_a, store, committer, settings, state):
+    token = live(state, A)["token"]
+    assert seen(settings, include_superseded=True) == {A, B}  # warms the keyword index with the text of A
+
+    version = state.snapshot().index_version
+    store.withdraw(A, "withdrawn")
+    assert state.snapshot().index_version != version
+    assert seen(settings, include_superseded=True) == {B}  # hidden at once, before the rows are cleaned
+    committer.clean(A)
+
+    assert load_index(settings).get(where={"doc_id": A})["ids"] == []
+    assert not any("first edition" in chunk.page_content for chunk in bm25_index.get_bm25_index(settings)[1])
+    assert not list(text_dir(settings.index_dir).glob(f"{A}.*"))
+    assert "first edition" not in (settings.index_dir / "documents" / "state.json").read_text()
+    assert token not in json.dumps(dict(state.snapshot().documents))
+
+
+def test_a_purged_edition_is_not_found_after_a_restart(b_retains_a, store, committer, settings):
+    store.withdraw(A, "withdrawn")  # the process dies before the row clean-up
+
+    from citesearch import index
+
+    with index._index_cache_lock:
+        index._index_cache.clear()
+    bm25_index.drop_cache()
+    sweep(settings, committer._state)  # what the next start does
+
+    assert load_index(settings).get(where={"doc_id": A})["ids"] == []
+    for include_superseded in (False, True):
+        assert seen(settings, include_superseded) == {B}
+        assert seen(settings, include_superseded, query="first edition fee") == {B}
+
+
+def test_the_successor_withdrawn_leaves_the_old_edition_retained(b_retains_a, store, committer, state, settings):  # E-22
+    store.withdraw(B, "withdrawn")
+
+    view = store.get(A)
+    assert (view["superseded_by"], view["valid_until"]) == (B, "2026-01-01")
+    assert seen(settings) == set()
+    assert seen(settings, include_superseded=True) == {A}
+    assert store.get(B)["supersedes"] == [A] and store.get(B)["effective_date"] == "2026-01-01"  # the tombstone keeps what it named
+
+
+def test_a_v03_tombstone_gains_no_fields(a_live, store, state):
+    store.withdraw(A, "withdrawn")
+
+    assert set(state.snapshot().documents[A]["tombstone"]) == {"withdrawn_at", "withdrawn_index_version", "revision"}
+
+
+def test_unrouting_and_putting_back_restores_a_retained_edition_never_current(b_retains_a, store, committer, state, settings):  # E-23
+    unroute_a(store, committer)
+    assert A not in state.snapshot().documents
+
+    assert restore_a(store, committer).outcome == "committed"
+
+    kept = live(state, A)
+    assert (kept["superseded_by"], kept["valid_until"], kept["superseded_index_version"]) == (B, "2026-01-01", state.snapshot().index_version)
+    assert seen(settings) == {B} and seen(settings, include_superseded=True) == {A, B}
+
+
+def test_a_restore_is_not_served_while_it_is_pending(b_retains_a, store, committer, settings):
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+
+    assert seen(settings, include_superseded=True) == {B}
+    assert store.get(A)["state"] == "pending"
+
+
+def test_a_restore_after_the_successor_was_withdrawn_is_still_retained(b_retains_a, store, committer, state, settings):  # E-49
+    store.withdraw(B, "withdrawn")
+    unroute_a(store, committer)
+
+    restore_a(store, committer)
+
+    assert live(state, A)["superseded_by"] == B and live(state, A)["valid_until"] == "2026-01-01"
+    assert seen(settings) == set()
+
+
+def test_a_restore_with_labels_the_successor_cannot_cover_is_422(store, committer, state):  # E-50
+    land(store, committer, put(A, TA, effective_date="2025-01-01", labels=["public", "verified"]))
+    land(store, committer, retain([A], labels=["public"]))
+    unroute_a(store, committer)
+
+    assert refused(store, put(A, TA, effective_date="2025-01-01", labels=["verified"])) == (422, "invalid", "labels")
+    assert A not in state.snapshot().documents
+
+
+def test_a_rev2_of_the_successor_after_the_target_was_unrouted_is_accepted(b_retains_a, store, committer, state):  # E-51
+    unroute_a(store, committer)
+
+    assert land(store, committer, retain([A], TB + "\nMore.\n", revision=2)).outcome == "committed"
+
+    assert A not in state.snapshot().documents
+    restore_a(store, committer)
+    assert live(state, A)["superseded_by"] == B
+
+
+def test_a_tombstone_put_cannot_take_the_id_of_an_unrouted_retained_edition(b_retains_a, store, committer, state):  # E-53
+    unroute_a(store, committer)
+
+    assert refused(store, put("fees-d", TC, supersedes=[A])) == (409, "superseded", "supersedes")
+    assert A not in state.snapshot().documents
+    restore_a(store, committer)
+    assert live(state, A)["superseded_by"] == B
+
+
+@pytest.mark.parametrize("extra", [{"supersedes": [B], "keep_superseded": True}, {"supersedes": [C]}])
+def test_a_restore_that_names_anything_is_422_and_stores_nothing(extra, b_retains_a, store, committer, state):  # E-62
+    land(store, committer, put(C, TC, effective_date="2026-02-01"))
+    unroute_a(store, committer)
+
+    assert refused(store, put(A, TA, effective_date="2025-01-01", **extra)) == (422, "invalid", "supersedes")
+
+    assert A not in state.snapshot().documents
+    assert "superseded_by" not in live(state, C) and live(state, B)["revision"] == 1
+
+
+def test_the_immediate_successor_wins_when_several_records_name_the_id(b_retains_a, store, committer, state):  # E-63
+    land(store, committer, retain([A, B], TC, C, effective_date="2026-02-01"))
+    unroute_a(store, committer)
+
+    restore_a(store, committer)
+
+    assert (live(state, A)["superseded_by"], live(state, A)["valid_until"]) == (B, "2026-01-01")
+
+
+def test_a_flattened_list_replayed_after_an_unroute_is_accepted(b_retains_a, store, committer, state):  # E-65
+    unroute_a(store, committer)
+
+    land(store, committer, retain([A, B], TC, C, effective_date="2026-02-01"))
+
+    assert A not in state.snapshot().documents and live(state, B)["superseded_by"] == C
+
+
+def test_unrouting_the_successor_leaves_a_dangling_edition_that_still_hides(b_retains_a, store, committer, state, settings):  # E-66
+    store.withdraw(B, "unrouted")
+    committer.clean(B)
+
+    assert store.get(A)["superseded_by"] == B and seen(settings) == set()
+    unroute_a(store, committer)
+    restore_a(store, committer)  # nothing names A any more: stored current, as in v0.3
+    assert "superseded_by" not in live(state, A) and seen(settings) == {A}
+
+
+def test_a_restore_whose_successor_vanishes_before_the_commit_fails_closed(b_retains_a, store, committer, state):
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    store.withdraw(B, "unrouted")
+
+    assert committer.commit_next().outcome == "failed"
+
+    assert "live" not in state.snapshot().documents[A] and store.get(A)["error"] == {"code": "superseded"}
+
+
+def test_a_target_that_names_an_id_holds_the_retain_record_across_a_later_withdrawal_of_the_target(b_retains_a, store, committer, state):
+    store.withdraw(A, "withdrawn")
+    committer.clean(A)
+
+    assert land(store, committer, retain([A], TB + "\nMore.\n", revision=2)).outcome == "committed"  # E7 still holds, A stays withdrawn
+    assert store.get(A)["state"] == "withdrawn"

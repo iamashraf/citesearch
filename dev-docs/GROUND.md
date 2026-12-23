@@ -24,7 +24,7 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 | `query` | Required. 1 to 300 characters, not blank, no control characters other than tab, newline and carriage return |
 | `labels` | Required. At least one label |
 | `deadline_ms` | Required. Integer, at least 1 |
-| `include_superseded` | Optional. Default false |
+| `include_superseded` | Optional. Default false. True adds retained editions |
 | `max_items` | Optional. Capped by `GROUND_MAX_ITEMS` |
 | `want_draft` | Accepted and ignored. No draft is made |
 | `as_of`, `tags` | Rejected with 422 `unsupported_field` when set (see below) |
@@ -88,7 +88,7 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 | `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
 | `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
 
-`index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true) and `include_superseded` becomes false: a superseded document is tombstoned and its text deleted, so a request with `include_superseded` still returns only current documents, `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
+`index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true) and `supersedes_mode: "retain"`, so a PUT may send `keep_superseded`. `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
 
 ## Input rail
 
@@ -113,11 +113,13 @@ Tests: `tests/test_ground_rail.py` has 85 attacks (all refused), 42 hand-written
 
 A document is visible only if it has labels and every one of them is in the request `labels`. An unlabelled document is visible to nobody. A label the index does not know grants nothing. Superseded documents are hidden unless `include_superseded` is true.
 
-Label and superseded filtering reuse the code behind `/v1/ask`, and run before the merge and rerank. To keep unlabelled sources hidden from the host, leave `DEFAULT_DOC_LABELS` empty.
+One function, `access.servable`, decides this for every read path (ground, `/v1/ask`, the source list). A row of the document API is judged by the state file, read once per request: its token must be live, and an edition that a later one replaced shows only on `include_superseded`. The row's own `superseded_by` may only hide it. Rows of other writers (folder documents) keep the row metadata rule. A test fails if a module outside `access.py` calls the older helpers or reads `superseded_by` from a row.
+
+The filter runs before the merge and rerank. Retained editions are also left out of the vector search (a Chroma `doc_id` filter) and the BM25 scoring (a weight mask) before the top candidates are taken, so near-duplicate editions cannot fill the pool. No recall figure has been measured for this. To keep unlabelled sources hidden from the host, leave `DEFAULT_DOC_LABELS` empty.
 
 ## Not supported
 
-- **`as_of`.** `superseded_by` names a file and carries no date, so "superseded as of a date" cannot be answered. A request with `as_of` gets 422, and `supports.as_of` is false.
+- **`as_of`.** Folder documents carry no `valid_until`, so "in force on a date" cannot be answered for a mixed corpus. A request with `as_of` gets 422, and `supports.as_of` is false. Past questions use `include_superseded` and a range filter in the host.
 - **`tags`.** Chunks carry no tags. A request with non-empty `tags` gets 422.
 
 ## Settings
@@ -166,7 +168,12 @@ The PUT checks the record, stores the raw text and answers 202. The API process 
 - **Revisions.** A PUT is compared with the newest accepted revision, pending or live. `revision` defaults to 1. `content_sha256` is the sha256 of the raw text bytes before any cleaning.
 - **Failures.** Ollama down: the record stays pending and retries after 5 seconds, doubling to a cap of 120. After 6 attempts or 10 minutes it is `failed` with code `unavailable`. A missing or altered text file fails at once as `internal`. A failed new revision never takes down the live one.
 - **Start.** The app creates the state file, records the embeddings backend and model in it, and refuses to start if they change. It skips the seed corpus, so the provider starts empty. A sweep removes rows and texts that no record names and makes every pending record due.
-- **Supersedes.** The ids a PUT names are tombstoned in the same swap as the commit, and an id the service never held gets a tombstone too (contract rule I4). A later PUT of that id is 409 `withdrawn` until a DELETE with `reason=unrouted` frees it. `MAX_TOMBSTONES` bounds these.
+- **Supersedes.** Without `keep_superseded`, the ids a PUT names are tombstoned in the same swap as the commit, and an id the service never held gets a tombstone too (contract rule I4). A later PUT of that id is 409 `withdrawn` until a DELETE with `reason=unrouted` frees it. `MAX_TOMBSTONES` bounds these.
+- **Retained editions.** A PUT with `keep_superseded: true` and a non-empty `supersedes` keeps the named documents. Default is false, so a PUT without it tombstones as before and its `record_sha256` is unchanged. `keep_superseded` is hashed only when true. In the commit swap each current target gets `superseded_by`, `valid_until` (the successor's `effective_date`) and `superseded_index_version`. Its revision, hashes, labels, rows and text do not change, and it still counts toward `max_documents`. `GET`, the list and a ground item with `include_superseded` show `superseded_by`. A ground item carries `valid_until` only when it has one.
+- **Retain rules.** A target must be current, already superseded by this id or by another target of the same PUT, or withdrawn (200, nothing kept). An id the service never held is 422 `supersedes`. A target superseded by another id is 409 `superseded`. The successor's labels must be a subset of each current target's labels, else 422 `labels`. A later revision of a retain record must keep `keep_superseded`, its targets and its `effective_date`. A PUT of a superseded id is 409 `superseded` unless it repeats the stored revision exactly. A tombstone PUT may not name a retained edition (409 `superseded`).
+- **Async checks.** The targets are checked again at commit. A target with a newer pending revision keeps its live revision and the pending one fails with error `superseded`. A target with no live revision fails the new PUT with `invalid` on `supersedes`. A pending revision never goes live over an edition that was superseded after it was accepted.
+- **Restore.** After `DELETE ?reason=unrouted` of a retained edition, a later PUT of that id (no `supersedes`) is stored as a retained edition, never current, while a retain record or the tombstone of one still names it. The tombstone of a retain record keeps `supersedes` and `effective_date` for this. State files written before this change need no migration: the new fields are optional.
+- **Purge.** `DELETE ?reason=withdrawn` of a retained edition erases it: the index version moves, the edition is hidden at once, and the committer then deletes its rows and text files and drops the resident BM25 index. A sweep repeats it after a crash. The state file never holds text.
 - **DELETE.** The state write hides the document at once. The committer task then removes its rows and texts in the background, and the sweep repeats it at the next start if that fails.
 - **Ownership.** The app refuses to claim an `INDEX_DIR` that the CLI, the worker or the seed already wrote (a `.generation` or `.seeded` file). An index with a state file refuses `build_index`, `remove_sources`, prune and seeding, so the CLI and the NATS worker cannot write it. Use a dedicated `INDEX_DIR`. An index without a state file, written by the worker while the API reads, gets a fresh Chroma client when its generation moves, so vector search sees the new rows.
 - **Logs.** Each write logs one `document.write` line with the id, revision, a hash prefix, both index versions, the result and the trace id. It never holds text, titles or label values.

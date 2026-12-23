@@ -422,7 +422,7 @@ def test_capabilities_declare_contract_0_3_with_the_ingest_keys_when_the_token_i
     body = caps(settings)
 
     assert body["contract"] == "0.3"
-    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": False, "tags": False, "ingest": True, "ingest_async": True}
+    assert body["supports"] == {"draft": False, "as_of": False, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain"}
     assert body["limits"]["max_document_bytes"] == 65536
     assert body["limits"]["max_documents"] == 1000
     assert body["limits"]["max_ingest_body_bytes"] == 6 * 65536 + 16384
@@ -580,7 +580,7 @@ def test_a_newline_in_a_path_id_cannot_forge_a_second_audit_line(client, caplog)
     assert " id=invalid " in lines[0] and "forged" not in lines[0]
 
 
-def test_a_superseded_document_is_gone_even_with_include_superseded_and_the_capability_says_so(client, settings):
+def test_a_superseded_document_without_keep_superseded_is_gone_even_with_include_superseded(client, settings):
     put(client, "old-fees")
     commit(settings)
     put(client, "new-fees", supersedes=["old-fees"])
@@ -591,7 +591,7 @@ def test_a_superseded_document_is_gone_even_with_include_superseded_and_the_capa
     shown = {item["document_id"] for item in ground.post("/v1/ground", json=body).json()["evidence"]}
 
     assert shown == {"new-fees"}
-    assert ground.get("/v1/capabilities").json()["supports"]["include_superseded"] is False
+    assert ground.get("/v1/capabilities").json()["supports"]["include_superseded"] is True  # retain is on, but this PUT did not ask for it
 
 
 def test_supersedes_naming_an_unknown_id_tombstones_it_and_only_unrouted_frees_it(client, settings):
