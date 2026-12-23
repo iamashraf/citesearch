@@ -1,6 +1,7 @@
 """Makes the index the document API's: one state file, and the embeddings it was built with."""
 
 from citesearch.config import Settings
+from citesearch.documents_ledger import replay
 from citesearch.index import embedding_model_name
 from citesearch.index_state import get_store
 
@@ -16,3 +17,4 @@ def claim_index(settings: Settings) -> None:
             draft.mark()
         elif draft.embeddings != wanted:
             raise ValueError(f"the index was built with embeddings {draft.embeddings}, this start uses {wanted}")
+    replay(settings)  # before anything serves: a restored state file must not bring a purged id back

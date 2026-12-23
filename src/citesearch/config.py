@@ -100,6 +100,7 @@ class Settings(BaseSettings):
     write_token_file: Path | None = None  # bearer token for /v1/ingest and /v1/index; unset = those routes refuse every call
     documents_token_file: Path | None = None  # bearer token for /v1/documents; unset = those routes are not mounted
     purge_token_file: Path | None = None  # bearer token for POST /v1/documents/{id}/purge and GET /v1/documents/{id}; unset = purge answers 422 unsupported
+    purge_ledger_file: Path | None = None  # append-only purge ledger; unset = INDEX_DIR/documents/purge-ledger.jsonl. Point it outside INDEX_DIR so a restore of that directory cannot take it back
     backup_retention_days: int = Field(default=0, ge=0)  # operator-set: days a backup that holds purged text lives; reported in capabilities and the purge receipt
     max_document_bytes: int = Field(default=65536, ge=1)  # largest PUT text; sized so a commit embeds well inside the fail bound
     max_documents: int = Field(default=1000, ge=1, le=20000)  # live plus pending documents; as_of can put every id in one Chroma $nin list, which fails near 40000
