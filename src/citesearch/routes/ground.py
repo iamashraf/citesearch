@@ -43,7 +43,7 @@ async def ground(
     try:
         body = await ground_service.ground(request, settings, retriever)
     except Overloaded:
-        return error_response(429, "overloaded", rid)
+        return error_response(503, "overloaded", rid)  # S11: hosts tell this from a failed dependency by the error code, never the status
     except Exception as error:
         logger.warning("ground unavailable: %s", type(error).__name__)
         return error_response(503, "unavailable", rid)

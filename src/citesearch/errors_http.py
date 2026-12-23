@@ -38,7 +38,7 @@ def error_response(
     headers = dict(headers or {})
     if status in (429, 503):
         headers["Retry-After"] = str(RETRY_MS // 1000)
-    if status == 429:
+    if status == 429 or error == "overloaded":
         body["retry_after_ms"] = RETRY_MS
     if request_id:
         body["request_id"] = request_id

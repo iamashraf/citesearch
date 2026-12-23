@@ -31,7 +31,7 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 
 Unknown fields are ignored. Known fields are checked strictly. A larger `deadline_ms` than `GROUND_MAX_DEADLINE_MS` is cut to that value, never rejected. A larger `max_items` is cut to `GROUND_MAX_ITEMS`, never rejected.
 
-The call answers by the (cut) `deadline_ms`. There is no queue: a call over the concurrency cap gets a 429 at once, so waiting time is zero.
+The call answers by the (cut) `deadline_ms`. There is no queue: a call over the concurrency cap gets a 503 `overloaded` at once, so waiting time is zero.
 
 Optional headers: `traceparent` and `tracestate`. See Logging.
 
@@ -66,7 +66,7 @@ Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"
 | 401 | `{"error":"unauthorized"}` | Missing or wrong token |
 | 422 | `{"error":"invalid","field":...}` | Invalid request, including a query over 300 characters |
 | 422 | `{"error":"unsupported_field","field":...}` | `as_of` or non-empty `tags` |
-| 429 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached |
+| 503 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached. `Retry-After` is whole seconds. A host tells it from a failed dependency by the error code |
 | 503 | `{"error":"unavailable"}` | A dependency is down, or no token is configured |
 
 The other routes use the same body. Their codes are in `USAGE.md`.
@@ -156,7 +156,7 @@ A host can add, replace and withdraw documents. The write token (`DOCUMENTS_TOKE
 | `GET /v1/documents/{id}` | The state, never the text. 404 for an unknown id |
 | `GET /v1/documents` | Records ordered by id (code point), 100 per page. `cursor`, `state` and `updated_since` (a time with a zone, else 422) filter it |
 
-Errors use the shared body. A PUT is refused with 413 (body, text or `documents` over a limit), 415, 422 (`invalid` with the field, or `sha_mismatch`), 403 (`label_not_allowed`) or 409 (`stale_revision`, `revision_conflict`, `withdrawn`). A wait on the writer lock over 10 seconds is 503 `busy`.
+Errors use the shared body. A PUT is refused with 413 (body, text or `documents` over a limit), 415, 422 (`invalid` with the field, or `sha_mismatch`), 403 (`label_not_allowed`) or 409 (`stale_revision`, `revision_conflict`, `withdrawn`, `superseded`). A wait on the writer lock over 10 seconds is 503 `busy`.
 
 ### How a PUT becomes visible
 

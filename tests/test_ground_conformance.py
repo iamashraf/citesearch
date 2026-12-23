@@ -187,7 +187,7 @@ def test_no_query_text_or_token_reaches_the_logs(client, monkeypatch, caplog):
     assert TOKEN not in caplog.text
 
 
-async def test_over_capacity_is_429_with_retry_after(app, indexed, monkeypatch, dependency_overrides):
+async def test_over_capacity_is_503_overloaded_with_retry_after(app, indexed, monkeypatch, dependency_overrides):
     indexed.ground_max_concurrency = 1
     ground_service._slots.cache_clear()
     gate, started = threading.Event(), threading.Event()
@@ -205,7 +205,7 @@ async def test_over_capacity_is_429_with_retry_after(app, indexed, monkeypatch, 
 
         response = await aclient.post("/v1/ground", json=BODY)
 
-        assert response.status_code == 429
+        assert (response.status_code, response.json()["error"]) == (503, "overloaded")
         assert int(response.headers["Retry-After"]) >= 1
         assert set(response.json()) <= ERROR_KEYS
         gate.set()

@@ -532,7 +532,7 @@ async def apost(aclient, **overrides):
 
 async def until_not_busy(aclient):
     deadline = time.monotonic() + 5
-    while (response := await apost(aclient)).status_code == 429 and time.monotonic() < deadline:
+    while (response := await apost(aclient)).status_code == 503 and response.json()["error"] == "overloaded" and time.monotonic() < deadline:
         await asyncio.sleep(0.01)
     return response
 
@@ -574,13 +574,13 @@ async def test_a_timed_out_request_keeps_its_slot_until_the_worker_ends(aclient,
 
     assert (await apost(aclient, deadline_ms=50)).json()["reason"] == "deadline"
     assert started.is_set() and not finished.is_set()
-    assert (await apost(aclient)).status_code == 429
+    assert (await apost(aclient)).json()["error"] == "overloaded"
 
     gate.set()
     assert (await until_not_busy(aclient)).status_code == 200
 
 
-async def test_over_capacity_is_429_with_retry_after_and_a_fixed_body(aclient, slow_retrieve, use_settings):
+async def test_over_capacity_is_503_overloaded_with_retry_after_and_a_fixed_body(aclient, slow_retrieve, use_settings):
     gate, started, _ = slow_retrieve
     use_settings(ground_max_concurrency=1)
     first = asyncio.ensure_future(apost(aclient, deadline_ms=5000))
@@ -588,7 +588,8 @@ async def test_over_capacity_is_429_with_retry_after_and_a_fixed_body(aclient, s
 
     response = await apost(aclient)
 
-    assert response.status_code == 429
+    assert response.status_code == 503  # S11: the error code, not the status, tells it from a failed dependency
+    assert re.fullmatch(r"[0-9]+", response.headers["Retry-After"])  # E-55: delta-seconds, never an HTTP date
     assert response.headers["Retry-After"] == "1"
     assert error_body(response) == {"error": "overloaded", "retry_after_ms": 1000}
     gate.set()
