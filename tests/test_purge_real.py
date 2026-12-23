@@ -66,7 +66,9 @@ def test_the_other_documents_rows_and_vectors_survive_the_rebuild_unchanged(stac
 def test_after_the_purge_no_file_holds_the_text_or_the_vector_and_the_old_segment_is_gone(stack):
     stack.retain_v1()
     mine = {row: value for row, value in rows_of(stack).items() if row.startswith("doc:runbook-v1:")}
-    vectors = [__import__("numpy").array(vec, dtype="float32").tobytes() for _, vec in mine.values()]
+    as_bytes = lambda vec: __import__("numpy").array(vec, dtype="float32").tobytes()  # noqa: E731
+    kept_bytes = {as_bytes(vec) for row, (_, vec) in rows_of(stack).items() if row not in mine}  # the fake embedder has few distinct vectors
+    vectors = [vector for vector in (as_bytes(vec) for _, vec in mine.values()) if vector not in kept_bytes]
     first = disk_bytes(stack)
     assert MARKER.encode() in first  # the scan can see the text
     assert any(vector in first for vector in vectors)  # and the vectors
