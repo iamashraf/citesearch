@@ -18,7 +18,7 @@ from citesearch.access import _day, caller_labels, edition_of
 from citesearch.config import Settings
 from citesearch import ground_guard, ground_rail
 from citesearch.ground_breaker import Breaker
-from citesearch.embeddings import embed_query_cap
+from citesearch.embeddings import embed_query_cap, get_embeddings
 from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
 from citesearch.index import CHUNK_SIZE, get_index_version, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
@@ -27,6 +27,7 @@ from citesearch.retrieve import RetrievedChunks, VectorSearchFailed, fail_fast
 logger = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 300
+PROBE_TEXT = "breaker probe"  # fixed: a probe never carries caller text
 PROVIDER = {"name": "citesearch", "version": version("citesearch")}
 
 Retriever = Callable[..., RetrievedChunks]
@@ -236,6 +237,18 @@ def _breaker(failures: int, open_seconds: int) -> Breaker:
     return Breaker(failures, open_seconds)
 
 
+def _probe(breaker: Breaker, settings: Settings) -> None:
+    """The half-open probe, off the request path: one embed of fixed text with its own longer timeout. Always reports, so the breaker is never left half open."""
+    embed_query_cap.set(settings.ground_breaker_probe_timeout_ms / 1000)  # this thread has its own context
+    try:
+        get_embeddings(settings).embed_query(PROBE_TEXT)
+    except Exception:
+        logger.warning("ground breaker probe failed", exc_info=True)
+        breaker.failure()
+    else:
+        breaker.success()
+
+
 def _release(slots: _Slots, work: asyncio.Future) -> None:
     """Frees the slot when the worker thread ends, not when the response is sent: a timed-out retrieve keeps running."""
     work.cancelled() or work.exception()
@@ -315,7 +328,10 @@ async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever
             slots.hit(rule)  # a refusal never takes a slot, so it is never shed
             return _response(settings, request, "none", [], "out_of_scope")
         flagged = rule
-    if wait := _breaker(settings.ground_breaker_failures, settings.ground_breaker_open_seconds).admit():  # open: no slot, no embed call
+    breaker = _breaker(settings.ground_breaker_failures, settings.ground_breaker_open_seconds)
+    if wait := breaker.admit():  # not closed: no slot, no caller embed call
+        if breaker.start_probe():
+            threading.Thread(target=_probe, args=(breaker, settings), daemon=True).start()
         raise Unavailable(wait)
     if not slots.acquire():
         raise Overloaded

@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 
 class Breaker:
-    """Closed until `failures` in a row; then open for `open_seconds`; then half open, where one call at a time may probe. A probe that succeeds closes it, one that fails opens it again."""
+    """Closed until `failures` in a row; then open for `open_seconds`; then half open, where one background probe at a time runs. A probe that succeeds closes it, one that fails opens it again. No caller is ever the probe."""
 
     def __init__(self, failures: int, open_seconds: int, clock: Callable[[], float] = time.monotonic):
         self._limit, self._open_seconds, self._clock = failures, open_seconds, clock
@@ -33,15 +33,18 @@ class Breaker:
         """0 lets the call through. Otherwise the whole seconds to wait, rounded up and never 0."""
         with self._lock:
             now = self._clock()
-            state = self._state(now)
-            if state == "closed":
+            if self._state(now) == "closed":
                 return 0
-            if state == "open":
-                return math.ceil(self._open_seconds - (now - self._opened_at))
-            if self._probe_at is None or now - self._probe_at >= self._open_seconds:  # a probe that never reported does not block the next one for ever
+            return max(1, math.ceil(self._open_seconds - (now - self._opened_at)))  # half open: 1
+
+    def start_probe(self) -> bool:
+        """True once per half-open period: the caller must run the probe and report success() or failure()."""
+        with self._lock:
+            now = self._clock()
+            if self._state(now) == "half_open" and self._probe_at is None:
                 self._probe_at = now
-                return 0
-            return 1
+                return True
+            return False
 
     def success(self) -> None:
         with self._lock:

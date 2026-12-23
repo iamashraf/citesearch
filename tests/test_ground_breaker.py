@@ -57,31 +57,27 @@ def test_a_failure_while_open_does_not_extend_it(clock):
     assert (breaker.admit(), breaker.opens_total) == (6, 1)
 
 
-def test_after_the_open_time_one_probe_is_let_through_and_success_closes_it(clock):
+def test_after_the_open_time_it_is_half_open_and_only_one_probe_starts(clock):
     breaker = tripped(clock)
     clock.now += 10
 
     assert breaker.state == "half_open"
-    assert breaker.admit() == 0
-    assert breaker.admit() == 1  # the probe is out: others wait
+    assert breaker.admit() == 1  # no call passes: the probe is not a caller's
+    assert (breaker.start_probe(), breaker.start_probe()) == (True, False)
     breaker.success()
 
     assert (breaker.state, breaker.admit()) == ("closed", 0)
 
 
+def test_no_probe_while_open_or_closed(clock):
+    assert Breaker(3, 10, clock).start_probe() is False
+    assert tripped(clock).start_probe() is False
+
+
 def test_a_failed_probe_opens_it_again_for_the_full_time(clock):
     breaker = tripped(clock)
     clock.now += 10
-    breaker.admit()
+    breaker.start_probe()
     breaker.failure()
 
     assert (breaker.state, breaker.admit(), breaker.opens_total) == ("open", 10, 2)
-
-
-def test_a_probe_that_never_reports_is_replaced_after_the_open_time(clock):
-    breaker = tripped(clock)
-    clock.now += 10
-    breaker.admit()
-    clock.now += 10
-
-    assert breaker.admit() == 0

@@ -6,6 +6,7 @@ import re
 import socket
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
@@ -1252,21 +1253,86 @@ def test_retry_after_is_seconds_left_integer(client, ollama, breaker):
     assert response.headers["Retry-After"] == "7"
 
 
-def test_half_open_probe_closes_on_success(client, ollama, breaker):
+def until(condition, seconds=3.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return condition()
+
+
+def test_half_open_probe_runs_in_the_background_and_closes_on_success(client, ollama, breaker):
     trip(client, ollama)
     breaker.clock.now += 10
     ollama.mode = "ok"
+    calls = ollama.calls
 
+    response, elapsed = timed_post(client)
+
+    assert (response.status_code, elapsed < 0.3) == (503, True)  # the caller never carries the probe
+    assert response.headers["Retry-After"] == "1"
+    assert until(lambda: breaker.state == "closed")
+    assert ollama.calls == calls + 1
     assert post(client).status_code == 200
-    assert client.get("/v1/capabilities").json()["breaker"]["state"] == "closed"
 
 
-def test_half_open_probe_that_fails_opens_it_again(client, ollama, breaker):
+def test_probe_survives_a_slow_cold_model_load(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode, ollama.delay = "ok", 1.5  # the model loads: far over the 250 ms ground cap
+
+    for _ in range(3):
+        response, elapsed = timed_post(client)
+        assert (response.status_code, elapsed < 0.3) == (503, True)
+    assert breaker.state == "half_open"
+    assert until(lambda: breaker.state == "closed", 4)
+    assert breaker.opens_total == 1
+
+
+def test_probe_that_fails_opens_it_again_for_the_full_time(client, ollama, breaker):
     trip(client, ollama)
     breaker.clock.now += 10
 
     assert post(client).status_code == 503
-    assert client.get("/v1/capabilities").json()["breaker"] == {"state": "open", "opens_total": 2}
+    assert until(lambda: breaker.state == "open")
+    assert breaker.opens_total == 2
+    assert post(client).headers["Retry-After"] == "10"
+
+
+def test_concurrent_calls_make_one_probe(client, ollama, breaker):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode, ollama.delay = "ok", 0.5
+    calls = ollama.calls
+
+    with ThreadPoolExecutor(4) as pool:
+        responses = list(pool.map(lambda _: post(client), range(4)))
+
+    assert {r.status_code for r in responses} == {503}
+    assert until(lambda: breaker.state == "closed")
+    assert ollama.calls == calls + 1
+
+
+def test_probe_sends_fixed_text_never_the_callers(client, ollama, breaker, monkeypatch):
+    trip(client, ollama)
+    breaker.clock.now += 10
+    ollama.mode = "ok"
+    sent = []
+    monkeypatch.setattr("citesearch.embeddings.requests.post", lambda url, json=None, timeout=None: sent.append(json["prompt"]) or ollama.post(url, json, timeout))
+
+    post(client, query="secret caller words")
+
+    assert until(lambda: breaker.state == "closed")
+    assert sent == [ground_service.PROBE_TEXT]
+
+
+def test_probe_timeout_setting_is_validated():
+    assert make_settings().ground_breaker_probe_timeout_ms == 5000
+    for bad in (249, 30001):
+        with pytest.raises(ValueError):
+            make_settings(ground_breaker_probe_timeout_ms=bad)
+    assert make_settings(ground_breaker_probe_timeout_ms=250).ground_breaker_probe_timeout_ms == 250
 
 
 def trickle_server():
@@ -1323,6 +1389,8 @@ def test_a_trickling_embed_is_a_503_inside_the_wall_clock_cap(client, ollama, br
     finally:
         stop.set()
         server.close()
+
+
 
 
 def test_other_failures_and_refusals_do_not_count(client, fake_retrieve, breaker, dependency_overrides):
