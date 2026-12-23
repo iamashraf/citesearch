@@ -23,7 +23,7 @@ def make_settings(tmp_path, purge: str | None = PURGE, **extra) -> Settings:
         if token is not None:
             files[f"{name}_token_file"] = tmp_path / f"{name}.token"
             files[f"{name}_token_file"].write_text(token + "\n")
-    return Settings(serve_mode="full", index_dir=tmp_path / "index", **files, **extra)
+    return Settings(serve_mode="full", rerank_enabled=False, index_dir=tmp_path / "index", **files, **extra)
 
 
 def bearer(token: str) -> dict:

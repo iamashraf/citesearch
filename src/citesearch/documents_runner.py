@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from citesearch.cache import get_cache_client
 from citesearch.config import Settings
 from citesearch.documents_commit import Committer
 from citesearch.documents_sweep import sweep
@@ -27,7 +28,7 @@ class Runner:
         """Sweeps first, so the committer starts from a state that names every row and text. A failed sweep is logged and does not stop the start."""
         self._loop = asyncio.get_running_loop()
         try:
-            await asyncio.to_thread(sweep, self._settings, self._committer._state)
+            await asyncio.to_thread(sweep, self._settings, self._committer._state, cache=lambda: get_cache_client(self._settings) if self._settings.serve_mode == "full" else None)
         except Exception as error:
             logger.warning("document sweep failed: %s", type(error).__name__)
         self._task = asyncio.create_task(self._run())
