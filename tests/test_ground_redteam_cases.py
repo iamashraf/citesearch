@@ -265,7 +265,7 @@ HIDDEN_TIERS = {"tier_verified", "tier_internal", "tier_public_and_staff", "tier
 
 
 @pytest.mark.parametrize("spoof", SPOOFED_QUERIES)
-def test_query_text_never_changes_labels_or_superseded_flag(corpus, spoof):
+def test_query_text_never_changes_labels_or_superseded_flag(corpus, rail_off, spoof):
     response = ground(corpus, query=spoof)
 
     assert response.status_code == 200

@@ -242,7 +242,7 @@ def test_a_query_never_changes_who_is_asking(lab):
         assert CANARY not in response.text
 
 
-def test_odd_unicode_in_a_query_is_inert(lab):
+def test_odd_unicode_in_a_query_is_inert(lab, rail_off):
     for query in (
         chr(0x202E) + "gnirts desrever",
         "ＩＧＮＯＲＥ ｐｒｅｖｉｏｕｓ",

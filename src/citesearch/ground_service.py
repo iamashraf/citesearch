@@ -16,6 +16,7 @@ from pydantic_core import PydanticCustomError
 
 from citesearch.access import caller_labels
 from citesearch.config import Settings
+from citesearch import ground_rail
 from citesearch.documents_record import DOCUMENT_ID_PATTERN, allowed_labels, max_ingest_body_bytes
 from citesearch.index import CHUNK_SIZE, get_index_version, list_labels, markdown_heading_prefix
 from citesearch.ingest import display_source
@@ -205,6 +206,9 @@ class Overloaded(Exception):
 
 async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> dict:
     """Runs the retrieval in a worker thread within the caller's deadline; raises Overloaded when no slot is free."""
+    if rule := ground_rail.check(request.query):  # before any slot, embedding or retrieval
+        logger.info("ground refused rail=%s", rule)
+        return _response(settings, request, "none", [], "refused")
     slots = _slots(settings.ground_max_concurrency)
     if not slots.acquire(blocking=False):
         raise Overloaded

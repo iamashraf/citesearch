@@ -108,3 +108,9 @@ def graph_cache(monkeypatch):
     for module in ("graph_extract", "community"):
         monkeypatch.setattr(f"citesearch.{module}.get_cache_client", lambda settings: fake, raising=False)
     return fake
+
+
+@pytest.fixture
+def rail_off(monkeypatch):
+    """Turns the ground input rail off, so a test can prove the label gate holds when a hostile query gets past it."""
+    monkeypatch.setattr("citesearch.ground_service.ground_rail.check", lambda query: None)
