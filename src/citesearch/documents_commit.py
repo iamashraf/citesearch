@@ -117,11 +117,8 @@ class Committer:
                 return self._give_up(draft, document_id, "superseded")
             retained, restored = [], None
             try:
-                if pending.get("restore"):
-                    if (restored := successor(draft.documents, draft.naming, document_id)) is None:
-                        raise HttpError(409, "superseded")
-                    if restored[2] is not None and not set(restored[2]["labels"]) <= set(pending["labels"]):
-                        raise HttpError(422, "invalid", field="labels")
+                if not entry.get("live") and draft.naming.get(document_id):  # E17 from the state, not the pending flag
+                    restored = successor(draft.documents, draft.naming, document_id)
                 elif pending.get("keep_superseded"):
                     retained, withdrawn = check_retain_targets(draft.documents, document_id, pending["supersedes"], at_commit=True)
                     check_labels(draft.documents, document_id, pending["labels"], pending["supersedes"])

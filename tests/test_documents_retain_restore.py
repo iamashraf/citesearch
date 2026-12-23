@@ -1,6 +1,7 @@
 """Unrouting, withdrawing and restoring around retained editions (E17 and its neighbours), and the purge: DELETE of a retained edition erases it."""
 
 import json
+from datetime import timedelta
 
 import pytest
 
@@ -8,8 +9,9 @@ from citesearch import bm25_index
 from citesearch.documents_sweep import sweep
 from citesearch.documents_texts import text_dir
 from citesearch.index import load_index
+from citesearch.retrieve import retrieve
 from tests.test_documents_commit import clock, committer, embedder, record, rows, settings, state, store  # noqa: F401
-from tests.test_documents_retain import A, B, C, TA, TB, TC, a_live, b_retains_a, land, live, put, refused, retain, seen  # noqa: F401
+from tests.test_documents_retain import A, B, C, TA, TA2, TB, TC, a_live, b_retains_a, land, live, put, refused, retain, seen  # noqa: F401
 
 
 def unroute_a(store, committer):
@@ -186,14 +188,14 @@ def test_unrouting_the_successor_leaves_a_dangling_edition_that_still_hides(b_re
     assert "superseded_by" not in live(state, A) and seen(settings) == {A}
 
 
-def test_a_restore_whose_successor_vanishes_before_the_commit_fails_closed(b_retains_a, store, committer, state):
+def test_a_restore_whose_successor_vanishes_before_the_commit_is_an_ordinary_document(b_retains_a, store, committer, state, settings):  # R5: nothing names the id any more
     unroute_a(store, committer)
     store.accept(put(A, TA, effective_date="2025-01-01"))
     store.withdraw(B, "unrouted")
 
-    assert committer.commit_next().outcome == "failed"
+    assert committer.commit_next().outcome == "committed"
 
-    assert "live" not in state.snapshot().documents[A] and store.get(A)["error"] == {"code": "superseded"}
+    assert "superseded_by" not in live(state, A) and seen(settings) == {A}
 
 
 def test_a_target_that_names_an_id_holds_the_retain_record_across_a_later_withdrawal_of_the_target(b_retains_a, store, committer, state):
@@ -202,3 +204,86 @@ def test_a_target_that_names_an_id_holds_the_retain_record_across_a_later_withdr
 
     assert land(store, committer, retain([A], TB + "\nMore.\n", revision=2)).outcome == "committed"  # E7 still holds, A stays withdrawn
     assert store.get(A)["state"] == "withdrawn"
+
+
+def fail_the_restore(store, committer, settings, embedder, clock, how):
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    if how == "text_missing":
+        for path in text_dir(settings.index_dir).glob(f"{A}.*"):
+            path.unlink()
+        assert committer.commit_next().outcome == "failed"
+    else:
+        embedder.down = True
+        for _ in range(6):
+            committer.commit_next()
+            clock.now += timedelta(seconds=120)
+        embedder.down = False
+
+
+def test_a_second_revision_replacing_a_pending_restore_stays_a_restore(b_retains_a, store, committer, state, settings):  # B1
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    store.accept(put(A, TA2, 2, effective_date="2025-01-01"))
+    assert state.snapshot().documents[A]["pending"]["restore"] is True
+
+    assert committer.commit_next().outcome == "committed"
+
+    assert (live(state, A)["superseded_by"], live(state, A)["revision"]) == (B, 2)
+    assert seen(settings) == {B}
+
+
+@pytest.mark.parametrize("how", ["text_missing", "embeds_fail"])
+def test_a_retry_of_a_failed_restore_stays_a_restore(how, b_retains_a, store, committer, state, settings, embedder, clock):  # B2
+    unroute_a(store, committer)
+    fail_the_restore(store, committer, settings, embedder, clock, how)
+    assert set(state.snapshot().documents[A]) == {"failed"}
+
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    assert state.snapshot().documents[A]["pending"]["restore"] is True
+    assert committer.commit_next().outcome == "committed"
+
+    assert live(state, A)["superseded_by"] == B
+    assert seen(settings) == {B}
+
+
+def test_an_ordinary_put_of_an_id_nothing_names_is_never_a_restore(store, state):
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+
+    assert "restore" not in state.snapshot().documents[A]["pending"]
+
+
+def test_a_tombstone_put_cannot_take_an_id_a_failed_restore_left_behind(b_retains_a, store, committer, state, settings, embedder, clock):  # M1, E5
+    unroute_a(store, committer)
+    fail_the_restore(store, committer, settings, embedder, clock, "text_missing")
+
+    assert refused(store, put("fees-d", TC, supersedes=[A])) == (409, "superseded", "supersedes")
+    assert "tombstone" not in state.snapshot().documents[A]
+
+
+def test_the_successor_cannot_change_labels_while_a_restore_is_pending(b_retains_a, store, committer, state):  # M4: why the restore needs no E18 check at commit
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+    with state.transaction() as draft:
+        draft.documents[A]["pending"]["next_attempt_at"] = 4e9  # B would commit first
+        draft.mark()
+
+    assert land(store, committer, retain([A], TB + "x", revision=2, labels=["public", "staff"])).outcome == "failed"  # E8: A has no live revision yet
+
+    assert store.get(B)["error"]["code"] == "invalid" and live(state, B)["revision"] == 1
+
+
+def test_a_purge_leaves_no_text_only_the_withdrawn_edition_had_when_two_editions_share_a_section(a_live, store, committer, settings):  # E-34
+    shared = "# Terms\n\nRefunds take thirty days to arrive.\n\n"
+    old, new = shared + "# Fees\n\nThe zebra edition fee is 12 pounds.\n", shared + "# Fees\n\nThe giraffe edition fee is 20 pounds.\n"
+    store.withdraw(A, "unrouted")
+    committer.clean(A)
+    land(store, committer, put(A, old, effective_date="2025-01-01"))
+    assert land(store, committer, retain([A], new)).outcome == "committed"
+
+    store.withdraw(A, "withdrawn")
+    committer.clean(A)
+
+    got = retrieve("zebra giraffe edition fee refunds", settings.model_copy(update={"rerank_enabled": False}), k=10, include_superseded=True)
+    assert {c.metadata["doc_id"] for c in got} == {B}
+    assert not any("zebra" in c.page_content for c in got)
+    assert any("Refunds take thirty days" in c.page_content for c in got)
