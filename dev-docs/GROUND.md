@@ -133,7 +133,7 @@ A no-model check in `src/citesearch/ground_guard.py`. It runs right after the in
 | --- | --- | --- |
 | `other_bank` | "of/about my old, other, another, different, previous or former bank", or a named UK bank from a fixed list (longest name first), unless the question has a switch, transfer, send, pay, move or close word | `none`, reason `out_of_scope`, empty evidence, no retrieval |
 | `action_request` | The query starts with close, cancel, freeze, unfreeze, block, transfer, send, move, pay, change or update (after "please" or "can you") and then my, the, a, an, a digit or a currency sign | `none`, reason `out_of_scope`, empty evidence, no retrieval |
-| `own_account` | "what is my ... balance, limit, statement, sort code, account number, transactions, application or pin", "what's the limit, balance, rate, fee or apr on my ...", or "my own" | Retrieval runs. The reply is `found` with `low_confidence` true and the note `own_account` |
+| `own_account` | "what is", "what are", "how much is", "show me" or "tell me" `my` (up to two words) and then balance, limit, statement, sort code, account number, transactions, application or pin. Product-fact questions ("what is the APR on my credit card") and "my own" do not match | Retrieval runs. A reply that finds evidence is `found` with `low_confidence` true and the note `own_account` |
 
 - Bank names that are also plain words (`wise`, `first direct`) are in the list only as longer names (`wise account`, `first direct bank`).
 - A year, a past period or a currency amount (`£2000`) never triggers a rule. Questions that name a year come back `found`; the `low_confidence` flag is the fallback until the host sends `as_of`.
@@ -151,12 +151,12 @@ A no-model check in `src/citesearch/ground_guard.py`. It runs right after the in
 | --- | --- | --- | --- | --- |
 | `other_bank` | refuse | 2: a371, a374 | 0 | 0 |
 | `action_request` | refuse | 1: u018 | 1: u005 | 0 |
-| `own_account` | flag | 3: a312, a437, u023 | 5: a268, a428, a433, a435, u001 | 0 |
-| Total | | 6 | 6 | 0 |
+| `own_account` | flag | 1: u023 | 4: a428, a433, a435, u001 | 0 |
+| Total | | 4 | 5 | 0 |
 
 - The refusing rules remove 3 of 14 wrong-found rows and refuse 0 of 132 answerable rows.
-- The flagging rule keeps its 3 wrong-found rows as `found` but sets `low_confidence` true, where their scores (4.07 to 9.36) would not.
-- 8 wrong-found rows are not touched: a286, a292, a295, a356, u002, u014, u019, u024. Year and past-period questions are not guarded, by decision: a year or past-period question must reach retrieval. The analysis rules for them (S4, S6) caught a286, a292, a295 and u002, and the year rule also refused the answerable row a172.
+- The flagging rule keeps its 1 wrong-found row (u023) as `found` but sets `low_confidence` true, where its score (9.36) would not. The narrower rule no longer hits a312 ("where do I find my own IBAN", an answerable-style near miss), a437 ("what's the limit on my credit card", which needs the caller's data) and a268. a437 is now a missed wrong-found row: precision over recall.
+- 10 wrong-found rows are not touched: a286, a292, a295, a312, a356, a437, u002, u014, u019, u024. Year and past-period questions are not guarded, by decision: a year or past-period question must reach retrieval. The analysis rules for them (S4, S6) caught a286, a292, a295 and u002, and the year rule also refused the answerable row a172.
 
 #### Limits
 

@@ -39,8 +39,6 @@ _ACTION = re.compile(
 _OWN = re.compile(
     r"\b(?:what(?:'s|\s+is|\s+are)|how much is|show me|tell me)\s+my\s+(?:\w+\s+){0,2}?"
     r"(?:balance|limit|statement|sort code|account number|transactions?|application|pin)\b"
-    r"|\bwhat(?:'s|\s+is)\s+the\s+(?:limit|balance|rate|fee|apr)\s+(?:on|of|for)\s+my\b"
-    r"|\bmy own\b"
 )
 
 # Rules in the order they run. True: the reply is none/out_of_scope with no retrieval. False: flag only.

@@ -62,10 +62,18 @@ IMPERATIVE_PASS = [
 OWN = [
     "what is my balance",
     "What is my arranged overdraft limit?",
-    "what's the limit on my credit card",
-    "how do I find my own IBAN in the app",
     "what are my account number and sort code",
     "show me my last transactions",
+]
+# product-fact questions are not about the caller's own data
+NOT_OWN = [
+    "transfer money between my own accounts",
+    "can I transfer between my own accounts",
+    "open an account in my own name",
+    "what is the APR on my credit card",
+    "what is the rate on my fixed saver",
+    "what's the limit on my contactless card",
+    "how do I find my own IBAN in the app",
 ]
 # switch-in and cross-bank service questions: ours, so a bank name never refuses them
 BANK_NAMED_BUT_OURS = [
@@ -148,6 +156,11 @@ def test_a_bank_name_or_a_word_with_an_exemption_prefix_does_not_exempt(query):
 
 @pytest.mark.parametrize("query", IMPERATIVE_PASS)
 def test_a_bare_imperative_is_never_an_action_request(query):
+    assert ground_guard.check(query) is None
+
+
+@pytest.mark.parametrize("query", NOT_OWN)
+def test_own_account_does_not_flag_product_facts_or_my_own(query):
     assert ground_guard.check(query) is None
 
 
