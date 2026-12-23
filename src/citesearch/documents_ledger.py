@@ -69,6 +69,10 @@ def read_all(settings: Settings) -> list[dict]:
     if tail:
         try:
             found.append(_check(len(lines) + 1, tail))
+            with open(path, "ab") as out:  # a whole line without its newline: end it, or the next append joins it
+                out.write(b"\n")
+                out.flush()
+                os.fsync(out.fileno())
         except LedgerCorrupt:
             logger.warning("purge ledger: torn last line dropped (%d bytes)", len(tail))
             os.truncate(path, len(raw) - len(tail))
@@ -103,7 +107,7 @@ def purged_entry(record: dict, index_version: str, settings: Settings) -> dict:
 
 def replay(settings: Settings) -> int:
     """Makes the state hold every purge in the ledger, whatever copy of the state file this is. Returns how many it put back."""
-    lines = read_all(settings)
+    lines = list({line["id"]: line for line in read_all(settings)}.values())  # the last line of an id wins: a retry after a failed state write appends a second one
     with get_store(settings.index_dir).transaction() as draft:
         missing = [line for line in lines if (draft.documents.get(line["id"]) or {}).get("purged", {}).get("purge_id") != line["purge_id"]]
         if missing:

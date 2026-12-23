@@ -6,7 +6,7 @@ import pytest
 from citesearch.documents_commit import Committer
 from citesearch.documents_store import DocumentStore
 from citesearch.index import load_index
-from tests.test_documents_crash import embedder, live, record, state_of  # noqa: F401
+from tests.test_documents_crash import embedder, live, record, settings, state_of  # noqa: F401
 from tests.test_purge_dry_run import V1, Stack, stack  # noqa: F401
 from tests.test_purge_real import MARKER, disk_bytes, purge_v1, rows_of
 
@@ -313,3 +313,34 @@ def test_a_ledger_outside_index_dir_has_no_warning_and_the_dry_run_says_so(tmp_p
 
     assert not any("purge ledger" in r.message for r in caplog.records)
     assert stack.purge("never-held", expected_record_sha256="0" * 64).json()["ledger_outside_index"] is True
+
+
+def test_two_ledger_lines_for_one_id_do_not_re_run_the_purge_at_every_start(settings):
+    from citesearch.documents_ledger import append, replay
+    from tests.test_purge_ledger import line_for, withdraw
+
+    live(settings, "runbook-v1", V1)
+    withdraw(settings, "runbook-v1")
+    append(settings, line_for(settings, purge_id="pg-0001"))
+    append(settings, line_for(settings, purge_id="pg-0002"))  # a retry after a failed state write appends a second line
+
+    first = replay(settings)
+    second = replay(settings)
+
+    assert first == 1 and second == 0
+    assert state_of(settings)["runbook-v1"]["purged"]["purge_id"] == "pg-0002"
+
+
+def test_a_torn_tail_that_parses_gets_its_newline_so_the_next_append_does_not_join_it(settings):
+    from citesearch.documents_ledger import append, ledger_path, read_all
+    from tests.test_purge_ledger import line_for
+
+    live(settings, "runbook-v1", V1)
+    append(settings, line_for(settings, purge_id="pg-0001"))
+    path = ledger_path(settings)
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))  # a kill after the bytes and before the newline
+
+    assert len(read_all(settings)) == 1
+    append(settings, line_for(settings, document_id="runbook-v1", purge_id="pg-0002"))
+
+    assert [line["purge_id"] for line in read_all(settings)] == ["pg-0001", "pg-0002"]
