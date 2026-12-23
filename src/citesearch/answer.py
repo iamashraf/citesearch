@@ -415,6 +415,7 @@ def _dispatch(
             doc_cache_key,
             json.dumps(dataclasses.asdict(answer_result)).encode(),
             ttl_seconds=ANSWER_CACHE_TTL_SECONDS,
+            answer_version=get_index_version(settings),
         )
     return answer_result
 
@@ -489,5 +490,5 @@ def answer(
 
     # A misrouted question must not stay refused for the whole TTL.
     if use_cache and result.kind not in ("chitchat", "meta") and result.text != OFF_TOPIC_MESSAGE and not result.degraded:
-        cache_set(cache_client, cache_key, json.dumps(dataclasses.asdict(result)).encode(), ttl_seconds=ANSWER_CACHE_TTL_SECONDS)
+        cache_set(cache_client, cache_key, json.dumps(dataclasses.asdict(result)).encode(), ttl_seconds=ANSWER_CACHE_TTL_SECONDS, answer_version=get_index_version(settings))
     return result

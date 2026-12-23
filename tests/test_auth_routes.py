@@ -115,7 +115,8 @@ def test_a_wrong_token_is_401(secured, method, path, role):
 def test_a_token_never_authorises_another_role(secured, method, path, role):
     for other in Role:
         if other is not role:
-            assert secured.call(method, path, secured.tokens[other]).status_code == 401, other
+            expected = 403 if other is Role.PURGE else 401  # rev 8: the purge token is refused, not unknown
+            assert secured.call(method, path, secured.tokens[other]).status_code == expected, other
 
 
 @pytest.mark.parametrize("method, path, role", ROUTES)

@@ -152,6 +152,12 @@ class FakeCacheClient:
     def set(self, key, value, ex=None):
         self._store[key] = value
 
+    def sadd(self, name, *values):
+        pass
+
+    def expire(self, name, seconds):
+        pass
+
 
 @pytest.fixture(autouse=True)
 def _no_real_cache_or_index(monkeypatch):

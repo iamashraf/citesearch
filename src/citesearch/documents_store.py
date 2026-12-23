@@ -53,6 +53,13 @@ class DocumentStore:
         entry = snapshot.documents.get(document_id)
         return document_state(document_id, entry, snapshot.index_version) if entry else None
 
+    def purge_of(self, document_id: str) -> dict | None:
+        """What GET answers for a purged id (410): the receipt fields, with each store's current status."""
+        entry = self._snapshot().documents.get(document_id) or {}
+        if not (purged := entry.get("purged")):
+            return None
+        return {"error": "purged", "id": document_id, **{key: purged[key] for key in ("purge_id", "purged_at", "index_version")}, "stores": dict(purged["stores"])}
+
     def accept(self, record: DocumentRecord) -> Accepted:
         """Checks the record against the newest accepted revision (pending, else live), stores its text and records it as pending. Nothing here embeds."""
         try:
@@ -65,6 +72,8 @@ class DocumentStore:
     def _decide(self, documents: dict, names: dict, record: DocumentRecord, index_version: str) -> Accepted | None:
         """The checks against the newest accepted revision. An exact repeat is answered here; None means the revision is new and should be stored."""
         entry = documents.get(record.id, {})
+        if "purged" in entry:  # E17: whatever the content, and before a retain record can restore the id
+            raise HttpError(409, "purged")
         if "tombstone" in entry:
             raise HttpError(409, "withdrawn")
         live, pending = entry.get("live"), entry.get("pending")
@@ -159,6 +168,8 @@ class DocumentStore:
 
     def _withdraw(self, draft: Draft, document_id: str, reason: str) -> dict:
         entry = draft.documents.get(document_id, {})
+        if "purged" in entry:  # nothing is left to withdraw, and unrouting would free the id
+            return document_state(document_id, entry, draft.index_version)
         if reason == "withdrawn" and "tombstone" in entry:
             return document_state(document_id, entry, draft.index_version)
         if reason == "withdrawn" and not entry and _tombstone_load(draft.documents) >= self._settings.max_tombstones:

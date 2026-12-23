@@ -268,14 +268,16 @@ def _ingest_capabilities(settings: Settings) -> dict:
     if settings.documents_token_file is None:
         return {}
     extra = {"ingest_labels": sorted(allowed)} if (allowed := allowed_labels(settings)) else {}
+    purge = settings.purge_token_file is not None
     return {
-        "supports": {"ingest": True, "ingest_async": True, "include_superseded": True, "supersedes_mode": "retain"},  # keep_superseded keeps the old edition; the state file hides it from default requests
+        "supports": {"ingest": True, "ingest_async": True, "include_superseded": True, "supersedes_mode": "retain", **({"purge": True} if purge else {})},  # keep_superseded keeps the old edition; the state file hides it from default requests
         "limits": {
             "max_document_bytes": settings.max_document_bytes,
             "max_documents": settings.max_documents,
             "max_ingest_body_bytes": max_ingest_body_bytes(settings),
             "document_id_pattern": DOCUMENT_ID_PATTERN,
             "reserved_ids": [],
+            **({"purge_complete_days": settings.backup_retention_days, "backup_retention_days": settings.backup_retention_days} if purge else {}),  # 0 without backups: the rebuild that erases the rows runs inside the purge request; else the days a backup lives
         },
         **extra,
     }

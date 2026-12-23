@@ -15,12 +15,13 @@ from citesearch.documents_view import POLL_AFTER_MS
 from citesearch.errors_http import HttpError
 from citesearch.request_body import read_capped, require_json
 from citesearch.routes.logged import LoggedRoute, trace_id
-from citesearch.security import Role, require
+from citesearch.security import Role, require, require_document_reader
 
 logger = logging.getLogger(__name__)
 PAGE_SIZE = 100  # a host sizes its page cap from max_documents
 
-router = APIRouter(route_class=LoggedRoute, dependencies=[Depends(require(Role.DOCUMENTS))])
+router = APIRouter(route_class=LoggedRoute)
+write_only = [Depends(require(Role.DOCUMENTS))]
 
 
 def get_document_store(settings: Settings = Depends(get_settings)) -> DocumentStore:
@@ -49,7 +50,7 @@ def _parse(raw: bytes) -> DocumentPut:
         raise HttpError(422, "invalid", field=".".join(map(str, loc)) or "body") from None
 
 
-@router.put("/v1/documents/{document_id}")
+@router.put("/v1/documents/{document_id}", dependencies=write_only)
 async def put_document(
     document_id: str,
     http_request: Request,
@@ -78,7 +79,7 @@ async def put_document(
     return JSONResponse(accepted.state)
 
 
-@router.delete("/v1/documents/{document_id}")
+@router.delete("/v1/documents/{document_id}", dependencies=write_only)
 async def withdraw_document(
     document_id: str, http_request: Request, reason: str = "withdrawn", store: DocumentStore = Depends(get_document_store)
 ) -> JSONResponse:
@@ -95,7 +96,7 @@ async def withdraw_document(
     return JSONResponse(view)
 
 
-@router.get("/v1/documents")
+@router.get("/v1/documents", dependencies=write_only)
 async def list_documents(
     cursor: str | None = None, state: str | None = None, updated_since: str | None = None, store: DocumentStore = Depends(get_document_store)
 ) -> JSONResponse:
@@ -113,8 +114,10 @@ async def list_documents(
     return JSONResponse({"documents": documents, **({"next": next_cursor} if next_cursor else {})})
 
 
-@router.get("/v1/documents/{document_id}")
+@router.get("/v1/documents/{document_id}", dependencies=[Depends(require_document_reader())])
 async def get_document(document_id: str, store: DocumentStore = Depends(get_document_store)) -> JSONResponse:
     if (view := await asyncio.to_thread(store.get, document_id)) is None:
         raise HttpError(404, "not_found")
+    if view.get("purged") and (purged := await asyncio.to_thread(store.purge_of, document_id)):
+        return JSONResponse(purged, 410)
     return JSONResponse(view)
