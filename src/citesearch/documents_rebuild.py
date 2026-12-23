@@ -35,10 +35,15 @@ def _chroma_entries(directory: Path) -> list[str]:
     return sorted(p.name for p in directory.iterdir() if p.name.startswith("chroma.sqlite3") or (p.is_dir() and UUID_DIR.fullmatch(p.name)))
 
 
+def _clear_clients() -> None:
+    """The caller holds the index cache lock."""
+    index._index_cache.clear()
+    SharedSystemClient.clear_system_cache()
+
+
 def _forget_open_clients() -> None:
     with index._index_cache_lock:
-        index._index_cache.clear()
-    SharedSystemClient.clear_system_cache()
+        _clear_clients()
     bm25_index.drop_cache()
 
 
@@ -77,7 +82,7 @@ def _move(names: list[str], source: Path, target: Path) -> None:
 
 def _undo(directory: Path, work: Path, journal: dict) -> None:
     """Puts the old store back: the new entries leave INDEX_DIR, the old ones return."""
-    _forget_open_clients()
+    _clear_clients()
     old = work / "old-chroma"
     for name in journal["new"]:  # the old entries were moved out first, so what bears these names in INDEX_DIR is the new store
         path = directory / name
@@ -89,10 +94,20 @@ def _undo(directory: Path, work: Path, journal: dict) -> None:
 
 
 def _install(directory: Path, work: Path, journal: dict) -> None:
+    """Holds the index cache lock from the first move to the check, so a reader that needs the store waits instead of creating an empty one in the gap. The BM25 lock is taken before it by a reader, so it is not taken inside."""
+    bm25_index.drop_cache()
+    try:
+        with index._index_cache_lock:
+            _install_locked(directory, work, journal)
+    finally:
+        bm25_index.drop_cache()
+
+
+def _install_locked(directory: Path, work: Path, journal: dict) -> None:
     """From the phase the journal names: move the old store aside, move the new one in, check it, delete the old. Safe to repeat."""
     old, new = work / "old-chroma", work / "rebuild"
     if journal["phase"] == "moving_old":
-        _forget_open_clients()
+        _clear_clients()
         _move(journal["old"], directory, old)
         _step("old_moved")
         journal["phase"] = "installing"
@@ -107,6 +122,7 @@ def _install(directory: Path, work: Path, journal: dict) -> None:
     shutil.rmtree(old, ignore_errors=True)
     shutil.rmtree(new, ignore_errors=True)
     _journal(work, None)
+    _clear_clients()  # a reader opens the new store, not a handle to the old one
 
 
 def recover_swap(settings: Settings) -> None:
@@ -150,5 +166,4 @@ def rebuild_without(settings: Settings, document_id: str) -> int:
     _journal(work, journal)
     _step("journal")
     _install(directory, work, journal)
-    _forget_open_clients()
     return kept

@@ -43,3 +43,28 @@ def test_a_purge_that_still_finds_a_row_of_the_id_after_the_swap_stays_hidden(st
 
     assert response.status_code == 202
     assert response.json()["stores"]["index"] == "hidden"
+
+
+def test_a_ground_query_during_the_swap_waits_and_never_opens_an_empty_store(stack, monkeypatch):
+    import threading
+    import time
+
+    from citesearch.documents_rebuild import _chroma_entries
+    from tests.test_purge_crash import served_with_history
+
+    stack.retain_v1()
+    seen = {}
+
+    def during(step):
+        if step == "old_moved":  # the old store is out of INDEX_DIR and the new one is not in yet
+            reader = threading.Thread(target=lambda: seen.update(reply=served_with_history(stack)))
+            reader.start()
+            time.sleep(0.5)
+            seen.update(alive=reader.is_alive(), entries=_chroma_entries(stack.settings.index_dir), thread=reader)
+
+    monkeypatch.setattr("citesearch.documents_rebuild._step", during)
+    assert purge_v1(stack).status_code == 200
+    seen["thread"].join(10)
+
+    assert seen["alive"] and seen["entries"] == []  # the reader waited: nothing created a store in the gap
+    assert "new script" in seen["reply"] and MARKER not in seen["reply"]
