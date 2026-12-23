@@ -27,7 +27,8 @@ Each evidence item is one indexed chunk. The text is normalised (NFKC, whitespac
 | `include_superseded` | Optional. Default false. True adds retained editions |
 | `max_items` | Optional. Capped by `GROUND_MAX_ITEMS` |
 | `want_draft` | Accepted and ignored. No draft is made |
-| `as_of`, `tags` | Rejected with 422 `unsupported_field` when set (see below) |
+| `as_of` | Optional. A UTC date, `YYYY-MM-DD`, exactly 10 characters. Returns only editions in force on that day (see "As of"). Null counts as absent. Any other value is 422 `invalid` |
+| `tags` | Rejected with 422 `unsupported_field` when non-empty (see below) |
 
 Unknown fields are ignored. Known fields are checked strictly. A larger `deadline_ms` than `GROUND_MAX_DEADLINE_MS` is cut to that value, never rejected. A larger `max_items` is cut to `GROUND_MAX_ITEMS`, never rejected.
 
@@ -65,7 +66,7 @@ Every error body is `{"error": <code>, "field"?, "retry_after_ms"?, "request_id"
 | --- | --- | --- |
 | 401 | `{"error":"unauthorized"}` | Missing or wrong token |
 | 422 | `{"error":"invalid","field":...}` | Invalid request, including a query over 300 characters |
-| 422 | `{"error":"unsupported_field","field":...}` | `as_of` or non-empty `tags` |
+| 422 | `{"error":"unsupported_field","field":...}` | Non-empty `tags` |
 | 503 | `{"error":"overloaded","retry_after_ms":1000}` | Concurrency cap reached. `Retry-After` is whole seconds. A host tells it from a failed dependency by the error code |
 | 503 | `{"error":"unavailable"}` | A dependency is down, or no token is configured |
 
@@ -81,7 +82,7 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 
 | Field | Value |
 | --- | --- |
-| `supports` | `{"draft":false,"as_of":false,"include_superseded":true,"tags":false}` |
+| `supports` | `{"draft":false,"as_of":true,"include_superseded":true,"tags":false}` |
 | `limits.max_query_chars` | 300 |
 | `limits.max_items` | `GROUND_MAX_ITEMS` |
 | `limits.max_item_chars` | The chunk size |
@@ -117,9 +118,19 @@ One function, `access.servable`, decides this for every read path (ground, `/v1/
 
 The filter runs before the merge and rerank. Retained editions are also left out of the vector search (a Chroma `doc_id` filter) and the BM25 scoring (a weight mask) before the top candidates are taken, so near-duplicate editions cannot fill the pool. No recall figure has been measured for this. To keep unlabelled sources hidden from the host, leave `DEFAULT_DOC_LABELS` empty.
 
+## As of
+
+`as_of` is a UTC calendar date. A document is returned only if it has an `effective_date` on or before that day, and it is either current or replaced later: `valid_until` is after that day (the end day is exclusive). Labels, withdrawal and the deadline apply first, so `as_of` can only remove items.
+
+- A replaced edition with no `valid_until` is never returned for `as_of`. Folder documents never carry one, and a folder document with no `effective_date` is never returned either.
+- An edition whose range is empty or inverted (`valid_until` on or before `effective_date`) is never returned for `as_of`. `include_superseded` still returns it.
+- With `as_of` present, `include_superseded` changes nothing.
+- A day before the first edition, or after today, is a normal answer, possibly `none`.
+- The same rule runs before ranking: ids whose range misses the day are left out of the vector search and the BM25 scoring, so editions outside the range cannot fill the pool. Rows with no `doc_id` (folder documents) are filtered after the search.
+- `/v1/ask` has no `as_of` field. The answer function takes it, and both answer cache keys include it. An absent `as_of` is a different key from today's date.
+
 ## Not supported
 
-- **`as_of`.** Folder documents carry no `valid_until`, so "in force on a date" cannot be answered for a mixed corpus. A request with `as_of` gets 422, and `supports.as_of` is false. Past questions use `include_superseded` and a range filter in the host.
 - **`tags`.** Chunks carry no tags. A request with non-empty `tags` gets 422.
 
 ## Settings
@@ -182,7 +193,6 @@ The PUT checks the record, stores the raw text and answers 202. The API process 
 
 citetrail is the other provider of this contract. Checked against its code:
 
-- It supports `as_of`. citesearch does not.
 - Its query limit is 500 characters. citesearch allows 300.
 - Its deadline cap is 600000 ms. citesearch caps at `GROUND_MAX_DEADLINE_MS` (5000).
 - It declares `max_body_bytes` and checks the content type (415). citesearch does neither.
