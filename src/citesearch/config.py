@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_serializer, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from citesearch import ground_guard
@@ -146,18 +146,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_low_confidence_mark_is_usable(self) -> "Settings":
-        """The flag reads rerank scores, and a mark under the gate would never be reached by a found reply."""
-        mark = self.ground_low_confidence_score
-        # A value equal to the default counts as unset, so a dump of a default Settings can be validated again.
-        explicit = "ground_low_confidence_score" in self.model_fields_set and mark != type(self).model_fields["ground_low_confidence_score"].default
-        if not explicit:  # the default fits the operator's other settings instead of refusing them
-            # __dict__, not assignment: an assignment would add the field to model_fields_set and make it look explicit
-            if not self.rerank_enabled:
-                self.__dict__["ground_low_confidence_score"] = None
-            elif self.ground_min_score is not None:
-                self.__dict__["ground_low_confidence_score"] = max(mark, self.ground_min_score)
-            return self
-        if self.ground_low_confidence_score is None:
+        """An explicit mark must fit the other settings. The default is not checked: ground_mark fits it instead."""
+        if "ground_low_confidence_score" not in self.model_fields_set or self.ground_low_confidence_score is None:
             return self
         if not self.rerank_enabled:
             raise ValueError("GROUND_LOW_CONFIDENCE_SCORE requires RERANK_ENABLED")
@@ -165,6 +155,18 @@ class Settings(BaseSettings):
             raise ValueError("GROUND_LOW_CONFIDENCE_SCORE must be at least GROUND_MIN_SCORE")
         return self
 
+    @property
+    def ground_mark(self) -> float | None:
+        """The mark the flag uses: none without rerank, and never under the gate."""
+        mark = self.ground_low_confidence_score
+        if mark is None or not self.rerank_enabled:
+            return None
+        return mark if self.ground_min_score is None else max(mark, self.ground_min_score)
+
+    @field_serializer("ground_low_confidence_score")
+    def _dump_the_effective_mark(self, mark: float | None) -> float | None:
+        """A dump holds the mark in use, so validating it again neither refuses nor changes it."""
+        return self.ground_mark
 
 @lru_cache
 def get_settings() -> Settings:

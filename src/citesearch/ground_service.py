@@ -161,7 +161,7 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever, fla
     for chunk, score in zip(chunks, scores, strict=True):
         item = _evidence(chunk, score, settings)
         items.setdefault(item["id"], item)  # ids are unique within a response
-    mark = settings.ground_low_confidence_score
+    mark = settings.ground_mark
     low_confidence = None if mark is None else scores[0] is None or scores[0] < mark  # a missing score fails closed
     if flagged:
         low_confidence = True  # a flagging scope rule: the topic match cannot confirm an answer about the caller's own data
@@ -257,7 +257,7 @@ def capabilities(settings: Settings) -> dict:
             "max_deadline_ms": settings.ground_max_deadline_ms,
             **ingest.pop("limits", {}),
         },
-        "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **({"score_gated": True} if settings.ground_low_confidence_score is not None else {}), **ingest.pop("supports", {})},
+        "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **({"score_gated": True} if settings.ground_mark is not None else {}), **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
         "load": _slots(settings.ground_max_concurrency).load(),  # integers only; found_total and low_confidence_total are citesearch additions, not in the contract
         "scope_hits": _slots(settings.ground_max_concurrency).hits(),  # citesearch additions, as is scope

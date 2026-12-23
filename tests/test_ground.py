@@ -960,14 +960,32 @@ def test_only_the_top_score_decides_the_flag(client, fake_retrieve, use_settings
     assert found_body(client, fake_retrieve, [4.0, -5.0])["low_confidence"] is False
 
 
-def test_revalidating_a_default_settings_dump_with_rerank_off_succeeds_and_the_validator_marks_nothing():
-    dumped = {**make_settings().model_dump(), "rerank_enabled": False}
+def test_the_validator_never_changes_the_field_and_ground_mark_is_the_effective_mark():
+    off, raised = make_settings(rerank_enabled=False), make_settings(ground_min_score=6.0)
 
-    revalidated = Settings.model_validate(dumped)
+    assert off.ground_low_confidence_score == raised.ground_low_confidence_score == 4.5
+    assert "ground_low_confidence_score" not in off.model_fields_set | raised.model_fields_set
+    assert (off.ground_mark, raised.ground_mark, make_settings().ground_mark) == (None, 6.0, 4.5)
+    assert make_settings(ground_low_confidence_score=7.0, ground_min_score=6.0).ground_mark == 7.0
+    assert make_settings(ground_low_confidence_score=None).ground_mark is None
 
-    assert revalidated.ground_low_confidence_score is None
-    assert "ground_low_confidence_score" not in make_settings(rerank_enabled=False).model_fields_set
-    assert "ground_low_confidence_score" not in make_settings(ground_min_score=6.0).model_fields_set
+
+def test_a_dump_of_a_default_settings_with_rerank_off_round_trips():
+    revalidated = Settings.model_validate(make_settings(rerank_enabled=False).model_dump())
+
+    assert revalidated.ground_mark is None and revalidated.rerank_enabled is False
+
+
+def test_a_dump_of_a_settings_with_a_raised_min_score_round_trips_with_the_raised_mark():
+    revalidated = Settings.model_validate(make_settings(ground_min_score=6.0).model_dump())
+
+    assert (revalidated.ground_min_score, revalidated.ground_mark) == (6.0, 6.0)
+
+
+@pytest.mark.parametrize("overrides", [{"ground_low_confidence_score": 4.5, "rerank_enabled": False}, {"ground_low_confidence_score": 4.5, "ground_min_score": 6.0}])
+def test_an_explicit_value_equal_to_the_default_is_still_explicit_and_refused_when_unusable(overrides):
+    with pytest.raises(ValueError, match="GROUND_LOW_CONFIDENCE_SCORE"):
+        make_settings(**overrides)
 
 
 def test_the_flag_is_on_by_default_at_4_point_5(client, fake_retrieve):
@@ -987,7 +1005,7 @@ def test_e69_rerank_off_and_no_explicit_score_is_fail_soft_no_flag_and_no_score_
 
 
 def test_a_min_score_above_the_default_mark_lifts_the_default_mark_with_it():
-    assert make_settings(ground_min_score=6.0).ground_low_confidence_score == 6.0
+    assert make_settings(ground_min_score=6.0).ground_mark == 6.0
 
 
 def test_the_flag_never_appears_on_none_replies(client, fake_retrieve, use_settings):
