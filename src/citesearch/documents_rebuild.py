@@ -81,15 +81,28 @@ def _move(names: list[str], source: Path, target: Path) -> None:
 
 
 def _undo(directory: Path, work: Path, journal: dict) -> None:
-    """Puts the old store back: the new entries leave INDEX_DIR, the old ones return."""
+    """Puts the old store back. The journal says "undoing" first, so a start after a kill finishes the undo instead of the install."""
+    journal["phase"] = "undoing"
+    _journal(work, journal)
+    _step("undo_journal")
+    _finish_undo(directory, work, journal)
+
+
+def _finish_undo(directory: Path, work: Path, journal: dict) -> None:
+    """Every step is safe to repeat: a name the old store shares with the new one (chroma.sqlite3) is replaced by the move, never removed."""
     _clear_clients()
     old = work / "old-chroma"
     for name in journal["new"]:  # the old entries were moved out first, so what bears these names in INDEX_DIR is the new store
+        if name in journal["old"]:
+            continue
         path = directory / name
         shutil.rmtree(path, ignore_errors=True) if path.is_dir() else path.unlink(missing_ok=True)
+    _step("undo_new_removed")
     _move(journal["old"], old, directory)
+    _step("undo_old_back")
     shutil.rmtree(work / "rebuild", ignore_errors=True)
     shutil.rmtree(old, ignore_errors=True)
+    _step("undo_cleaned")
     _journal(work, None)
 
 
@@ -104,7 +117,24 @@ def _install(directory: Path, work: Path, journal: dict) -> None:
 
 
 def _install_locked(directory: Path, work: Path, journal: dict) -> None:
-    """From the phase the journal names: move the old store aside, move the new one in, check it, delete the old. Safe to repeat."""
+    """From the phase the journal names: finish an undo, or move the old store aside, move the new one in, check it, delete the old. Safe to repeat. Any failure before the check puts the old store back."""
+    if journal["phase"] == "undoing":
+        _finish_undo(directory, work, journal)
+        return
+    try:
+        _swap_in(directory, work, journal)
+    except Exception:
+        logger.exception("purge: the store swap failed; the old store is put back")
+        _undo(directory, work, journal)
+        raise
+    _step("verified")
+    shutil.rmtree(work / "old-chroma", ignore_errors=True)
+    shutil.rmtree(work / "rebuild", ignore_errors=True)
+    _journal(work, None)
+    _clear_clients()  # a reader opens the new store, not a handle to the old one
+
+
+def _swap_in(directory: Path, work: Path, journal: dict) -> None:
     old, new = work / "old-chroma", work / "rebuild"
     if journal["phase"] == "moving_old":
         _clear_clients()
@@ -115,14 +145,7 @@ def _install_locked(directory: Path, work: Path, journal: dict) -> None:
     _move(journal["new"], new, directory)
     _step("installed")
     if _count(directory, journal["collection"]) != journal["expected"]:
-        logger.error("purge: the rebuilt store does not hold the %d rows it should; the old store is put back", journal["expected"])
-        _undo(directory, work, journal)
         raise RuntimeError("rebuilt store failed its check")
-    _step("verified")
-    shutil.rmtree(old, ignore_errors=True)
-    shutil.rmtree(new, ignore_errors=True)
-    _journal(work, None)
-    _clear_clients()  # a reader opens the new store, not a handle to the old one
 
 
 def recover_swap(settings: Settings) -> None:
@@ -143,6 +166,10 @@ def recover_swap(settings: Settings) -> None:
 def rebuild_without(settings: Settings, document_id: str) -> int:
     """Copies every row except this id's into a fresh store, swaps it in and deletes the old one. The caller holds rows_lock. Returns the rows kept."""
     directory, work = Path(settings.index_dir), _work(settings.index_dir)
+    if (work / "swap.json").exists():  # a swap a kill or a failed undo left: finish it before touching the journal or the store
+        recover_swap(settings)
+        if (work / "swap.json").exists():
+            raise RuntimeError("an earlier store swap is not finished")
     source = index.load_index(settings)._collection
     shutil.rmtree(work / "rebuild", ignore_errors=True)
     client = chromadb.PersistentClient(path=str(work / "rebuild"))

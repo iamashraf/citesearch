@@ -68,3 +68,78 @@ def test_a_ground_query_during_the_swap_waits_and_never_opens_an_empty_store(sta
 
     assert seen["alive"] and seen["entries"] == []  # the reader waited: nothing created a store in the gap
     assert "new script" in seen["reply"] and MARKER not in seen["reply"]
+
+
+UNDO_POINTS = ["undo_journal", "undo_new_removed", "undo_old_back", "undo_cleaned"]
+
+
+@pytest.mark.parametrize("name", UNDO_POINTS)
+def test_a_kill_inside_the_undo_of_a_failed_swap_does_not_stop_the_next_start(stack, monkeypatch, name):
+    from tests.test_purge_crash import Killed, served_with_history, start
+    from tests.test_purge_real import ERASED
+
+    stack.retain_v1()
+    survivors = {row: value for row, value in rows_of(stack).items() if row.startswith("doc:runbook-v2:")}
+
+    def die(step):
+        if step == name:
+            raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr("citesearch.documents_rebuild._count", lambda directory, collection: -1)  # the check fails, so the swap is undone
+        patch.setattr("citesearch.documents_rebuild._step", die)
+        with pytest.raises(Killed):
+            purge_v1(stack)
+
+    start(stack)
+
+    assert survivors.items() <= rows_of(stack).items()
+    assert state_of(stack.settings)["runbook-v1"]["purged"]["stores"] == ERASED
+    assert MARKER.encode() not in disk_bytes(stack)
+    assert "new script" in served_with_history(stack)
+    assert not (stack.settings.index_dir / "documents" / "swap.json").exists()
+
+
+@pytest.mark.parametrize("error", [ValueError, OSError])
+def test_a_swap_that_fails_for_any_reason_leaves_the_old_store_whole_and_serving_and_a_retry_erases(stack, monkeypatch, error):
+    from tests.test_purge_crash import served_with_history
+
+    stack.retain_v1()
+    survivors = {row: value for row, value in rows_of(stack).items() if row.startswith("doc:runbook-v2:")}
+
+    def broken(directory, collection):
+        raise error("disk")
+
+    monkeypatch.setattr("citesearch.documents_rebuild._count", broken)
+    first = purge_v1(stack)
+
+    assert first.status_code == 202
+    assert survivors.items() <= rows_of(stack).items()
+    assert "new script" in served_with_history(stack)
+    assert not (stack.settings.index_dir / "documents" / "swap.json").exists()
+    monkeypatch.undo()
+    second = purge_v1(stack)
+    assert second.status_code == 200 and MARKER.encode() not in disk_bytes(stack)
+    assert rows_of(stack) == survivors
+
+
+def test_a_retry_after_a_kill_mid_swap_finishes_the_swap_first_and_does_not_overwrite_its_journal(stack, monkeypatch):
+    from tests.test_purge_crash import Killed
+
+    stack.retain_v1()
+    survivors = {row: value for row, value in rows_of(stack).items() if row.startswith("doc:runbook-v2:")}
+
+    def die(step):
+        if step == "old_moved":
+            raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr("citesearch.documents_rebuild._step", die)
+        with pytest.raises(Killed):
+            purge_v1(stack)
+
+    retry = purge_v1(stack)  # the same process, no restart: the journal is still on disk
+
+    assert retry.status_code == 200
+    assert rows_of(stack) == survivors
+    assert MARKER.encode() not in disk_bytes(stack)
