@@ -133,6 +133,7 @@ class Purger:
         except Busy:
             raise HttpError(503, "busy") from None
         _stage("hidden")
+        self._flush_early(document_id)
         self.finish(document_id)
         return self._receipt(document_id)
 
@@ -178,6 +179,14 @@ class Purger:
         if stored_tokens(self._settings.index_dir).get(document_id):
             raise OSError("text files remain")
         return {"text": "erased"}
+
+    def _flush_early(self, document_id: str) -> None:
+        """Entries cached before the hide go now. The flush after the swap catches an answer that was still being made. A failure here is left to that second flush, which reports it."""
+        try:
+            if (client := self._cache()) is not None:
+                flush_answer_entries(client)
+        except Exception as error:
+            logger.warning("purge %s early cache flush failed: %s", document_id, type(error).__name__)
 
     def _erase_cache(self, document_id: str) -> dict:
         if (client := self._cache()) is not None:

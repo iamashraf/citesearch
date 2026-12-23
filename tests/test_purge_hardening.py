@@ -195,3 +195,49 @@ def test_an_old_store_that_cannot_be_deleted_is_deleted_again_at_the_next_start_
 
     assert state_of(stack.settings)["runbook-v1"]["purged"]["stores"] == ERASED
     assert MARKER.encode() not in disk_bytes(stack)
+
+
+def test_a_cache_key_is_registered_before_its_value_is_written(stack):
+    from citesearch.cache import cache_set
+
+    class Spy:
+        def __init__(self, inner):
+            self.inner, self.registered_at_write = inner, None
+
+        def set(self, key, value, ex=None):
+            self.registered_at_write = key in self.inner.smembers("answers:iv-1")
+            self.inner.set(key, value, ex=ex)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    spy = Spy(stack.cache)
+    cache_set(spy, "k1", b"{}", 60, answer_version="iv-1")
+
+    assert spy.registered_at_write is True
+
+
+def test_the_answer_cache_is_flushed_after_the_hide_and_again_after_the_swap(stack, monkeypatch):
+    from citesearch import documents_purge
+    from citesearch.cache import cache_set
+
+    stack.retain_v1()
+    cache_set(stack.cache, "before", b"{}", 60, answer_version="iv-1")
+    flushes = []
+    real_flush, real_rebuild = documents_purge.flush_answer_entries, documents_purge.rebuild_without
+
+    def flush(client):
+        flushes.append(sorted(client.store))
+        return real_flush(client)
+
+    def rebuild(settings, document_id):
+        cache_set(stack.cache, "during", b"{}", 60, answer_version="iv-1")  # an ask that began before the hide ends now
+        return real_rebuild(settings, document_id)
+
+    monkeypatch.setattr(documents_purge, "flush_answer_entries", flush)
+    monkeypatch.setattr(documents_purge, "rebuild_without", rebuild)
+
+    assert purge_v1(stack).status_code == 200
+
+    assert flushes == [["before"], ["during"]]
+    assert stack.cache.store == {}

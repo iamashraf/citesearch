@@ -43,11 +43,11 @@ ANSWER_REGISTRY = "answers:"
 def cache_set(client, key: str, value: bytes, ttl_seconds: int, answer_version: str | None = None) -> None:
     """answer_version marks the key as an answer cache entry written under that index version, so a purge can find it: the key is a hash."""
     try:
-        client.set(key, value, ex=ttl_seconds)
-        if answer_version:
+        if answer_version:  # registered first: a value that is written is always one a flush can find
             registry = f"{ANSWER_REGISTRY}{answer_version}"
             client.sadd(registry, key)
             client.expire(registry, ttl_seconds)
+        client.set(key, value, ex=ttl_seconds)
     except redis.RedisError:
         logger.warning("Cache write failed; continuing without caching this result.", exc_info=True)
 
