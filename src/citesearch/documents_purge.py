@@ -36,8 +36,9 @@ def _utc_now() -> datetime:
 
 
 def body_hash(request) -> str:
-    """Identifies a request body for a retry. The id is the key and dry_run only changes the reply, so neither is in it."""
-    fields = {key: getattr(request, key) for key in ("expected_record_sha256", "reason", "audit_id", "approved_by")}
+    """Identifies a request body for a retry. The id is the key and dry_run only changes the reply, so neither is in it. An erasure leaves the record hash out: it comes from the text, and the other fields are stored in clear beside this hash."""
+    keys = ("reason", "audit_id", "approved_by") + (() if request.reason == "erasure" else ("expected_record_sha256",))
+    fields = {key: getattr(request, key) for key in keys}
     return hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 

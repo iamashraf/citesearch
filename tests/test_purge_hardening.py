@@ -241,3 +241,35 @@ def test_the_answer_cache_is_flushed_after_the_hide_and_again_after_the_swap(sta
 
     assert flushes == [["before"], ["during"]]
     assert stack.cache.store == {}
+
+
+def test_an_erasure_purge_keeps_no_hash_that_is_derived_from_the_text(stack):
+    import hashlib
+    import json
+
+    from citesearch.documents_ledger import read_all
+
+    stack.retain_v1()
+    assert purge_v1(stack, reason="erasure").status_code == 200
+
+    stored = state_of(stack.settings)["runbook-v1"]["purged"]
+    line = read_all(stack.settings)[0]
+    from tests.test_purge_auth import REQUEST
+
+    with_text_hash = {**REQUEST, "reason": "erasure", "expected_record_sha256": stack.v1_sha}
+    candidate = hashlib.sha256(json.dumps({key: with_text_hash[key] for key in ("expected_record_sha256", "reason", "audit_id", "approved_by")}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    assert stored["request_sha256"] == line["request_sha256"] != candidate  # a guessed text and its record hash cannot be confirmed from it
+    assert not {"record_sha256", "content_sha256"} & (stored.keys() | line.keys())
+
+
+def test_a_retention_purge_still_binds_its_request_hash_to_the_expected_record_hash(stack):
+    from citesearch.documents_ledger import read_all
+
+    stack.retain_v1()
+    assert purge_v1(stack, reason="retention").status_code == 200
+    first = read_all(stack.settings)[0]["request_sha256"]
+
+    other = stack.purge(dry_run=False, expected_record_sha256="f" * 64, reason="retention")
+
+    assert other.status_code == 409 and other.json()["error"] == "purge_conflict"
+    assert first
