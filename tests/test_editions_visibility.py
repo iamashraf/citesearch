@@ -81,7 +81,7 @@ def test_the_successor_withdrawn_does_not_bring_the_old_edition_back(app, owned)
 
 
 def test_servable_alone_keeps_a_retained_edition_off_ground_without_the_pre_rank_filter(app, owned, monkeypatch):  # the state check is not guarded by hidden_ids alone
-    monkeypatch.setattr(retrieve_module, "hidden_ids", lambda retained, include_superseded: frozenset())
+    monkeypatch.setattr(retrieve_module, "hidden_ids", lambda *args, **kwargs: frozenset())
     two_editions(owned)
 
     assert ids(post(app)) == {"fees-2026"}
