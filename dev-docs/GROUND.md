@@ -153,6 +153,7 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503. It must differ from `API_TOKEN_FILE` and `WRITE_TOKEN_FILE`, or the server refuses to start, and a request answers 503 if a rotation makes them equal later |
 | `SERVE_MODE` | `full` | `provider` serves only the ground and capabilities routes plus `/healthz` and `/readyz` |
 | `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Unset until a value is measured with `scripts/ground_gate_scan.py` |
+| `GROUND_LOW_CONFIDENCE_SCORE` | unset | Rerank score mark for `low_confidence`. Needs `RERANK_ENABLED`. Must be at least `GROUND_MIN_SCORE`, or the server refuses to start. See "Low confidence flag" |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
 | `GROUND_DEFAULT_ITEMS` | 3 | Items when `max_items` is absent |
@@ -225,6 +226,34 @@ To compare gates, use four question classes in one YAML file: `answerable`, `nea
 `uv run python scripts/ground_gate_scan.py --questions evals/ground_questions.yaml --labels public`
 
 It prints min, p10, p50, p90 and max of the top rerank score per class. For false-found budgets of 0%, 5%, 10% and 20% it prints the lowest observed score that stays within the budget over the three negative classes, with the recall on `answerable` at that gate.
+
+## Low confidence flag
+
+Set `GROUND_LOW_CONFIDENCE_SCORE` and every reply with status `found` carries a top-level boolean `low_confidence` (contract v0.4 rev 7, S12). It is `true` when the top rerank score is below the value, `false` when it is equal or above. A missing top score gives `true`. Capabilities then show `supports.score_gated: true`.
+
+- A `none` reply never carries the flag. `GROUND_MIN_SCORE` still turns a low top score into `none` with reason `below_gate`, so the flag only splits the replies that pass it.
+- Unset: no `low_confidence` field and no `score_gated` key, as before. Rev 7 reads an absent `score_gated` as false.
+- The flag is a topic match of the top passage. It is not proof that the asked fact is in the text. The host's reply check is the fact gate.
+
+### How the value was chosen
+
+`scripts/ground_threshold.py` reads a saved capture of the top-5 chunks and rerank scores for the 236 tune questions (116 answerable, 120 near_miss and out_of_scope). It loads no model and refuses a holdout file, a capture with a `holdout` key and rows marked `holdout`. For each threshold it counts answerable questions that come back `found` with `low_confidence` false, and unanswerable ones that do the same. It picks the lowest threshold with 5% or fewer unanswerable questions answered.
+
+`uv run python scripts/ground_threshold.py tune_capture.json`
+
+On the tune set, 4.5 is the lowest value on a 0.5 grid that meets 5%:
+
+| Threshold | Answerable recall | Unanswerable answered |
+| --- | --- | --- |
+| 0 | 80 of 116 (69%) | 28 of 120 (23%) |
+| 2 | 61 of 116 (53%) | 16 of 120 (13%) |
+| 4 | 41 of 116 (35%) | 8 of 120 (6.7%) |
+| 4.5 | 37 of 116 (32%) | 5 of 120 (4.2%): near_miss 3, out_of_scope 2 |
+| 6 | 22 of 116 (19%) | 1 of 120 (0.8%) |
+
+### Limit
+
+The value is fitted to the tune set and was not tested on holdout. Meeting 5% costs two thirds of the answerable questions: only 32% come back with `low_confidence` false. The answerable and unanswerable score ranges overlap, because the reranker scores topic, not whether the fact is present. Treat `false` as "the top passage is on topic", and check the fact in the reply.
 
 ## Run it
 
