@@ -152,12 +152,35 @@ def _ground(request: GroundRequest, settings: Settings, retrieve: Retriever) -> 
     return _response(settings, request, "found", list(items.values()), version=version)
 
 
+class _Slots:
+    """The concurrency slots and the load counters beside them. In-process: they reset on restart, and hold numbers only."""
+
+    def __init__(self, size: int):
+        self._semaphore = threading.BoundedSemaphore(size)
+        self._lock = threading.Lock()
+        self.shed_total = 0
+
+    def acquire(self) -> bool:
+        if self._semaphore.acquire(blocking=False):
+            return True
+        with self._lock:
+            self.shed_total += 1
+        return False
+
+    def release(self) -> None:
+        self._semaphore.release()
+
+    def load(self) -> dict:
+        with self._lock:
+            return {"queue_depth": 0, "queue_max": 0, "shed_total": self.shed_total}  # no queue: a call over the cap is shed at once
+
+
 @lru_cache
-def _slots(size: int) -> threading.BoundedSemaphore:
-    return threading.BoundedSemaphore(size)
+def _slots(size: int) -> _Slots:
+    return _Slots(size)
 
 
-def _release(slots: threading.BoundedSemaphore, work: asyncio.Future) -> None:
+def _release(slots: _Slots, work: asyncio.Future) -> None:
     """Frees the slot when the worker thread ends, not when the response is sent: a timed-out retrieve keeps running."""
     work.cancelled() or work.exception()
     slots.release()
@@ -199,6 +222,7 @@ def capabilities(settings: Settings) -> dict:
         },
         "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False, **ingest.pop("supports", {})},
         "index_version": get_index_version(settings),
+        "load": _slots(settings.ground_max_concurrency).load(),
         **ingest,
     }
 
@@ -213,7 +237,7 @@ async def ground(request: GroundRequest, settings: Settings, retrieve: Retriever
         logger.info("ground refused rail=%s", rule)
         return _response(settings, request, "none", [], "refused")
     slots = _slots(settings.ground_max_concurrency)
-    if not slots.acquire(blocking=False):
+    if not slots.acquire():
         raise Overloaded
     work = asyncio.ensure_future(asyncio.to_thread(_ground, request, settings, retrieve))
     work.add_done_callback(partial(_release, slots))
