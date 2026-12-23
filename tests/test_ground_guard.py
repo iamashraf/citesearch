@@ -68,6 +68,10 @@ IMPERATIVE_PASS = [
     "move my ISA to you",
     "change the learning rate in LoRA",
     "update the weights during fine-tuning",
+    "can you transfer an ISA mid-year",
+    "can you cancel a standing order online",
+    "can you pay a cheque in at the post office",
+    "can you change the learning rate",
     "pay attention to positional encoding",
     "block the gradient flow",
 ]

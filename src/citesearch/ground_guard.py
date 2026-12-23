@@ -37,6 +37,8 @@ _ACTION = re.compile(
     r"^(?:(?:please|kindly)\s+(?:(?:can|could|would|will)\s+you\s+)?|(?:can|could|would|will)\s+you\s+(?:please\s+)?)"
     rf"{_VERB}(?=\s+(?:my|the|an?|\d|[£$€]))|^{_VERB}(?=\s+(?:\d|[£$€]))"
 )
+_POLITE_ONLY = re.compile(r"^(?:can|could|would|will)\s+you\b")
+_REQUEST_WORD = re.compile(r"\b(?:please|for me|my)\b")
 _OWN = re.compile(
     r"\b(?:what(?:'s|\s+is|\s+are)|how much is|show me|tell me)\s+my\s+(?:\w+\s+){0,2}?"
     r"(?:balance|limit|statement|sort code|account number|transactions?|application|pin)\b"
@@ -70,12 +72,17 @@ def _other_bank(low: str) -> bool:
     return not (_SWITCH.search(rest) or (_FIRST_PERSON.search(rest) and _DO.search(rest)))
 
 
+def _action(low: str) -> bool:
+    # "can you" counts as a request only beside please / for me / my; "can you transfer an ISA mid-year" is a how-it-works question
+    return bool(_ACTION.search(low)) and not (_POLITE_ONLY.search(low) and not _REQUEST_WORD.search(low))
+
+
 def check(query: str, disabled: frozenset[str] = frozenset()) -> str | None:
     """The id of the first rule that fires, or None."""
     low = _read(query)
     for rule, hit in (
         ("other_bank", lambda: _other_bank(low)),
-        ("action_request", lambda: _ACTION.search(low)),
+        ("action_request", lambda: _action(low)),
         ("own_account", lambda: _OWN.search(low)),
     ):
         if rule not in disabled and hit():
