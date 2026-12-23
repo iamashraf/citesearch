@@ -90,6 +90,9 @@ Unavailable is never a 200 `none`. If either search side fails, the call is a 50
 | `limits.max_item_chars` | The chunk size |
 | `limits.max_concurrency` | `GROUND_MAX_CONCURRENCY` |
 | `limits.max_deadline_ms` | `GROUND_MAX_DEADLINE_MS` |
+| `supports.purge` | `true` only when `PURGE_TOKEN_FILE` is set. Absent otherwise |
+| `limits.purge_complete_days` | 0 when purge is supported: the rebuild that erases the rows runs inside the purge request. See Purge |
+| `limits.backup_retention_days` | `BACKUP_RETENTION_DAYS`, only when purge is supported |
 
 ### Load
 
@@ -204,6 +207,9 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `GROUND_MAX_ITEMS` | 10 | Cap on `max_items` |
 | `GROUND_WARMUP` | true | Run one throwaway retrieval at startup, in every serve mode, to load the embedder before the first call. The reranker is loaded at startup already |
 | `DOCUMENTS_TOKEN_FILE` | unset | File holding the write token for `/v1/documents`. Unset: those routes are 404 and the ingest keys are absent. It must differ from every other token file. It cannot be combined with `GRAPH_ENABLED` |
+| `PURGE_TOKEN_FILE` | unset | File holding the purge token. Needs `DOCUMENTS_TOKEN_FILE`, or the settings refuse to load. It must differ from every other token file. Unset: purge is not supported and the purge route is 422 `unsupported` |
+| `PURGE_LEDGER_FILE` | `INDEX_DIR/documents/purge-ledger.jsonl` | The append-only purge ledger. Point it outside `INDEX_DIR` so a restore of that directory cannot take it back |
+| `BACKUP_RETENTION_DAYS` | 0 | Days a backup that holds the text lives. You set it. Shown in the dry run, the receipt and `/v1/capabilities` |
 | `MAX_DOCUMENT_BYTES` | 65536 | Largest PUT text in UTF-8 bytes. One more byte is 413 |
 | `MAX_DOCUMENTS` | 1000 | Live plus pending documents, 1 to 20000 (a larger value stops the start). A new id past this is 413 on `documents`. The upper bound keeps the `as_of` exclusion list within what Chroma accepts |
 | `MAX_TOMBSTONES` | 10000 | Tombstones for ids the service never held. A DELETE of such an id past this is 413 on `documents`, and a PUT whose `supersedes` names such ids past this is 413 on `supersedes`. Ids that were live, and repeat DELETEs, are not refused |
@@ -249,6 +255,106 @@ The PUT checks the record, stores the raw text and answers 202. The API process 
 - **Ownership.** The app refuses to claim an `INDEX_DIR` that the CLI, the worker or the seed already wrote (a `.generation` or `.seeded` file). An index with a state file refuses `build_index`, `remove_sources`, prune and seeding, so the CLI and the NATS worker cannot write it. Use a dedicated `INDEX_DIR`. An index without a state file, written by the worker while the API reads, gets a fresh Chroma client when its generation moves, so vector search sees the new rows.
 - **Logs.** Each write logs one `document.write` line with the id, revision, a hash prefix, both index versions, the result and the trace id. It never holds text, titles or label values.
 
+## Purge
+
+Withdraw stops serving. Purge destroys the bytes of one withdrawn or superseded document. It has its own token, so a leaked write token can withdraw but never destroy.
+
+### Tokens
+
+| Token | `POST /v1/documents/{id}/purge` | `GET /v1/documents/{id}` | Every other route |
+| --- | --- | --- | --- |
+| Purge (`PURGE_TOKEN_FILE`) | allowed | allowed | 403 `forbidden` |
+| Write (`DOCUMENTS_TOKEN_FILE`) | 403 `forbidden` | allowed | its own routes |
+| Wrong or none | 401 | 401 | 401 |
+
+`citesearch auth init` writes `purge.token` (mode 600) with the others. Mutual TLS needs no new identity: the purge path is under `/v1/documents`, so only an ingest SAN reaches it.
+
+### Request
+
+```json
+{"purge_request_id": "pr-7f3a9c01", "expected_record_sha256": "<64 hex>", "reason": "retention",
+ "dry_run": true, "audit_id": "aud-2291", "approved_by": "jsmith"}
+```
+
+| Field | Rule |
+| --- | --- |
+| `purge_request_id` | 8 to 64 characters of `A-Za-z0-9_-`. The retry key |
+| `expected_record_sha256` | The hash the host last saw. A different hash is 409 `sha_mismatch`. Checked only for a retained edition: a withdrawn tombstone keeps no hash. For an unknown id send 64 zeros |
+| `reason` | `retention`, `erasure`, `legal` or `mistake`. `erasure` keeps no record or content hash in the state, the ledger or the receipt |
+| `dry_run` | Default false |
+| `audit_id`, `approved_by` | Stored in the ledger and the state. Never text |
+
+Only a withdrawn or superseded document may be purged. A current edition, or a document with only a pending or failed revision, is 409 `current_edition`. An unknown id gets a purge tombstone, so a late PUT can never land. It counts against `MAX_TOMBSTONES`: past it the answer is 413 `too_large` on `documents`.
+
+### Dry run
+
+Answers 200 and changes nothing. It lists `state` (`withdrawn`, `superseded` or `unknown`), `artifacts` (index rows, text files, vectors, keyword-index chunks), `editions`, `caches` and `backup_retention_days`.
+
+```json
+{"purge_request_id": "pr-7f3a9c01", "id": "runbook-v1", "state": "superseded",
+ "artifacts": [{"store": "index", "count": 2}, {"store": "text", "count": 1}, {"store": "vectors", "count": 2}, {"store": "derived", "count": 2}],
+ "editions": ["runbook-v1"], "caches": [{"store": "answer_cache", "count": 5}], "backup_retention_days": 0}
+```
+
+The cache count covers every answer cache entry, not only this document's, because a cache key is a hash. With the cache unreachable the dry run is 503. A provider process (`SERVE_MODE=provider`) writes no answer cache, so it counts 0 and opens no connection.
+
+### Real purge
+
+The reply is the receipt. `stores` has `index`, `text`, `vectors`, `derived`, `cache` and `backups`, each `hidden` (never served, bytes on disk) or `erased`.
+
+```json
+{"purge_id": "pg-1a2b3c4d", "id": "runbook-v1", "purge_request_id": "pr-7f3a9c01", "purged_at": "2026-12-23T10:00:00Z",
+ "index_version": "<epoch>-<n>", "stores": {"index": "erased", "text": "erased", "vectors": "erased", "derived": "erased", "cache": "erased", "backups": "erased"}}
+```
+
+- 200: every store is `erased`, or only `backups` is not. With `BACKUP_RETENTION_DAYS` above 0, `backups` is `hidden` and the receipt adds `backups_expire_on`. Backups and operator copies (an `index.old-*` directory, a snapshot) are yours to remove.
+- 202: serving has stopped and a store is still `hidden`, for example the cache was down. Send the same request again.
+- `index_version` changes once, when the purge takes effect.
+- The same `purge_request_id` and body returns the same receipt with the current store statuses. The same id with another body is 409 `purge_conflict`. A new id for an id that is already purged is 409 `purged`.
+
+### What happens, in order
+
+1. The ledger line is appended and fsynced.
+2. One state write turns the id into a tombstone with a purge record. From here no reader serves its rows, and the keyword index no longer matches them.
+3. The rows leave Chroma. `collection.delete` and `VACUUM` do not remove text or vectors from the files, so the store is rebuilt: every other row is copied with its stored vector into a fresh directory, the old Chroma files are moved aside, the new ones move in, the new store is checked, and the old files are deleted. It runs inside the request, under the lock that the committer uses to write rows. `index`, `vectors` and `derived` turn `erased` together.
+4. The text files are removed.
+5. The answer cache is flushed.
+
+Each store flips to `erased` in the state as its stage ends. A swap journal records how far the rebuild got. If the new store fails its check, the old one is put back, `index` stays `hidden` and the answer is 202.
+
+A start after a kill recovers the swap journal, replays the ledger and runs the sweep, which finishes every purge that is not fully erased. A retry of the request does the same. Crash tests stop a purge at each boundary and check that nothing is served after the hide, that no file holds the text or the vector, and that the retry returns the receipt.
+
+### The ledger
+
+`purge-ledger.jsonl` has one JSON line per purge: ids, reason, `audit_id`, `approved_by`, the kept dates and links, and the hashes unless the reason is `erasure`. It never holds text. The state file holds the same record.
+
+At every start, before anything serves, each ledger line missing from the state is put back and the index version moves. So a state file restored from a backup cannot bring a purged id back, and the sweep erases its rows. A restore of the whole `INDEX_DIR` also takes back a ledger kept inside it: set `PURGE_LEDGER_FILE` to a path outside.
+
+A line that is not a purge record stops the start with an error that names the line. An unterminated last line is the leftover of a kill during an append: it is cut off and logged.
+
+### After a purge
+
+| Call | Answer |
+| --- | --- |
+| `GET /v1/documents/{id}` | 410 `{"error":"purged","id","purge_id","purged_at","index_version","stores"}`, with the current store statuses |
+| `PUT /v1/documents/{id}` | 409 `purged`, whatever the content, also with `dry_run`. It never becomes a new or a retained edition |
+| `DELETE /v1/documents/{id}` | 200, nothing changes, either reason. `reason=unrouted` does not free the id |
+| `GET /v1/documents` | State `withdrawn` with `purged: true` |
+| `/v1/ground` | Never returns it, with or without `include_superseded` or `as_of` |
+
+The id may stay in another record's `supersedes`. Its dates and links stay.
+
+### Answer cache
+
+A purge flushes every entry of the answer cache and the registry that lists them. Entries are found through a registry set per index version, written by `/v1/ask` since this change. Entries written before it are not in a registry and stay until their TTL. The flush is tested against a fake cache. It was not run against a real Valkey.
+
+### Log
+
+One `document.purge` line per purge: id, `purge_id`, `purge_request_id`, reason, `audit_id`, `approved_by` (both quoted) and the result. Never text.
+
+### Not covered
+
+File system copies that this service does not make, such as snapshots, and wear levelling on the disk, are outside what a file delete guarantees.
 ## Differences from citetrail
 
 citetrail is the other provider of this contract. Checked against its code:
