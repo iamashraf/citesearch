@@ -215,6 +215,29 @@ def test_only_known_modules_read_rows_so_a_new_read_path_has_to_be_reviewed():
 SRC = Path(__file__).resolve().parent.parent / "src" / "citesearch"
 
 
+def test_every_servable_and_hidden_ids_call_passes_as_of_so_a_new_reader_cannot_drop_it():
+    import ast
+
+    missing = []
+    for path in sorted(SRC.rglob("*.py")):
+        for call in (n for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, ast.Call)):
+            name = getattr(call.func, "id", None)
+            if name in ("servable", "hidden_ids") and "as_of" not in ast.unparse(call):
+                missing.append(f"{path.name}:{call.lineno}")
+    assert missing == [], missing
+
+
+def test_the_source_list_follows_as_of(owned):
+    old, new = record("fees-2025", OLD, effective_date="2025-01-01"), record("fees-2026", NEW, effective_date="2026-01-01")
+    for rec, token in ((old, "t1"), (new, "t2")):
+        put_rows(owned, rec, token)
+    go_live(owned, old, "t1", **RETAINED)
+    go_live(owned, new, "t2")
+
+    assert list_sources(owned, frozenset({"public"}), as_of="2025-06-01") == ["urn:citesearch:doc:fees-2025"]
+    assert list_sources(owned, frozenset({"public"}), True, as_of="2026-06-01") == ["urn:citesearch:doc:fees-2026"]
+
+
 def test_no_read_path_decides_visibility_outside_access_py():
     """One function decides. A module that calls the older helpers or reads superseded_by from a row itself has bypassed it."""
     offenders = []

@@ -2,6 +2,7 @@ import dataclasses
 import json
 import logging
 import re
+from datetime import UTC, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -736,6 +737,7 @@ def test_answer_returns_cached_result_without_calling_generator(monkeypatch):
         5,
         ["public"],
         False,
+        None,
         settings.embeddings_backend,
         settings.generator.provider,
         settings.generator.model,
@@ -820,6 +822,7 @@ def test_answer_recomputes_when_cached_value_is_corrupted(monkeypatch):
         5,
         ["public"],
         False,
+        None,
         settings.embeddings_backend,
         settings.generator.provider,
         settings.generator.model,
@@ -2030,6 +2033,9 @@ def _cache_isolation_harness(monkeypatch):
         ({"labels": frozenset({"public"})}, {"labels": frozenset({"public", "verified"})}),
         ({"labels": frozenset({"public"})}, {"labels": frozenset()}),
         ({}, {"include_superseded": True}),
+        ({}, {"as_of": "2025-06-01"}),
+        ({"as_of": "2025-06-01"}, {"as_of": "2025-06-02"}),
+        ({}, {"as_of": datetime.now(UTC).date().isoformat()}),  # absent is its own key, not today (E15)
     ],
 )
 def test_answer_cache_does_not_cross_callers_with_different_access(monkeypatch, a, b):
@@ -2051,6 +2057,25 @@ def test_doc_cache_key_includes_labels_and_include_superseded():
     base = _doc_cache_key("q", 5, s)
     assert base != _doc_cache_key("q", 5, s, labels=frozenset({"public", "verified"}))
     assert base != _doc_cache_key("q", 5, s, include_superseded=True)
+
+
+def test_doc_cache_key_splits_on_as_of_and_absent_is_not_today():
+    s = make_settings()
+    today = datetime.now(UTC).date().isoformat()
+    keys = {_doc_cache_key("q", 5, s, as_of=as_of) for as_of in (None, today, "2025-06-01")}
+
+    assert len(keys) == 3
+    assert _doc_cache_key("q", 5, s) == _doc_cache_key("q", 5, s, as_of=None)
+
+
+def test_answer_hands_as_of_to_retrieve(monkeypatch):
+    seen = []
+    monkeypatch.setattr("citesearch.answer.retrieve", lambda query, settings, k, search_query=None, **kw: seen.append(kw.get("as_of")) or [])
+
+    for as_of in ("2025-06-01", None):
+        answer("What is X?", make_settings(), k=5, use_cache=False, as_of=as_of)
+
+    assert seen == ["2025-06-01", None]
 
 
 @pytest.mark.parametrize("tag", ["</documents >", "</Documents\n>", "< /documents>", '<documents id="x">', "</ question>", "<\tuser_request>"])

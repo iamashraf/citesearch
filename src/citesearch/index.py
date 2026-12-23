@@ -471,7 +471,7 @@ def get_all_chunks(settings: Settings) -> list[Document]:
 
 
 def list_sources(
-    settings: Settings, labels: frozenset[str] | None = None, include_superseded: bool = False
+    settings: Settings, labels: frozenset[str] | None = None, include_superseded: bool = False, as_of: str | None = None
 ) -> list[str]:
     """Distinct sources; with labels, only those that have a chunk visible to that caller."""
     snapshot = get_store(settings.index_dir).snapshot()
@@ -481,7 +481,7 @@ def list_sources(
         {
             metadata["source"]
             for metadata in result["metadatas"]
-            if servable(Document(page_content="", metadata=metadata), labels, live, retained, include_superseded)
+            if servable(Document(page_content="", metadata=metadata), labels, live, retained, include_superseded, as_of)
         }
     )
 

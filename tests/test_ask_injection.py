@@ -247,7 +247,7 @@ def test_a_cached_answer_for_one_label_set_is_never_served_to_another(monkeypatc
     cache = FakeCacheClient()
     monkeypatch.setattr("citesearch.answer.get_cache_client", lambda settings: cache)
 
-    def retrieve(query, settings, k, search_query=None, labels=frozenset(), include_superseded=False):
+    def retrieve(query, settings, k, search_query=None, labels=frozenset(), include_superseded=False, as_of=None):
         return RetrievedChunks([c for c in (secret, shared) if visible(c, labels, include_superseded)])
 
     monkeypatch.setattr("citesearch.answer.retrieve", retrieve)

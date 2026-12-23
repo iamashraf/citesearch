@@ -75,7 +75,7 @@ def test_cli_ask_flags(monkeypatch, capsys):
 def test_compute_answer_threads_labels_to_retrieve(monkeypatch):
     seen = {}
 
-    def fake_retrieve(query, settings, k, search_query=None, labels=None, include_superseded=False):
+    def fake_retrieve(query, settings, k, search_query=None, labels=None, include_superseded=False, as_of=None):
         seen.update(labels=labels, include_superseded=include_superseded)
         return []
 

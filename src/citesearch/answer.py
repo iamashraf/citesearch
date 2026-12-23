@@ -194,12 +194,13 @@ def _compute_answer(
     original_query: str | None = None,
     labels: frozenset[str] = DEFAULT_CALLER_LABELS,
     include_superseded: bool = False,
+    as_of: str | None = None,
 ) -> AnswerResult:
     """Retrieves context and generates a grounded answer; skips the LLM
     call entirely if nothing relevant was found, and refuses if the model's
     answer isn't actually grounded in what was retrieved."""
     chunks = retrieve(
-        query, settings, k=k, search_query=search_query, labels=labels, include_superseded=include_superseded
+        query, settings, k=k, search_query=search_query, labels=labels, include_superseded=include_superseded, as_of=as_of
     )
     degraded = getattr(chunks, "degraded", False)
     if not chunks:
@@ -305,6 +306,7 @@ def _doc_cache_key(
     raw_query: str | None = None,
     labels: frozenset[str] = DEFAULT_CALLER_LABELS,
     include_superseded: bool = False,
+    as_of: str | None = None,
 ) -> str:
     """Second-tier answer cache key: keyed on the resolved, self-contained
     standalone_query instead of the raw query + history the first tier (in
@@ -319,6 +321,7 @@ def _doc_cache_key(
         k,
         sorted(labels),
         include_superseded,
+        as_of,  # None (absent) is its own value, never today's date
         settings.embeddings_backend,
         settings.generator.provider,
         settings.generator.model,
@@ -344,13 +347,14 @@ def _dispatch(
     use_cache: bool,
     labels: frozenset[str] = DEFAULT_CALLER_LABELS,
     include_superseded: bool = False,
+    as_of: str | None = None,
 ) -> AnswerResult:
     """Chitchat/meta/off_topic skip retrieval; a routing or source-listing failure falls back to the doc path with the raw query."""
     try:
         result = route(query, trimmed_history, settings)
     except Exception:
         logger.warning("route() raised unexpectedly; falling back to the doc path.", exc_info=True)
-        return _compute_answer(query, settings, k, labels=labels, include_superseded=include_superseded)
+        return _compute_answer(query, settings, k, labels=labels, include_superseded=include_superseded, as_of=as_of)
 
     if result.intent == "chitchat":
         return AnswerResult(text=result.reply, citations=[], kind="chitchat")
@@ -360,7 +364,7 @@ def _dispatch(
 
     if result.intent == "meta":
         try:
-            sources = [display_source(s, settings.docs_dir) for s in list_sources(settings, labels, include_superseded)]
+            sources = [display_source(s, settings.docs_dir) for s in list_sources(settings, labels, include_superseded, as_of)]
         except Exception:
             logger.warning("Listing sources for a meta question failed; falling back to the doc path.", exc_info=True)
             return _compute_answer(
@@ -371,6 +375,7 @@ def _dispatch(
                 original_query=query,
                 labels=labels,
                 include_superseded=include_superseded,
+                as_of=as_of,
             )
         return AnswerResult(text=build_meta_reply(sources), citations=[], kind="meta")
 
@@ -378,7 +383,7 @@ def _dispatch(
     cache_client = None
     if use_cache:
         cache_client = get_cache_client(settings)
-        doc_cache_key = _doc_cache_key(result.standalone_query, k, settings, query, labels, include_superseded)
+        doc_cache_key = _doc_cache_key(result.standalone_query, k, settings, query, labels, include_superseded, as_of)
         cached = cache_get(cache_client, doc_cache_key)
         if cached is not None:
             try:
@@ -401,6 +406,7 @@ def _dispatch(
         original_query=query,
         labels=labels,
         include_superseded=include_superseded,
+        as_of=as_of,
     )
 
     if use_cache and not answer_result.degraded:
@@ -421,6 +427,7 @@ def answer(
     use_cache: bool = True,
     labels: frozenset[str] = DEFAULT_CALLER_LABELS,
     include_superseded: bool = False,
+    as_of: str | None = None,
 ) -> AnswerResult:
     """First-tier cache lookup (raw query + history) precedes routing so a
     literal repeat skips everything; a second tier inside _dispatch(), keyed
@@ -445,6 +452,7 @@ def answer(
             k,
             sorted(labels),
             include_superseded,
+            as_of,
             settings.embeddings_backend,
             settings.generator.provider,
             settings.generator.model,
@@ -477,7 +485,7 @@ def answer(
                 logger.warning("Cached answer value was unusable; recomputing.", exc_info=True)
         metrics.cache_result_total.add(1, {"result": "miss"})
 
-    result = _dispatch(query, trimmed_history, settings, k, use_cache, labels, include_superseded)
+    result = _dispatch(query, trimmed_history, settings, k, use_cache, labels, include_superseded, as_of)
 
     # A misrouted question must not stay refused for the whole TTL.
     if use_cache and result.kind not in ("chitchat", "meta") and result.text != OFF_TOPIC_MESSAGE and not result.degraded:
