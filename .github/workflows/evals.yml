@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: npx -y promptfoo@latest validate config -c evals/promptfooconfig.yaml
 
   eval:
@@ -38,7 +38,7 @@ jobs:
       PROMPTFOO_PASS_RATE_THRESHOLD: "85"
     steps:
       # clean: false keeps the prebuilt, gitignored data/index on the runner.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           clean: false
       - run: test -d data/index || { echo "data/index missing on runner" >&2; exit 1; }
@@ -46,7 +46,7 @@ jobs:
       - run: uv sync --locked
       # promptfoo_provider.py is launched with .venv/bin/python (see the config).
       - run: npx -y promptfoo@latest eval -c evals/promptfooconfig.yaml --no-progress-bar -o evals-result.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: evals-result
