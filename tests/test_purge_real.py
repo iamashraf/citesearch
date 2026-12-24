@@ -130,6 +130,8 @@ def test_a_purged_vector_found_outside_the_unused_slots_keeps_the_rows_hidden_an
     assert {first.json()["stores"][name] for name in ("index", "vectors", "derived")} == {"hidden"}
     assert stray.read_bytes().endswith(vector)  # refused, not rewritten
     monkeypatch.undo()
+    assert purge_v1(stack).status_code == 202  # the rows are gone, so the retry cannot search for the vector: the file it was found in still holds
+    assert vector not in (stack.settings.index_dir / "documents" / "state.json").read_bytes()
     stray.unlink()
     second = purge_v1(stack)
     assert second.status_code == 200 and second.json()["stores"] == ERASED

@@ -66,7 +66,7 @@ def _purged_bytes(collection, rows: dict) -> list[bytes]:
             needles.append(text.encode())
         mine = array("f", vector).tobytes()
         near = collection.query(query_embeddings=[vector], n_results=min(collection.count(), 10), include=["embeddings"])["embeddings"][0] if collection.count() else []
-        if all(array("f", other).tobytes() != mine for other in near):
+        if mine.strip(b"\0") and all(array("f", other).tobytes() != mine for other in near):  # zeros match every scrubbed slot
             needles.append(mine)
     return needles
 
@@ -187,7 +187,9 @@ class Purger:
             _stage(stage)
 
     def _erase_rows(self, document_id: str) -> dict:
-        """Erased only when no row of the id is left and no file holds its bytes. A retry rebuilds again. The text files are skipped: the next stage removes them."""
+        """Erased only when no row of the id is left and no file holds its bytes. A retry rebuilds again. The text files are skipped: the next stage removes them.
+
+        A retry has no rows left to read, so the files a scan found bytes in are recorded by name and inode, and stay a hit until they are gone or replaced."""
         directory = self._settings.index_dir
         with rows_lock:
             mine = load_index(self._settings).get(where={"doc_id": document_id}, include=["documents", "embeddings"])  # in memory only, never stored
@@ -199,8 +201,19 @@ class Purger:
             with index._index_cache_lock:
                 _clear_clients()  # no open client keeps a buffer with the old bytes for a later write
                 scrub(directory)
-                if hits := found(directory, needles, skip=(text_dir(directory), ledger_path(self._settings))):
-                    raise OSError(f"bytes of the purged rows remain in {len(hits)} file(s)")
+                hits = found(directory, needles, skip=(text_dir(directory), ledger_path(self._settings)))
+        recorded = self._snapshot().documents[document_id]["purged"].get("residue", [])
+        left = {str(path.relative_to(directory)): path.stat().st_ino for path in hits}
+        left.update({name: inode for name, inode in recorded if (directory / name).exists() and (directory / name).stat().st_ino == inode})
+        if sorted(map(list, left.items())) != sorted(recorded):
+            with self._state.transaction() as draft:
+                purged = draft.documents[document_id]["purged"]
+                purged.pop("residue", None)
+                if left:
+                    purged["residue"] = sorted(map(list, left.items()))
+                draft.mark()
+        if left:
+            raise OSError(f"bytes of the purged rows remain in {len(left)} file(s)")
         return dict.fromkeys(ROW_STORES, "erased")
 
     def _erase_text(self, document_id: str) -> dict:

@@ -11,7 +11,10 @@ CHUNK = 1 << 20
 
 def _unused(segment: Path) -> tuple[Path, int, int]:
     """The data file and its byte range past the last live element. A size the header does not explain is refused: the live slots could be elsewhere."""
-    _, offset, most, count, size = HEADER.unpack_from((segment / "header.bin").read_bytes())
+    raw = (segment / "header.bin").read_bytes()
+    if len(raw) < HEADER.size:
+        raise OSError(f"{segment.name}: header.bin is too short")
+    _, offset, most, count, size = HEADER.unpack_from(raw)
     data = segment / "data_level0.bin"
     if data.stat().st_size != offset + most * size or count > most:
         raise OSError(f"{data.parent.name}: data_level0.bin does not match its header")

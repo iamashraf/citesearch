@@ -345,9 +345,10 @@ A start after a kill recovers the swap journal, replays the ledger and runs the 
 **Known limit: vector bytes.** Chroma 1.5.9 rewrites its vector file `data_level0.bin` at full size whenever a read loads it, from a memory buffer it does not clear. The slots past the element count in `header.bin` can then hold bytes the process freed, such as a purged vector.
 
 - The purge zeroes those unused slots in every segment, then runs the byte scan. Live slots sit before the element count and are never written. A data file whose size the header does not explain is not touched, and the purge stays `hidden`.
-- A later load in the same process can write freed bytes back into an unused slot. A check that leaves vector bytes in freed memory after the purge saw this in 3 of 5 runs. That check is not in the suite. So `vectors: "erased"` holds when the receipt is sent, and again after the next start.
+- A later load in the same process can write freed bytes back into an unused slot. A check that leaves vector bytes in freed memory after the purge saw this in 3 of 5 runs. That check is not in the suite. So `vectors: "erased"` holds when the scan runs, and again after the next start.
 - Every start zeroes the unused slots before anything opens Chroma. A new process never held the purged vectors, so its loads cannot write them. Until that start, a copy of `INDEX_DIR` can hold them.
-- A retry or the sweep has no purged rows left to read, so it only zeroes the slots and scans for nothing else.
+- A retry or the sweep has no purged rows left to read. It zeroes the slots again. Files an earlier scan found bytes in are kept in the state by name and inode, never their bytes. They keep the purge `hidden` until they are removed or replaced.
+- A kill between the rebuild and the byte scan leaves no rows and no recorded files. The retry after it only zeroes the unused slots.
 
 Tests: `test_the_rebuilt_store_holds_no_freed_bytes_of_an_earlier_store_in_this_process` fails 10 of 10 runs without the zeroing and passed 20 of 20 with it, on macOS. It has not been run on Linux.
 
