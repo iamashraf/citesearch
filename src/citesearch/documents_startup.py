@@ -5,6 +5,7 @@ import logging
 from citesearch.config import Settings
 from citesearch.documents_ledger import ledger_outside_index, replay
 from citesearch.documents_rebuild import recover_swap
+from citesearch.documents_scrub import scrub
 from citesearch.index import embedding_model_name
 from citesearch.index_state import get_store
 
@@ -16,6 +17,10 @@ def claim_index(settings: Settings) -> None:
     if not get_store(settings.index_dir).snapshot() and any((settings.index_dir / name).exists() for name in (".generation", ".seeded")):
         raise ValueError("this INDEX_DIR was written by the full-mode writers (CLI, worker, seed): use a dedicated INDEX_DIR for the document API")
     recover_swap(settings)  # before anything opens Chroma: a kill mid-swap leaves INDEX_DIR without a store
+    try:
+        scrub(settings.index_dir)  # before anything opens Chroma: a load in the process that purged can write freed bytes back; this process never held them
+    except OSError as error:
+        logger.warning("vector scrub at start failed: %s", error)
     wanted = {"backend": settings.embeddings_backend, "model": embedding_model_name(settings)}
     with get_store(settings.index_dir).transaction() as draft:
         if not draft.embeddings:

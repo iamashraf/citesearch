@@ -6,18 +6,21 @@ import hashlib
 import json
 import logging
 import secrets
+from array import array
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
 import redis
 
+from citesearch import index
 from citesearch.cache import count_answer_entries, flush_answer_entries
 from citesearch.config import Settings
-from citesearch.documents_ledger import append, ledger_outside_index, purge_record, purged_entry
-from citesearch.documents_rebuild import rebuild_without, rows_lock
+from citesearch.documents_ledger import append, ledger_outside_index, ledger_path, purge_record, purged_entry
+from citesearch.documents_rebuild import _clear_clients, rebuild_without, rows_lock
+from citesearch.documents_scrub import found, scrub
 from citesearch.documents_record import check_id
 from citesearch.documents_store import _tombstone_load
-from citesearch.documents_texts import remove_texts, stored_tokens
+from citesearch.documents_texts import remove_texts, stored_tokens, text_dir
 from citesearch.errors_http import HttpError
 from citesearch.index import load_index
 from citesearch.index_state import Busy, StateStore, get_store
@@ -53,6 +56,19 @@ def classify(entry: dict) -> str:
     if (entry.get("live") or {}).get("superseded_by"):
         return "superseded"
     raise HttpError(409, "current_edition")
+
+
+def _purged_bytes(collection, rows: dict) -> list[bytes]:
+    """The purged rows' texts and float32 vectors, less any a kept row also holds. A kept twin the nearest-neighbour query misses stays a needle: the scan then finds it and the purge stays hidden until a retry."""
+    needles = []
+    for text, vector in zip(rows["documents"] if rows["ids"] else [], rows["embeddings"] if rows["ids"] else [], strict=True):
+        if text and not collection.get(where_document={"$contains": text}, limit=1, include=[])["ids"]:
+            needles.append(text.encode())
+        mine = array("f", vector).tobytes()
+        near = collection.query(query_embeddings=[vector], n_results=min(collection.count(), 10), include=["embeddings"])["embeddings"][0] if collection.count() else []
+        if mine.strip(b"\0") and all(array("f", other).tobytes() != mine for other in near):  # zeros match every scrubbed slot
+            needles.append(mine)
+    return needles
 
 
 class Purger:
@@ -171,10 +187,33 @@ class Purger:
             _stage(stage)
 
     def _erase_rows(self, document_id: str) -> dict:
+        """Erased only when no row of the id is left and no file holds its bytes. A retry rebuilds again. The text files are skipped: the next stage removes them.
+
+        A retry has no rows left to read, so the files a scan found bytes in are recorded by name and inode, and stay a hit until they are gone or replaced."""
+        directory = self._settings.index_dir
         with rows_lock:
+            mine = load_index(self._settings).get(where={"doc_id": document_id}, include=["documents", "embeddings"])  # in memory only, never stored
             rebuild_without(self._settings, document_id)
-            if load_index(self._settings).get(where={"doc_id": document_id}, include=[])["ids"]:
-                raise OSError("rows of the id remain after the rebuild")  # erased only when a scan finds none; a retry rebuilds again
+            store = load_index(self._settings)
+            if store.get(where={"doc_id": document_id}, include=[])["ids"]:
+                raise OSError("rows of the id remain after the rebuild")
+            needles = _purged_bytes(store._collection, mine)
+            with index._index_cache_lock:
+                _clear_clients()  # no open client keeps a buffer with the old bytes for a later write
+                scrub(directory)
+                hits = found(directory, needles, skip=(text_dir(directory), ledger_path(self._settings)))
+        recorded = self._snapshot().documents[document_id]["purged"].get("residue", [])
+        left = {str(path.relative_to(directory)): path.stat().st_ino for path in hits}
+        left.update({name: inode for name, inode in recorded if (directory / name).exists() and (directory / name).stat().st_ino == inode})
+        if sorted(map(list, left.items())) != sorted(recorded):
+            with self._state.transaction() as draft:
+                purged = draft.documents[document_id]["purged"]
+                purged.pop("residue", None)
+                if left:
+                    purged["residue"] = sorted(map(list, left.items()))
+                draft.mark()
+        if left:
+            raise OSError(f"bytes of the purged rows remain in {len(left)} file(s)")
         return dict.fromkeys(ROW_STORES, "erased")
 
     def _erase_text(self, document_id: str) -> dict:

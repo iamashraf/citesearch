@@ -6,11 +6,12 @@ import logging
 import re
 
 import chromadb
-import pytest
 from chromadb.api.shared_system_client import SharedSystemClient
 
 from citesearch.cache import cache_set
 from citesearch.documents_ledger import ledger_path, read_all
+from citesearch.documents_scrub import HEADER
+from citesearch.documents_startup import claim_index
 from citesearch.documents_texts import text_dir
 from citesearch.index import load_index
 from tests.test_documents_crash import embedder, live, state_of  # noqa: F401
@@ -68,7 +69,6 @@ def test_the_other_documents_rows_and_vectors_survive_the_rebuild_unchanged(stac
     assert rows_of(stack) == kept
 
 
-@pytest.mark.xfail(strict=False, reason="Chroma can write freed heap bytes of an old vector into the new vector file; see the canary test below")
 def test_after_the_purge_no_file_holds_the_text_or_the_vector_and_the_old_segment_is_gone(stack):
     stack.retain_v1()
     mine = {row: value for row, value in rows_of(stack).items() if row.startswith("doc:runbook-v1:")}
@@ -91,7 +91,6 @@ def test_after_the_purge_no_file_holds_the_text_or_the_vector_and_the_old_segmen
     assert not (stack.settings.index_dir / "documents" / "swap.json").exists()
 
 
-@pytest.mark.xfail(strict=False, reason="chroma 1.5.9 rewrites data_level0.bin at full capacity from unzeroed malloc memory when a read loads the segment, so freed heap bytes of this process reach disk")  # proven on macOS only
 def test_the_rebuilt_store_holds_no_freed_bytes_of_an_earlier_store_in_this_process(stack, tmp_path):
     stack.retain_v1()
     mine = [vec for row, (_, vec) in rows_of(stack).items() if row.startswith("doc:runbook-v1:")]
@@ -108,6 +107,52 @@ def test_the_rebuilt_store_holds_no_freed_bytes_of_an_earlier_store_in_this_proc
     purge_v1(stack)
 
     assert not any(vector in disk_bytes(stack) for vector in vectors)
+
+
+def test_a_purged_vector_found_outside_the_unused_slots_keeps_the_rows_hidden_and_a_retry_finishes(stack, monkeypatch):
+    stack.retain_v1()
+    mine = [vec for row, (_, vec) in rows_of(stack).items() if row.startswith("doc:runbook-v1:")]
+    kept = {tuple(vec) for row, (_, vec) in rows_of(stack).items() if not row.startswith("doc:runbook-v1:")}
+    vector = __import__("numpy").array(next(vec for vec in mine if tuple(vec) not in kept), dtype="float32").tobytes()
+    stray = stack.settings.index_dir / "stray.bin"
+    rebuild = __import__("citesearch.documents_purge", fromlist=["rebuild_without"]).rebuild_without
+
+    def rebuild_and_leave_a_copy(settings, document_id):
+        kept_rows = rebuild(settings, document_id)
+        stray.write_bytes(b"..." + vector)  # a file the scrub may not touch
+        return kept_rows
+
+    monkeypatch.setattr("citesearch.documents_purge.rebuild_without", rebuild_and_leave_a_copy)
+
+    first = purge_v1(stack)
+
+    assert first.status_code == 202
+    assert {first.json()["stores"][name] for name in ("index", "vectors", "derived")} == {"hidden"}
+    assert stray.read_bytes().endswith(vector)  # refused, not rewritten
+    monkeypatch.undo()
+    assert purge_v1(stack).status_code == 202  # the rows are gone, so the retry cannot search for the vector: the file it was found in still holds
+    assert vector not in (stack.settings.index_dir / "documents" / "state.json").read_bytes()
+    stray.unlink()
+    second = purge_v1(stack)
+    assert second.status_code == 200 and second.json()["stores"] == ERASED
+
+
+def test_the_next_start_zeroes_residue_a_later_load_wrote_after_the_purge(stack):
+    stack.retain_v1()
+    purge_v1(stack)
+    SharedSystemClient.clear_system_cache()
+    (header,) = stack.settings.index_dir.glob("*/header.bin")
+    _, offset, most, count, size = HEADER.unpack_from(header.read_bytes())
+    data = header.parent / "data_level0.bin"
+    residue = b"\xab" * size
+    with open(data, "r+b") as out:  # what a load in the purging process can write into a free slot
+        out.seek(offset + (most - 1) * size)
+        out.write(residue)
+    assert residue in disk_bytes(stack)
+
+    claim_index(stack.settings)
+
+    assert residue not in disk_bytes(stack)
 
 
 def test_the_purge_is_hidden_in_the_state_the_moment_it_commits(stack, monkeypatch):
