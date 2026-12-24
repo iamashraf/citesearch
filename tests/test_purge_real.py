@@ -10,6 +10,8 @@ from chromadb.api.shared_system_client import SharedSystemClient
 
 from citesearch.cache import cache_set
 from citesearch.documents_ledger import ledger_path, read_all
+from citesearch.documents_scrub import HEADER
+from citesearch.documents_startup import claim_index
 from citesearch.documents_texts import text_dir
 from citesearch.index import load_index
 from tests.test_documents_crash import embedder, live, state_of  # noqa: F401
@@ -131,6 +133,24 @@ def test_a_purged_vector_found_outside_the_unused_slots_keeps_the_rows_hidden_an
     stray.unlink()
     second = purge_v1(stack)
     assert second.status_code == 200 and second.json()["stores"] == ERASED
+
+
+def test_the_next_start_zeroes_residue_a_later_load_wrote_after_the_purge(stack):
+    stack.retain_v1()
+    purge_v1(stack)
+    SharedSystemClient.clear_system_cache()
+    (header,) = stack.settings.index_dir.glob("*/header.bin")
+    _, offset, most, count, size = HEADER.unpack_from(header.read_bytes())
+    data = header.parent / "data_level0.bin"
+    residue = b"\xab" * size
+    with open(data, "r+b") as out:  # what a load in the purging process can write into a free slot
+        out.seek(offset + (most - 1) * size)
+        out.write(residue)
+    assert residue in disk_bytes(stack)
+
+    claim_index(stack.settings)
+
+    assert residue not in disk_bytes(stack)
 
 
 def test_the_purge_is_hidden_in_the_state_the_moment_it_commits(stack, monkeypatch):
