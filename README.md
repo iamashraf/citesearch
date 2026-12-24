@@ -83,6 +83,10 @@ chat UI adds its tokens on the server side.
 [USAGE.md](USAGE.md) covers every command, the HTTP API, evaluation, bulk
 re-indexing, and troubleshooting.
 
+### Run the provider under launchd
+
+For a Synapse knowledge source, run `SERVE_MODE=provider` as a native process under launchd. It serves `/v1/ground` and the documents routes. It does not serve ask or the UI. See [deploy/launchd/README.md](deploy/launchd/README.md).
+
 ## Features
 
 - Sources: PDF, docx, markdown, text, URL. Re-ingest skips unchanged files.
