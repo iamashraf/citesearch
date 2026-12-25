@@ -27,6 +27,7 @@ The diagram links to [an interactive version](docs/rag-pipeline.html). It is a s
 - [What it is](#what-it-is)
 - [Why](#why)
 - [Quickstart](#quickstart)
+- [Use as a grounding provider](#use-as-a-grounding-provider)
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Safety and quality](#safety-and-quality)
@@ -85,7 +86,11 @@ re-indexing, and troubleshooting.
 
 ### Run the provider under launchd
 
-For a Synapse knowledge source, run `SERVE_MODE=provider` as a native process under launchd. It serves `/v1/ground` and the documents routes. It does not serve ask or the UI. See [deploy/launchd/README.md](deploy/launchd/README.md).
+For a host that calls `/v1/ground`, run `SERVE_MODE=provider` as a native process under launchd. It serves `/v1/ground` and the documents routes. It does not serve ask or the UI. See [deploy/launchd/README.md](deploy/launchd/README.md).
+
+## Use as a grounding provider
+
+In provider mode citesearch returns cited evidence and no answer text. It runs hybrid search, a rerank and a score gate, and speaks contract 0.6 on `POST /v1/ground`. On a 34-document set it gave 2 false answers of 120 unanswerable questions, and it declines most answerable ones. [docs/PROVIDER.md](docs/PROVIDER.md) has the measured results, the gate trade-off and the limits.
 
 ## Features
 
