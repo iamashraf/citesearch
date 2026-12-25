@@ -90,7 +90,7 @@ The state lives in the process and resets on restart.
 
 ### Capabilities
 
-`GET /v1/capabilities` returns `contract: "0.4"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
+`GET /v1/capabilities` returns `contract: "0.6"`, the provider name and version, `provenance: "quotable"`, the labels in the index and `index_version`.
 
 | Field | Value |
 | --- | --- |
@@ -118,6 +118,8 @@ The state lives in the process and resets on restart.
 | `shed_total` | 503 `overloaded` replies since the process started |
 
 The counters live in the process and start at 0 on every restart. Reading capabilities takes no slot, so it works when every slot is busy and does not change `in_flight`. Invalid, refused (`reason: "refused"`) and timed-out calls are not shed. `p50_ms` and `p95_ms` are not sent.
+
+With the write path on, `supports` also holds `score_gated`, and `evidence_budget`, `shed` and `timings` are absent.
 
 `index_version` is also on every ground reply, so a host can see when the index changed. With the write path on, `supports` also holds `ingest` and `ingest_async` (both true) and `supersedes_mode: "retain"`, so a PUT may send `keep_superseded`. `limits` adds `max_document_bytes`, `max_documents`, `max_ingest_body_bytes`, `document_id_pattern` and `reserved_ids`, and `ingest_labels` lists the allowlist when `INGEST_LABELS` is set. Capabilities reads no rows: the labels come from the live records in the state file.
 
@@ -480,6 +482,8 @@ uvicorn does not give the app the peer certificate. `citesearch.mtls` runs `uvic
 Tests run a real TLS handshake on 127.0.0.1 with throwaway certificates: an allowed SAN gets 200, another SAN or none gets 403, and no certificate is reset at the handshake.
 
 ## Warm-up
+
+Every embed request to Ollama sends `keep_alive: -1`, so `nomic-embed-text` stays loaded. A finite value let it expire and the next query paid a cold load.
 
 At startup, after the app is up, one retrieval runs in the background with the query `warm-up`, `k=1`, no labels and graph search off. It sees no documents, so it loads the embedder and touches the index without any rerank scoring. The server takes requests meanwhile, and `/readyz` returns 503 until the retrieval ends.
 
