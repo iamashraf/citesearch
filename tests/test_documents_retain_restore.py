@@ -263,13 +263,10 @@ def test_a_tombstone_put_cannot_take_an_id_a_failed_restore_left_behind(b_retain
 def test_the_successor_cannot_change_labels_while_a_restore_is_pending(b_retains_a, store, committer, state):  # M4: why the restore needs no E18 check at commit
     unroute_a(store, committer)
     store.accept(put(A, TA, effective_date="2025-01-01"))
-    with state.transaction() as draft:
-        draft.documents[A]["pending"]["next_attempt_at"] = 4e9  # B would commit first
-        draft.mark()
 
-    assert land(store, committer, retain([A], TB + "x", revision=2, labels=["public", "staff"])).outcome == "failed"  # E8: A has no live revision yet
+    assert refused(store, retain([A], TB + "x", revision=2, labels=["public", "staff"])) == (422, "invalid", "supersedes")  # E4 at accept: A has no live revision yet
 
-    assert store.get(B)["error"]["code"] == "invalid" and live(state, B)["revision"] == 1
+    assert live(state, B)["revision"] == 1
 
 
 def test_a_purge_leaves_no_text_only_the_withdrawn_edition_had_when_two_editions_share_a_section(a_live, store, committer, settings):  # E-34
@@ -338,3 +335,35 @@ def test_b_r2_fails_on_a_target_whose_restore_has_not_committed(b_retains_a, sto
     store.accept(retain([A], TB + "\nMore.\n", revision=2))  # the host waits until the target GETs indexed, then sends B again
     assert (committer.commit_next().document_id, store.get(B)["state"]) == (B, "indexed")
     assert live(state, A)["superseded_by"] == B
+
+
+def test_a_retain_put_naming_a_target_that_is_only_pending_is_422(store):  # E-31, E4
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+
+    assert refused(store, retain([A])) == (422, "invalid", "supersedes")
+
+
+def test_a_retain_put_naming_a_restore_that_is_still_pending_is_422_until_it_commits(b_retains_a, store, committer):  # E-72
+    unroute_a(store, committer)
+    store.accept(put(A, TA, effective_date="2025-01-01"))
+
+    assert refused(store, retain([A], TC, B, revision=2)) == (422, "invalid", "supersedes")
+
+    assert committer.commit_next().outcome == "committed"
+    assert store.accept(retain([A], TC, B, revision=2)).state["state"] == "pending"
+
+
+@pytest.mark.parametrize("a_first", [True, False])
+def test_a_restore_never_overlaps_two_editions_whatever_the_order(a_first, b_retains_a, store, committer, state, settings):  # E-71
+    land(store, committer, retain([A, B], TC, C, effective_date="2026-02-01"))
+    for gone in (B, A):
+        store.withdraw(gone, "unrouted")
+        committer.clean(gone)
+    plain_b, plain_a = put(B, TB), put(A, TA, effective_date="2025-01-01")
+
+    for rec in (plain_a, plain_b) if a_first else (plain_b, plain_a):
+        assert land(store, committer, rec).outcome == "committed"
+
+    assert (live(state, A)["superseded_by"], live(state, A)["valid_until"]) == (B, "2026-01-01")
+    assert (live(state, B)["superseded_by"], live(state, B)["valid_until"]) == (C, "2026-02-01")
+    assert "superseded_by" not in live(state, C)

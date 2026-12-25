@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from citesearch.bm25_index import drop_cache as drop_bm25_cache
 from citesearch.config import Settings
-from citesearch.documents_editions import check_labels, check_retain_targets, check_tombstone_targets, successor, tombstone
+from citesearch.documents_editions import check_labels, check_retain_targets, check_tombstone_targets, restore_links, successor, tombstone
 from citesearch.documents_record import DocumentRecord
 from citesearch.errors_http import HttpError
 from citesearch.documents_rebuild import rows_lock
@@ -144,7 +144,10 @@ class Committer:
                 "applied_index_version": draft.index_version, "updated_at": now,
             }  # fmt: skip
             if restored:
-                entry["live"].update(superseded_by=restored[0], valid_until=restored[1], superseded_index_version=draft.index_version)
+                for held, (successor_id, until) in restore_links(draft.documents, document_id, pending["effective_date"], restored[0], restored[1]).items():
+                    target = entry["live"] if held == document_id else draft.documents[held]["live"]
+                    if held == document_id or (target.get("superseded_by"), target.get("valid_until")) != (successor_id, until):
+                        target.update(superseded_by=successor_id, valid_until=until, superseded_index_version=draft.index_version, updated_at=now)
             if retained:
                 logger.info("document %s keep_superseded retained=%d superseded_index_version=%s", document_id, len(retained), draft.index_version)
             entry.pop("failed", None)

@@ -212,17 +212,14 @@ def test_the_startup_sweep_keeps_the_rows_and_text_of_a_retained_edition(b_retai
     assert text_path(settings.index_dir, A, live(state, A)["token"]).exists()
 
 
-def test_async_a_target_with_only_a_pending_revision_fails_the_retain_put(a_live, store, committer, state):  # E-31
+def test_async_a_target_that_loses_its_live_revision_after_accept_fails_the_retain_put(a_live, store, committer):  # E8 at commit
+    store.accept(retain([A]))
+    store.withdraw(A, "withdrawn")
+
+    assert committer.commit_next().outcome == "committed"  # a withdrawn target keeps no history and is no failure
+
     store.accept(put("fees-p", TA2, effective_date="2025-01-01"))
-    store.accept(retain(["fees-p"]))
-    with state.transaction() as draft:
-        draft.documents["fees-p"]["pending"]["next_attempt_at"] = 4e9
-        draft.mark()
-
-    assert committer.commit_next().outcome == "failed"
-
-    view = store.get(B)
-    assert (view["state"], view["error"]) == ("failed", {"code": "invalid", "field": "supersedes"})
+    assert refused(store, retain(["fees-p"], document_id="fees-q")) == (422, "invalid", "supersedes")  # E4 at accept, E-31
 
 
 def test_async_a_pending_newer_revision_of_the_target_fails_and_the_live_one_is_kept(a_live, store, committer, state, settings):  # E-37, (3)

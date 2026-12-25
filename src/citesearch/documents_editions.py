@@ -58,8 +58,8 @@ def check_retain_targets(documents: Mapping[str, dict], document_id: str, supers
             raise HttpError(409, "superseded", field="supersedes")
         if live:
             retained.append(target)
-        elif at_commit:
-            raise HttpError(422, "invalid", field="supersedes")  # E8: no live revision to keep
+        else:
+            raise HttpError(422, "invalid", field="supersedes")  # E4 at accept, E8 at commit: a target with no live revision is not current
     return retained, withdrawn
 
 
@@ -81,6 +81,14 @@ def successor(documents: Mapping[str, dict], names: Mapping[str, set[str]], docu
     entry = documents[chosen]
     live = entry.get("live")
     return chosen, (live or entry["tombstone"]).get("effective_date"), live
+
+
+def restore_links(documents: Mapping[str, dict], document_id: str, restored_date: str, naming_id: str, naming_date: str | None) -> dict[str, tuple[str, str | None]]:
+    """E17 rev 7: the held editions the naming record names, the restored one included, ordered by (effective_date, id). Each is superseded by the next, the last by the naming record. Returns id to (superseded_by, valid_until)."""
+    held = {name: documents[name]["live"]["effective_date"] for name in retain_names(documents.get(naming_id) or {}) if (documents.get(name) or {}).get("live")}
+    held[document_id] = restored_date
+    order = sorted(held, key=lambda name: (held[name], name))
+    return {name: (order[i + 1], held[order[i + 1]]) if i + 1 < len(order) else (naming_id, naming_date) for i, name in enumerate(order)}
 
 
 def tombstone(entry: Mapping, stamp: str, index_version: str, revision: int) -> dict:
