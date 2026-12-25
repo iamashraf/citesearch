@@ -11,9 +11,11 @@ from langchain_core.embeddings import Embeddings
 from sentence_transformers import SentenceTransformer
 
 from citesearch.config import Settings
-from citesearch.llm import OLLAMA_KEEP_ALIVE, OllamaUnavailableError
+from citesearch.llm import OllamaUnavailableError
 
 OLLAMA_EMBED_TIMEOUT_SECONDS = 30
+# -1 pins the small embedder: a finite keep_alive evicts it and the next query pays a cold load
+OLLAMA_EMBED_KEEP_ALIVE = -1
 embed_query_cap: ContextVar[float | None] = ContextVar("embed_query_cap", default=None)  # /v1/ground sets a wall-clock cap in seconds for its own worker thread; None keeps the plain 30 s timeout
 EMBED_ABANDONED_EXTRA_SECONDS = 3  # a capped call that ran out leaves its HTTP call to end by this much past the cap
 # embed_documents sends every text in the batch as one request, so a flat
@@ -62,7 +64,7 @@ class OllamaEmbeddings(Embeddings):
         return box["data"]
 
     def embed_query(self, text: str) -> list[float]:
-        body = {"model": self.model, "prompt": text, "keep_alive": OLLAMA_KEEP_ALIVE}
+        body = {"model": self.model, "prompt": text, "keep_alive": OLLAMA_EMBED_KEEP_ALIVE}
         cap = embed_query_cap.get()
         data = self._post("/api/embeddings", body, OLLAMA_EMBED_TIMEOUT_SECONDS) if cap is None else self._post_capped("/api/embeddings", body, cap)
         if "embedding" not in data:
@@ -73,7 +75,7 @@ class OllamaEmbeddings(Embeddings):
         if not texts:
             return []
         timeout = OLLAMA_EMBED_BATCH_BASE_TIMEOUT_SECONDS + OLLAMA_EMBED_BATCH_PER_TEXT_TIMEOUT_SECONDS * len(texts)
-        data = self._post("/api/embed", {"model": self.model, "input": texts, "keep_alive": OLLAMA_KEEP_ALIVE}, timeout)
+        data = self._post("/api/embed", {"model": self.model, "input": texts, "keep_alive": OLLAMA_EMBED_KEEP_ALIVE}, timeout)
         if "embeddings" not in data:
             raise ValueError(f"Ollama embed response has no 'embeddings' key: {str(data)[:200]}")
         if len(data["embeddings"]) != len(texts):
