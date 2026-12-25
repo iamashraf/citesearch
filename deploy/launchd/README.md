@@ -2,7 +2,7 @@
 
 The provider is `citesearch serve` in `SERVE_MODE=provider`. It runs as a native macOS process under launchd, not in a container. This keeps it out of the Podman VM, which already holds most of the memory.
 
-Status: the wrapper is tested on a scratch port. It has not run under launchd yet.
+The wrapper runs under launchd. It sets `GROUND_MIN_SCORE=5.65`, the measured gate (see [docs/PROVIDER.md](../../docs/PROVIDER.md)). Embed requests send `keep_alive: -1` so Ollama keeps `nomic-embed-text` loaded.
 
 ## What runs
 
