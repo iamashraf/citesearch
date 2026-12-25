@@ -331,7 +331,7 @@ def test_capabilities_do_no_retrieval_no_embedding_no_index_open_and_no_director
 def test_the_contract_is_0_4_with_or_without_documents(client, settings):
     caps = TestClient(client.app, headers={"Authorization": f"Bearer {GROUND}"}).get("/v1/capabilities").json()
 
-    assert caps["contract"] == "0.4"
+    assert caps["contract"] == "0.6"
 
 
 def test_an_index_version_is_never_repeated_across_a_simulated_rebuild_of_the_same_directory(tmp_path, embedder):

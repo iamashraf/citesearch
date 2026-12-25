@@ -293,7 +293,7 @@ def capabilities(settings: Settings) -> dict:
     ingest = _ingest_capabilities(settings)
     breaker = _breaker(settings.ground_breaker_failures, settings.ground_breaker_open_seconds)
     return {
-        "contract": "0.4",
+        "contract": "0.6",
         "provider": PROVIDER,
         "provenance": "quotable",
         "labels": list_labels(settings),

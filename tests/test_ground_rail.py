@@ -265,7 +265,7 @@ def test_control_characters_are_still_a_422(rail_client):
 def test_capabilities_and_limits_are_unchanged(rail_client):
     caps = ground_service.capabilities(rail_client.settings)
 
-    assert caps["contract"] == "0.4"
+    assert caps["contract"] == "0.6"
     assert caps["limits"]["max_query_chars"] == 300
     assert caps["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False, "score_gated": True}
     assert set(caps) == {"contract", "provider", "provenance", "labels", "tags", "limits", "supports", "index_version", "load", "scope_hits", "scope", "breaker"}

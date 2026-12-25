@@ -30,7 +30,7 @@ def retained(client, settings):
 def test_capabilities_declare_retain_and_as_of(settings):
     body = caps(settings)
 
-    assert body["contract"] == "0.4"
+    assert body["contract"] == "0.6"
     assert body["supports"] == {
         "draft": False, "as_of": True, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain",
     }

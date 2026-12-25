@@ -830,7 +830,7 @@ def test_capabilities_describe_the_provider_honestly(client, use_settings, monke
 
     body = client.get("/v1/capabilities").json()
 
-    assert body["contract"] == "0.4"
+    assert body["contract"] == "0.6"
     assert body["provider"]["name"] == "citesearch"
     assert body["provenance"] == "quotable"
     assert body["labels"] == ["hr", "public"]
@@ -844,6 +844,19 @@ def test_capabilities_describe_the_provider_honestly(client, use_settings, monke
     }
     assert body["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False, "score_gated": True}
     assert body["index_version"] == "9"
+
+
+def test_an_evidence_budget_is_ignored_when_the_provider_does_not_advertise_it(client, fake_retrieve, use_settings):
+    use_settings()
+    fake_retrieve.result["chunks"] = RetrievedChunks([chunk()], scores=[0.9])
+    plain = post(client).json()
+
+    budgeted = post(client, max_evidence_chars=1, max_evidence_tokens=1)
+
+    assert budgeted.status_code == 200
+    assert {**budgeted.json(), "request_id": None} == {**plain, "request_id": None}
+    assert not any(k in item for item in budgeted.json()["evidence"] for k in ("evidence_truncated", "exceeds_budget"))
+    assert "evidence_budget" not in client.get("/v1/capabilities").json()["supports"]
 
 
 def test_capabilities_is_503_when_the_index_cannot_be_read(client, use_settings, monkeypatch):

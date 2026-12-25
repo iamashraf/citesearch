@@ -421,7 +421,7 @@ def caps(settings, monkeypatch=None):
 def test_capabilities_declare_contract_0_3_with_the_ingest_keys_when_the_token_is_set(settings):
     body = caps(settings)
 
-    assert body["contract"] == "0.4"
+    assert body["contract"] == "0.6"
     assert body["supports"] == {"draft": False, "as_of": True, "include_superseded": True, "tags": False, "ingest": True, "ingest_async": True, "supersedes_mode": "retain"}
     assert body["limits"]["max_document_bytes"] == 65536
     assert body["limits"]["max_documents"] == 1000
@@ -443,7 +443,7 @@ def test_capabilities_carry_no_ingest_keys_without_the_token(tmp_path):
     (tmp_path / "ground.token").write_text(GROUND)
     body = caps(Settings(index_dir=tmp_path / "index", ground_token_file=tmp_path / "ground.token", serve_mode="provider"))
 
-    assert body["contract"] == "0.4"
+    assert body["contract"] == "0.6"
     assert "ingest" not in body["supports"] and "ingest_async" not in body["supports"]
     assert "max_document_bytes" not in body["limits"] and "ingest_labels" not in body
 
