@@ -51,7 +51,7 @@ A separate test harness ran 236 questions on the same 34 documents, read only.
 | Correct of 116 answerable | 25 | 83 | 92 to 95 |
 | Latency p50 / p95 / max | 59 / 70 / 228 ms | 12 / 19 / 23 ms | not compared |
 
-The citetrail figures are a range over several runs. The other two are one run each.
+The citetrail figures are a range over several runs. The other two are one run each. Correct counts come from the same gold-string grader for all three, with no model judge. The host fallback drill, which uses a judge, is not part of this table.
 
 At gate 5.65 citesearch declines 90 of the 116 answerable questions, or 78 percent. The sweep above found 92 percent recall on only 26 answerable questions.
 
