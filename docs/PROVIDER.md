@@ -4,8 +4,6 @@ citesearch finds passages in a document set and returns them as quotable evidenc
 
 ## How a question is answered
 
-The provider embeds the question, searches by meaning and by keyword, reranks, and applies a score gate.
-
 ```mermaid
 flowchart LR
   Q[Question] --> E[Embed with nomic-embed-text]
@@ -41,7 +39,7 @@ The deploy sets 5.65. A sweep on 26 answerable and 72 unanswerable questions gav
 | 5.65 | 92 percent (24 of 26) | 10 percent (7 of 72) |
 | 7.0 | 73 percent (19 of 26) | 7 percent (5 of 72) |
 
-A higher gate costs recall and removes few false answers, because near-miss questions score as high as real ones.
+The 7.0 gate loses 5 answerable questions to save 2 false answers. Near-miss questions score as high as real ones.
 
 ## Measured results
 
@@ -55,7 +53,7 @@ A separate test harness ran 236 questions on the same 34 documents, read only.
 
 The citetrail figures are a range over several runs. The other two are one run each.
 
-citesearch is strict. At gate 5.65 it declines 90 of the 116 answerable questions, or 78 percent. That is far below the 92 percent recall in the sweep, which used a much smaller set.
+At gate 5.65 citesearch declines 90 of the 116 answerable questions, or 78 percent. The sweep above found 92 percent recall on only 26 answerable questions.
 
 ## Past periods
 
@@ -87,7 +85,6 @@ Every embed request sends `keep_alive: -1`. A finite value let `nomic-embed-text
 ## Limits
 
 - No language model judges a near-miss. Only the score gate does.
-- At 5.65 most answerable questions decline.
 - Ollama must run with `nomic-embed-text` loaded. Without it every ground call is a 503.
 
 ## Run it
