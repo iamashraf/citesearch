@@ -1197,7 +1197,7 @@ def test_the_ground_embed_timeout_does_not_reach_other_embed_calls(client, ollam
 
 
 def test_embed_timeout_setting_is_validated():
-    assert make_settings().ground_embed_timeout_ms == 250
+    assert make_settings().ground_embed_timeout_ms == 1000  # a cold Ollama model load took 286 ms on this host, so a smaller default turned the first call after an eviction into a 503
     for bad in (0, 1001):
         with pytest.raises(ValueError):
             make_settings(ground_embed_timeout_ms=bad)
@@ -1380,7 +1380,8 @@ def trickle_server():
 
 
 @pytest.mark.allow_network
-def test_a_trickling_embed_is_a_503_inside_the_wall_clock_cap(client, ollama, breaker, monkeypatch):
+def test_a_trickling_embed_is_a_503_inside_the_wall_clock_cap(client, ollama, breaker, monkeypatch, use_settings):
+    use_settings(ground_embed_timeout_ms=250)
     server, stop = trickle_server()
     real_post = REAL_POST
     monkeypatch.setattr("citesearch.embeddings.requests.post", real_post)

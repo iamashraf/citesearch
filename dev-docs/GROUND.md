@@ -215,7 +215,7 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | `GROUND_GUARD_RULES` | empty | Comma list of `-<rule id>` to switch a scope rule off, for example `-own_account`. It can only disable a named rule. Any other text refuses startup. Switched-off rules are logged at startup and listed in `/v1/capabilities` under `scope.disabled` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
 | `GROUND_MAX_CONCURRENCY` | 4 | Concurrent ground calls. A timed-out call keeps its slot until its worker ends |
-| `GROUND_EMBED_TIMEOUT_MS` | 250 | Longest wall-clock time for the query embedding in one ground call, 1 to 1000. It holds even if the server sends bytes slowly. When it passes, the call is a 503 `unavailable` and the slot is free at once. The abandoned HTTP call ends by itself within 3 s more. It applies to the Ollama backend only. Ask keeps a 30 s timeout. Ingest uses 15 s plus 5 s per text |
+| `GROUND_EMBED_TIMEOUT_MS` | 1000 | Longest wall-clock time for the query embedding in one ground call, 1 to 1000. It holds even if the server sends bytes slowly. When it passes, the call is a 503 `unavailable` and the slot is free at once. The abandoned HTTP call ends by itself within 3 s more. It applies to the Ollama backend only. Ask keeps a 30 s timeout. Ingest uses 15 s plus 5 s per text |
 | `GROUND_BREAKER_FAILURES` | 3 | Vector-side failures in a row that open the breaker (see "Breaker"). 1 or more |
 | `GROUND_BREAKER_OPEN_SECONDS` | 10 | How long the breaker stays open, 1 to 300 |
 | `GROUND_BREAKER_PROBE_TIMEOUT_MS` | 5000 | Timeout of the half-open probe's embed, 250 to 30000 |
