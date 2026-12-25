@@ -153,6 +153,22 @@ def test_malformed_json_is_422_on_body(client):
     assert (response.status_code, error(response)) == (422, {"error": "invalid", "field": "body"})
 
 
+def test_a_lone_surrogate_escape_in_text_is_422_on_text_not_body(client):
+    raw = ('{"text": "# T' + chr(92) + 'n' + chr(92) + 'nx ' + chr(92) + 'ud800 y", "content_sha256": "' + "0" * 64 + '", "labels": ["public"], "effective_date": "2026-01-01"}').encode()
+
+    response = client.put("/v1/documents/a", content=raw, headers={"Content-Type": "application/json"})
+
+    assert (response.status_code, error(response)) == (422, {"error": "invalid", "field": "text"})
+
+
+def test_a_lone_surrogate_escape_in_another_field_is_a_422_never_a_5xx(client):
+    raw = ('{"text": "# T' + chr(92) + 'n' + chr(92) + 'nx y", "content_sha256": "' + "0" * 64 + '", "labels": ["pub' + chr(92) + 'ud800"], "effective_date": "2026-01-01"}').encode()
+
+    response = client.put("/v1/documents/a", content=raw, headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 422
+
+
 def test_a_non_json_content_type_is_415(client):
     response = client.put("/v1/documents/a", content=json.dumps(put_body()).encode(), headers={"Content-Type": "text/plain"})
 

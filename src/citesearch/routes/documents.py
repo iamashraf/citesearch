@@ -1,6 +1,7 @@
 """HTTP face of the optional write path: PUT, DELETE and GET on /v1/documents/{id}. Mounted only when DOCUMENTS_TOKEN_FILE is set."""
 
 import asyncio
+import json
 import logging
 from datetime import datetime
 
@@ -44,10 +45,12 @@ def _audit(http_request: Request, op: str, document_id: str, revision: object, c
 
 def _parse(raw: bytes) -> DocumentPut:
     try:
-        return DocumentPut.model_validate_json(raw)
+        return DocumentPut.model_validate(json.loads(raw))  # not model_validate_json: it rejects a lone surrogate escape, which I5 wants as field text
     except ValidationError as error:
         loc = error.errors()[0]["loc"]
         raise HttpError(422, "invalid", field=".".join(map(str, loc)) or "body") from None
+    except (ValueError, RecursionError):  # ValidationError is a ValueError, so it goes first
+        raise HttpError(422, "invalid", field="body") from None
 
 
 @router.put("/v1/documents/{document_id}", dependencies=write_only)
