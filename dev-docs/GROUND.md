@@ -210,7 +210,7 @@ The filter runs before the merge and rerank. Retained editions are also left out
 | --- | --- | --- |
 | `GROUND_TOKEN_FILE` | unset | File holding the bearer token. Read on every request. Unset, missing or blank: both bearer routes return 503. It must differ from `API_TOKEN_FILE` and `WRITE_TOKEN_FILE`, or the server refuses to start, and a request answers 503 if a rotation makes them equal later |
 | `SERVE_MODE` | `full` | `provider` serves only the ground and capabilities routes plus `/healthz` and `/readyz` |
-| `GROUND_MIN_SCORE` | unset | Rerank score gate. Needs `RERANK_ENABLED`. Left unset on purpose: a gate turns a found reply into `none`, and the host fallback should judge those replies. The `low_confidence` flag is the soft control. Measure a value with `scripts/ground_gate_scan.py` before setting one |
+| `GROUND_MIN_SCORE` | unset in code, 5.65 in `deploy/launchd/run.sh` | Rerank score gate. Needs `RERANK_ENABLED`. Without it a provider never answers `none` for an off-topic question (contract B3.1). The launchd deploy sets 5.65: recall 92% and false-found 10% on the 72-question measurement set. Measure a value for another corpus with `scripts/ground_gate_scan.py` |
 | `GROUND_LOW_CONFIDENCE_SCORE` | 4.5 | Rerank score mark for `low_confidence`. On by default. Operator override. An explicit value, 4.5 included, needs `RERANK_ENABLED` and must be at least `GROUND_MIN_SCORE`, or the server refuses to start. The default is never refused: it is adjusted instead (next section). See "Low confidence flag" |
 | `GROUND_GUARD_RULES` | empty | Comma list of `-<rule id>` to switch a scope rule off, for example `-own_account`. It can only disable a named rule. Any other text refuses startup. Switched-off rules are logged at startup and listed in `/v1/capabilities` under `scope.disabled` |
 | `GROUND_MAX_DEADLINE_MS` | 5000 | Longest time a call may take. A larger `deadline_ms` is cut to this |
@@ -397,7 +397,7 @@ citetrail is the other provider of this contract. Checked against its code:
 
 ## Choosing the gate
 
-No gate value is measured yet, so `GROUND_MIN_SCORE` stays unset and an off-topic question can return `found`. To measure one, write a list of on-topic and a list of off-topic questions (one per line, or a YAML list), then run this against your labelled index:
+The launchd deploy sets `GROUND_MIN_SCORE=5.65`, measured on the bank corpus. Without a gate an off-topic question can return `found`. To measure a value for another corpus, write a list of on-topic and a list of off-topic questions (one per line, or a YAML list), then run this against your labelled index:
 
 `uv run python scripts/ground_gate_scan.py --on on.txt --off off.txt --labels public`
 

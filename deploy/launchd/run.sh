@@ -39,7 +39,7 @@ curl -fsS -m 5 http://127.0.0.1:11434/api/tags | grep -q '"nomic-embed-text' || 
 REV=$(basename "$(readlink "$REL")")
 cd "$REL" || exit 0
 SERVE_MODE=provider API_HOST=127.0.0.1 API_PORT="$PORT" INDEX_DIR="$DATA/index" PURGE_LEDGER_FILE="$DATA/purge-ledger.jsonl" \
-GROUND_TOKEN_FILE="$TOK" DOCUMENTS_TOKEN_FILE="$WTOK" \
+GROUND_MIN_SCORE="${CITE_MIN_SCORE:-5.65}" GROUND_TOKEN_FILE="$TOK" DOCUMENTS_TOKEN_FILE="$WTOK" \
 "$REL/.venv/bin/citesearch" serve --tls-cert "$PKI/tls.crt" --tls-key "$PKI/tls.key" --tls-client-ca "$PKI/ca.crt" \
   --tls-client-san "$READ_SAN" --tls-ingest-san "$INGEST_SAN" &
 SERVER=$!

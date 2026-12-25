@@ -30,6 +30,10 @@ def test_the_wrapper_names_secrets_by_path_and_has_no_user_paths():
     assert "/Users/" not in text and "GROUND_TOKEN_FILE" in text and "DOCUMENTS_TOKEN_FILE" in text
 
 
+def test_the_wrapper_sets_the_measured_gate():
+    assert 'GROUND_MIN_SCORE="${CITE_MIN_SCORE:-5.65}"' in (DIR / "run.sh").read_text()
+
+
 def test_the_page_follows_the_docs_rules():
     text = (DIR / "README.md").read_text()
     assert "notebook" not in text.lower() and chr(0x2014) not in text
